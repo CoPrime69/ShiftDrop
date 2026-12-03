@@ -43,6 +43,11 @@ namespace sd
         }
     }
 
+    std::wstring TempFolder::File(const std::wstring& name) const
+    {
+        return m_path + L"\\" + name;
+    }
+
     TempFolder::~TempFolder()
     {
         if (m_path.empty())
