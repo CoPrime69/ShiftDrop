@@ -1,14 +1,10 @@
 #pragma once
-#include <windows.h>
-#include <wincodec.h>
-#include <wrl/client.h>
-
 #include <algorithm>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-// Small pixel helpers the image areas share: a BGRA picture in memory, its round trip to WIC,
+// Small pixel helpers the image areas share: a BGRA picture in memory (Wic.h has its round trip to WIC),
 // flattening on white, unpremultiplying, and the turns and mirrors that AVIF's irot/imir boxes ask for.
 namespace sd::formats
 {
@@ -27,8 +23,6 @@ namespace sd::formats
     // Image files over 1 GB are refused (FileIo.h ReadFileBytes reads them).
     inline constexpr uint64_t kMaxImageFileBytes = 1ull << 30;
 
-    // WIC bitmap of the picture (WIC copies the pixels, so `image` may go away afterwards).
-    HRESULT ToWicBitmap(IWICImagingFactory* factory, const Image& image, Microsoft::WRL::ComPtr<IWICBitmapSource>& out);
 
     // One colour channel of a straight-alpha pixel composited over white, rounded to nearest.
     constexpr uint8_t OnWhite(unsigned channel, unsigned alpha)
