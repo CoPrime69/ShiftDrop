@@ -1,5 +1,5 @@
 // The output-path tests that write through a COM stream (CreateStaging, platform/win/StagingStream.h),
-// which only Windows has. The others are in tests/OutputPathTests.cpp.
+// which only Windows has, or use Windows paths. The others are in tests/OutputPathTests.cpp.
 #include "OutputPath.h"
 #include "PathUtil.h"
 #include "TestUtil.h"
@@ -122,4 +122,11 @@ TEST(OutputPath, SubfolderStyleLeavesNoEmptyFolderAfterAFailure)
     EXPECT_TRUE(std::filesystem::is_directory(dir / L"ShiftDrop"));
     EXPECT_TRUE(RemoveStaging(staging));   // what a failed job does with its staging file
     EXPECT_FALSE(std::filesystem::exists(dir / L"ShiftDrop"));
+}
+
+TEST(OutputPath, LowerExtension)
+{
+    EXPECT_EQ(LowerExtension(L"C:\\a\\Photo.JPEG"), L".jpeg");
+    EXPECT_EQ(LowerExtension(L"C:\\a.b\\noext"), L"");
+    EXPECT_EQ(LowerExtension(L"archive.tar.GZ"), L".gz");
 }

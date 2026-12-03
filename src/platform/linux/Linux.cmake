@@ -128,3 +128,36 @@ target_link_libraries(shiftdrop_core PUBLIC
   md4c::md4c
 )
 
+if(SHIFTDROP_TESTS)
+  enable_testing()
+  find_package(GTest CONFIG REQUIRED)
+  # The test files whose code runs on Linux so far, one per module as on Windows.
+  add_executable(shiftdrop_tests
+    tests/TestMain.cpp
+    tests/AccentTests.cpp
+    tests/HelperTests.cpp
+    tests/HistoryTests.cpp
+    tests/OutputPathTests.cpp
+    tests/RecipeTests.cpp
+    tests/SettingsTests.cpp
+    tests/ToastTests.cpp
+    tests/TrayIconTests.cpp
+    tests/VersionTests.cpp
+    tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Windows
+    # Linux's own cases where the rules differ (POSIX paths, the XDG folders, no feature modules yet);
+    # Windows' are in tests/platform/win
+    tests/platform/linux/LinuxHelperTests.cpp
+    tests/platform/linux/LinuxHistoryTests.cpp
+    tests/platform/linux/LinuxOutputPathTests.cpp
+    tests/platform/linux/LinuxRecipeTests.cpp
+    tests/platform/linux/LinuxTestMain.cpp   # what TestMain.cpp needs from Windows' SandboxTests.cpp
+  )
+  # tests: TestUtil.h; tests/platform/linux: TestUtil.h's helpers that need the platform.
+  target_include_directories(shiftdrop_tests PRIVATE tests tests/platform/linux)
+  target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_LINUX_OPTIONS})
+  target_compile_definitions(shiftdrop_tests PRIVATE SHIFTDROP_FFMPEG_COMPONENTS="${CMAKE_SOURCE_DIR}/scripts/ffmpeg-components.txt"
+    SHIFTDROP_VERSION_FILE="${CMAKE_SOURCE_DIR}/VERSION")
+  target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core GTest::gtest)
+  include(GoogleTest)
+  gtest_discover_tests(shiftdrop_tests DISCOVERY_MODE PRE_TEST)
+endif()

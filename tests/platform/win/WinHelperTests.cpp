@@ -1,8 +1,12 @@
-// The helper tests that need Windows: Win32 file data, environment variables set through Win32,
-// GetLastError, and Windows' own error codes and texts. The others are in tests/HelperTests.cpp.
+// The helper tests that need Windows: Windows paths ("C:\\pics\\...", names that ignore case), Win32
+// file data, environment variables set through Win32, GetLastError, and Windows' own error codes and
+// texts. Linux's own are in tests/platform/linux/LinuxHelperTests.cpp; the others are in
+// tests/HelperTests.cpp.
+#include "Brand.h"
 #include "ErrorText.h"
 #include "FileIo.h"
 #include "PathUtil.h"
+#include "TempPath.h"
 #include "TestUtil.h"
 
 #include <windows.h>
@@ -87,4 +91,46 @@ TEST(ErrorText, Codes)
     EXPECT_NE(denied.back(), L'\n');
     EXPECT_EQ(HResultMessage(static_cast<HRESULT>(0xA0001234)), L"error 0xA0001234");   // no system text
     EXPECT_EQ(TrimMessage(L"Access is denied.\r\n "), L"Access is denied.");
+}
+
+TEST(PathUtil, FileName)
+{
+    EXPECT_EQ(FileName(L"C:\\pics\\photo.jpg"), L"photo.jpg");
+    EXPECT_EQ(FileName(L"photo.jpg"), L"photo.jpg");
+    EXPECT_EQ(FileName(L"D:\\"), L"");
+}
+
+TEST(PathUtil, IsWithin)
+{
+    EXPECT_TRUE(IsWithin(L"C:\\Pics\\a\\b.png", L"c:\\pics"));
+    EXPECT_FALSE(IsWithin(L"C:\\Pictures\\b.png", L"C:\\Pic"));
+    EXPECT_FALSE(IsWithin(L"C:\\Pics", L"C:\\Pics"));
+    EXPECT_TRUE(IsWithin(L"C:\\Pics", L"C:\\PICS", true));
+    EXPECT_TRUE(IsWithin(L"C:\\x.png", L"C:\\"));
+    EXPECT_TRUE(IsWithin(L"C:\\Pics/b.png", L"C:\\Pics"));
+    EXPECT_FALSE(IsWithin(L"C:\\Pics\\b.png", L""));
+}
+
+TEST(TempPath, NamesAndFolders)
+{
+    const auto temp = TempDirectory();
+    ASSERT_FALSE(temp.empty());
+    EXPECT_EQ(temp.back(), L'\\');
+    const auto a = TempFilePath(L"office", L".pdf");
+    const auto b = TempFilePath(L"office", L".pdf");
+    EXPECT_TRUE(a.starts_with(temp + SD_NAME L"-office-")) << Narrow(a);
+    EXPECT_TRUE(a.ends_with(L".pdf"));
+    EXPECT_NE(a, b);
+    EXPECT_FALSE(PathExists(a));   // a name only
+
+    std::wstring kept;
+    {
+        TempFolder folder;
+        ASSERT_TRUE(folder.Ok());
+        kept = folder.Path();
+        EXPECT_TRUE(IsFolder(kept));
+        WriteText(folder.File(L"x.txt"), "x");
+        EXPECT_TRUE(IsFile(kept + L"\\x.txt"));
+    }
+    EXPECT_FALSE(PathExists(kept));
 }

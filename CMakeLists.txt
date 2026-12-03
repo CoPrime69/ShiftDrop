@@ -442,9 +442,13 @@ if(SHIFTDROP_TESTS)
     tests/SettingsTests.cpp
     tests/UpdatesTests.cpp
     tests/VersionTests.cpp
-    # The cases of HelperTests and OutputPathTests that need Windows (Win32 calls, COM streams)
+    tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Linux
+    # Cases that need Windows (Win32 calls, COM streams, Windows paths, every feature module); Linux
+    # has its own in tests/platform/linux
     tests/platform/win/WinHelperTests.cpp
+    tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
+    tests/platform/win/WinRecipeTests.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})
   # tests: TestUtil.h for the test files in tests/platform/win. tests/platform/win: TestUtil.h's

@@ -10,17 +10,6 @@
 using namespace sd;
 using namespace sd::test;
 
-namespace
-{
-    std::unique_ptr<HistoryStore> OpenStore(const TempDir& dir)
-    {
-        std::wstring error;
-        auto store = HistoryStore::Open(dir / L"history.db", error);
-        EXPECT_TRUE(store) << Narrow(error);
-        return store;
-    }
-}
-
 TEST(History, RunStatusFollowsItems)
 {
     TempDir dir;
@@ -101,23 +90,6 @@ namespace
     }
 
     constexpr year_month_day kToday{ year{ 2026 }, month{ 10 }, day{ 3 } };
-}
-
-TEST(History, RunsCarryTheirFileNames)
-{
-    TempDir dir;
-    Recipes recipes(dir);
-    auto history = OpenStore(dir);
-    ASSERT_TRUE(history);
-    const auto run = history->BeginRun(recipes.Get("to-png"), 2);
-    history->FinishItem(history->BeginItem(run, L"C:\\Trips\\Rome\\beach.jpg", L""), status::Done, L"C:\\Trips\\Rome\\beach (converted).png", 1, "a", L"", 1);
-    history->FinishItem(history->BeginItem(run, L"C:\\Trips\\city.jpg", L""), status::Done, L"C:\\Trips\\city (converted).png", 1, "b", L"", 1);
-    history->FinishRun(run);
-    const auto runs = history->RecentRuns(5);
-    ASSERT_EQ(runs.size(), 1u);
-    auto files = runs[0].files;
-    std::sort(files.begin(), files.end());
-    EXPECT_EQ(files, (std::vector<std::wstring>{ L"beach.jpg", L"city.jpg" }));   // names only, no folders
 }
 
 TEST(History, SearchMatchesFileNamesAndActions)
