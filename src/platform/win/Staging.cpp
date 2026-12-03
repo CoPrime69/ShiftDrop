@@ -1,18 +1,14 @@
 // The Win32 side of platform/Staging.h.
 #include "platform/Staging.h"
-
-#include <shlwapi.h>
-#include <wrl/client.h>
+#include "platform/win/StagingStream.h"
 
 namespace sd::platform
 {
     HRESULT CreateNewFile(const std::wstring& path)
     {
-        // fCreate=TRUE + STGM_FAILIFTHERE: only ever creates a new file. The stream is released on
-        // return, which closes the file so a writer can open it by name.
+        // The stream is released on return, which closes the file so a writer can open it by name.
         Microsoft::WRL::ComPtr<IStream> stream;
-        return SHCreateStreamOnFileEx(path.c_str(), STGM_WRITE | STGM_SHARE_DENY_WRITE | STGM_FAILIFTHERE, FILE_ATTRIBUTE_NORMAL, TRUE, nullptr,
-                                      stream.ReleaseAndGetAddressOf());
+        return CreateNewFileStream(path, stream);
     }
 
     bool CreateNewFolder(const std::wstring& path)
