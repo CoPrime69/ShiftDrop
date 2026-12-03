@@ -1,4 +1,5 @@
 #include "ImageHooks.h"
+#include "ImagePipeline.h"
 #include "PathUtil.h"
 #include "PipelineRunner.h"
 #include "TestUtil.h"

@@ -5,10 +5,8 @@
 #include "StagedOutput.h"
 #include "Utf.h"
 #include "formats/Frames.h"
-#include "platform/win/StagingStream.h"
 
 #include <windows.h>
-#include <wrl/client.h>
 
 #include <filesystem>
 #include <functional>
@@ -214,13 +212,7 @@ namespace sd
         // Resolved once: the bytes and the name's extension agree (Action.h: KeptFormatOf).
         const auto* format = recipe.OutputFormatFor(LowerExtension(source));
         std::wstring error;
-        Microsoft::WRL::ComPtr<IStream> stream;
-        HRESULT hr = OpenStagingStream(out, stream);
-        if (SUCCEEDED(hr))
-            hr = RunImageRecipe(recipe, source, stream.Get(), stop, error, format);
-        else
-            error = std::format(L"cannot write next to the source: {}", HResultText(hr));
-        stream.Reset();   // close the handle before renaming or deleting
+        const HRESULT hr = RunImageRecipeToFile(recipe, source, out, stop, error, format);
         if (FAILED(hr))
             return out.Fail(hr == HRESULT_FROM_WIN32(ERROR_CANCELLED) ? L"cancelled" : error);
         return out.Commit(recipe.suffix, format->extension);

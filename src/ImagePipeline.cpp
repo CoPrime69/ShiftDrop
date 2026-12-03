@@ -7,6 +7,7 @@
 #include "PathUtil.h"
 #include "Wic.h"
 #include "formats/Pixels.h"
+#include "platform/win/StagingStream.h"
 
 #include <shlwapi.h>
 #include <wincodec.h>
@@ -731,6 +732,18 @@ namespace sd
             return hr;
         }
         return out->Commit(STGC_DEFAULT);
+    }
+
+    HRESULT RunImageRecipeToFile(const Recipe& recipe, const std::wstring& source, const StagedOutput& out, std::stop_token stop,
+                                 std::wstring& error, const ImageFormatInfo* format)
+    {
+        Microsoft::WRL::ComPtr<IStream> stream;
+        HRESULT hr = OpenStagingStream(out, stream);
+        if (SUCCEEDED(hr))
+            hr = RunImageRecipe(recipe, source, stream.Get(), stop, error, format);
+        else
+            error = std::format(L"cannot write next to the source: {}", HResultText(hr));
+        return hr;   // the stream closes here, before the caller renames or deletes the file
     }
 
     int BestQualityUnder(int64_t target, int low, int high, const std::function<int64_t(int)>& sizeAt)
