@@ -99,10 +99,12 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Clock.cpp
   src/platform/linux/Errors.cpp
   src/platform/linux/FormatHooks.cpp
+  src/platform/linux/Ini.cpp
   src/platform/linux/Modules.cpp
   src/platform/linux/Process.cpp
   src/platform/linux/SecureWipe.cpp
   src/platform/linux/SettingsPath.cpp
+  src/platform/linux/Staging.cpp
   src/platform/linux/StdioFile.cpp
   src/platform/linux/Text.cpp
   src/platform/linux/Threads.cpp
