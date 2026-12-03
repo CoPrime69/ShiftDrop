@@ -1,0 +1,111 @@
+# The Linux build. The top-level CMakeLists.txt includes this instead of its Windows part on every
+# platform but Windows, after it has set up Version.h. Paths are relative to the repository root.
+#
+# The libraries come from the distro (Fedora's packages, linked dynamically), not from vcpkg: the
+# distro has every one, a cold build then only compiles ShiftDrop itself, and distro packages such as
+# an RPM build against the system's libraries anyway.
+#
+# shiftdrop_core below holds the files ported so far: the shared ones that build on Linux, and the
+# Linux versions in src/platform/linux/ of the Windows files they are named after. A file joins the
+# list in the pull request that ports it.
+
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+  message(FATAL_ERROR "The Linux build needs GCC 13 or later (std::format).")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 17)
+  message(FATAL_ERROR "The Linux build needs Clang 17 or later.")
+endif()
+
+find_package(SQLite3 REQUIRED)                 # history.db
+# CMake 4.1 renamed FindSQLite3's target; older CMake only has the old name.
+if(TARGET SQLite3::SQLite3)
+  set(SHIFTDROP_SQLITE SQLite3::SQLite3)
+else()
+  set(SHIFTDROP_SQLITE SQLite::SQLite3)
+endif()
+find_package(nlohmann_json CONFIG REQUIRED)    # recipes
+find_package(qpdf CONFIG REQUIRED)             # PDF structure
+find_package(ZLIB REQUIRED)                    # Flate streams of the PDFs we write
+find_package(miniz CONFIG REQUIRED)            # ZIP containers: DOCX, XLSX, ODS, EPUB
+find_package(pugixml CONFIG REQUIRED)          # XML of those containers
+find_package(md4c CONFIG REQUIRED)             # Markdown
+
+set(SHIFTDROP_LINUX_OPTIONS -Wall -Wextra
+  # Aggregates in the shared code leave their trailing fields to the defaults
+  # (ItemResult{ false, false, {}, L"..." }), which -Wextra reports and MSVC does not.
+  -Wno-missing-field-initializers)
+
+add_library(shiftdrop_core STATIC
+  src/Accent.cpp
+  src/Action.cpp
+  src/AppVersion.cpp
+  src/ErrorText.cpp
+  src/Features.cpp
+  src/FormatText.cpp
+  src/HistoryStore.cpp
+  src/HistoryView.cpp
+  src/JobQueue.cpp
+  src/Media.cpp
+  src/ModuleRegistry.cpp
+  src/OutputPath.cpp
+  src/PanelLayout.cpp
+  src/Recipe.cpp
+  src/RecipeStore.cpp
+  src/Settings.cpp
+  src/SettingsPages.cpp
+  src/StagedOutput.cpp
+  src/Strings.cpp
+  src/WheelContents.cpp
+  src/archive/ArchiveFormats.cpp
+  src/audiotools/AudioTools.cpp
+  src/canvas/Geometry.cpp
+  src/canvas/Regions.cpp
+  src/docs/DocModel.cpp
+  src/docs/Docx.cpp
+  src/docs/Markdown.cpp
+  src/docs/PageLayout.cpp
+  src/docs/Pages.cpp
+  src/docs/PlainText.cpp
+  src/docs/Zip.cpp
+  src/inspect/Metadata.cpp
+  src/inspect/ProbeReport.cpp
+  src/keyboard/KeyNav.cpp
+  src/keyboard/WheelLabels.cpp
+  src/keyboard/WheelLayout.cpp
+  src/mediaeditor/EditorLayout.cpp
+  src/mediaeditor/MediaProbe.cpp
+  src/mediaeditor/Timeline.cpp
+  src/metadata/Container.cpp
+  src/metadata/Exif.cpp
+  src/metadata/MediaMetadata.cpp
+  src/pdf/FontSubset.cpp
+  src/pdf/PagePlan.cpp
+  src/pdf/PdfDoc.cpp
+  src/pdf/PdfWriter.cpp
+  src/photo/Adjust.cpp
+  src/photo/Annotations.cpp
+  src/photo/Layout.cpp
+  src/photo/TextBox.cpp
+  src/redact/Pii.cpp
+  src/sheets/Ods.cpp
+  src/sheets/Workbook.cpp
+  src/sheets/Xlsx.cpp
+  src/shelf/ShelfGeometry.cpp
+  src/shelf/ShelfModule.cpp
+  src/subtitles/Subtitles.cpp
+  src/toast/ToastXml.cpp
+  src/videotools/VideoTools.cpp
+  # The Linux versions of Windows files (named after them) and of src/platform/win/
+  src/platform/linux/Modules.cpp
+)
+target_include_directories(shiftdrop_core PUBLIC src "${SHIFTDROP_GENERATED_DIR}")
+add_dependencies(shiftdrop_core shiftdrop_version)   # AppVersion.cpp includes Version.h
+target_compile_options(shiftdrop_core PRIVATE ${SHIFTDROP_LINUX_OPTIONS})
+target_link_libraries(shiftdrop_core PUBLIC
+  ${SHIFTDROP_SQLITE}
+  nlohmann_json::nlohmann_json
+  qpdf::libqpdf
+  ZLIB::ZLIB
+  miniz::miniz
+  pugixml::pugixml
+  md4c::md4c
+)
