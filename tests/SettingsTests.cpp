@@ -2,6 +2,7 @@
 #include "Strings.h"
 #include "TestUtil.h"
 #include "WheelContents.h"
+#include "platform/Ini.h"
 
 #include <gtest/gtest.h>
 
@@ -362,4 +363,22 @@ TEST(WheelContents, EachTabShowsOnlyItsOwnChips)
     EXPECT_EQ(copy[1].chips, (std::vector<size_t>{ 0 }));
     EXPECT_EQ(contents::Shown(tree, Ring::Files, L"zip").size(), 1u);
     EXPECT_TRUE(contents::Shown(tree, Ring::Files, L"webp").empty());
+}
+
+TEST(Settings, FirstRunCheckSeesTheGestureKeys)
+{
+    // LoadSettings writes the [Gesture] defaults only while the section has no keys. A check that never
+    // saw them made every start a first run, and set keys changed by hand back to Shift and None.
+    test::TempDir dir;
+    const auto ini = dir / L"settings.ini";
+    EXPECT_FALSE(platform::IniSectionHasKeys(ini, L"Gesture"));   // no file yet
+    platform::WriteIniValue(ini, L"Startup", L"StartWithWindows", L"1");
+    EXPECT_FALSE(platform::IniSectionHasKeys(ini, L"Gesture"));   // only another section
+    platform::WriteIniValue(ini, L"Gesture", L"Convert", L"Ctrl");
+    EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
+    // A hand-written file, with one short key and with key names longer than any buffer.
+    test::WriteText(ini, "[Gesture]\r\nA=1\r\n");
+    EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
+    test::WriteText(ini, "[Gesture]\r\n" + std::string(300, 'k') + "=Shift\r\n");
+    EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
 }

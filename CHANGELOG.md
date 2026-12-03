@@ -5,6 +5,11 @@ until 1.0, a minor version may change behaviour.
 
 ## [Unreleased]
 
+### Fixed
+
+- Gesture keys changed by hand in settings.ini (`[Gesture]`: `Convert`, `Tools`, `Files`) are kept. Since
+  0.5.0 they were set back to Shift and None at every start, so a change there never took effect.
+
 ## [0.7.4] - 2026-10-27
 
 ### Added
