@@ -95,7 +95,18 @@ add_library(shiftdrop_core STATIC
   src/toast/ToastXml.cpp
   src/videotools/VideoTools.cpp
   # The Linux versions of Windows files (named after them) and of src/platform/win/
+  src/platform/linux/AccentColour.cpp
+  src/platform/linux/Clock.cpp
+  src/platform/linux/Errors.cpp
+  src/platform/linux/FormatHooks.cpp
   src/platform/linux/Modules.cpp
+  src/platform/linux/Process.cpp
+  src/platform/linux/SecureWipe.cpp
+  src/platform/linux/SettingsPath.cpp
+  src/platform/linux/StdioFile.cpp
+  src/platform/linux/Text.cpp
+  src/platform/linux/Threads.cpp
+  src/platform/linux/Xdg.cpp
 )
 target_include_directories(shiftdrop_core PUBLIC src "${SHIFTDROP_GENERATED_DIR}")
 add_dependencies(shiftdrop_core shiftdrop_version)   # AppVersion.cpp includes Version.h
@@ -109,3 +120,4 @@ target_link_libraries(shiftdrop_core PUBLIC
   pugixml::pugixml
   md4c::md4c
 )
+
