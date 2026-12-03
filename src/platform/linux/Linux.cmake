@@ -1,5 +1,5 @@
-# The Linux build. The top-level CMakeLists.txt includes this instead of its Windows part on every
-# platform but Windows, after it has set up Version.h. Paths are relative to the repository root.
+# The Linux build. The top-level CMakeLists.txt includes this instead of its Windows part on Linux,
+# after it has set up Version.h (any other system still stops at its "built with MSVC" check). Paths are relative to the repository root.
 #
 # The libraries come from the distro (Fedora's packages, linked dynamically), not from vcpkg: the
 # distro has every one, a cold build then only compiles ShiftDrop itself, and distro packages such as
@@ -104,6 +104,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Ini.cpp
   src/platform/linux/Log.cpp
   src/platform/linux/Modules.cpp
+  src/platform/linux/OpenFile.cpp
   src/platform/linux/PathUtil.cpp
   src/platform/linux/Process.cpp
   src/platform/linux/SecureWipe.cpp
@@ -149,6 +150,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/linux/LinuxHelperTests.cpp
     tests/platform/linux/LinuxHistoryTests.cpp
     tests/platform/linux/LinuxOutputPathTests.cpp
+    tests/platform/linux/LinuxPlatformTests.cpp
     tests/platform/linux/LinuxRecipeTests.cpp
     tests/platform/linux/LinuxTestMain.cpp   # what TestMain.cpp needs from Windows' SandboxTests.cpp
   )

@@ -39,9 +39,9 @@ add_custom_target(shiftdrop_version
   COMMENT "Version.h"
   VERBATIM)
 
-# Every platform but Windows builds from src/platform/linux/Linux.cmake, with the distro's libraries;
-# everything below is the Windows build.
-if(NOT WIN32)
+# Linux builds from src/platform/linux/Linux.cmake, with the distro's libraries; everything below is
+# the Windows build.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   include(src/platform/linux/Linux.cmake)
   return()
 endif()

@@ -99,15 +99,30 @@
     },
     {
       "name": "linux-gcc",
-      "configurePreset": "linux-gcc"
+      "configurePreset": "linux-gcc",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
     },
     {
       "name": "linux-clang",
-      "configurePreset": "linux-clang"
+      "configurePreset": "linux-clang",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
     },
     {
       "name": "linux-ci",
-      "configurePreset": "linux-ci"
+      "configurePreset": "linux-ci",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
     }
   ],
   "testPresets": [
@@ -132,6 +147,11 @@
     {
       "name": "linux-gcc",
       "configurePreset": "linux-gcc",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "output": {
         "outputOnFailure": true
       },
@@ -142,6 +162,11 @@
     {
       "name": "linux-clang",
       "configurePreset": "linux-clang",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "output": {
         "outputOnFailure": true
       },
@@ -152,6 +177,11 @@
     {
       "name": "linux-ci",
       "configurePreset": "linux-ci",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
       "output": {
         "outputOnFailure": true
       },
