@@ -6,6 +6,7 @@ design decisions behind the main choices are in [adr/](adr/).
 
 - [The big picture](#the-big-picture)
 - [Where the code is](#where-the-code-is)
+- [The platform layer](#the-platform-layer)
 - [Threads](#threads)
 - [The gesture: mouse hook and probe](#the-gesture-mouse-hook-and-probe)
 - [The drop target](#the-drop-target)
@@ -66,6 +67,10 @@ A drop goes through these steps:
 - **`shiftdrop_pdf_ui`**, the PDF Merge window and the page view (Organize, Merge's More…, Edit).
 - **`ShiftDrop.exe`**, **`ShiftDropWorker.exe`** and **`ShiftDrop-Updater.exe`**, plus **`shiftdrop_tests`**.
 
+On Linux, `CMakeLists.txt` hands over to [src/platform/linux/Linux.cmake](../src/platform/linux/Linux.cmake), which
+builds `shiftdrop_core` from the files ported so far and `shiftdrop_tests` (see
+[The platform layer](#the-platform-layer)).
+
 In `src/`, the files at the top level are the core and the gesture UI. Each feature has its own
 folder:
 
@@ -79,7 +84,7 @@ folder:
 | `Island`, `PanelLayout` | The top panel, and its size and layout (unit-tested) |
 | `Accessibility` | The wheel and the top panel for screen readers (UI Automation) |
 | `Action`, `Recipe`, `RecipeStore` | The action registry, recipe parsing, built-in and user recipes |
-| `Engine.h`, `Modules.cpp` | The feature-module interface and the one list of modules |
+| `Engine.h`, `Modules.cpp`, `ModuleRegistry.cpp` | The feature-module interface, the one list of modules (Linux's is `platform/linux/Modules.cpp`) and what the core does with it |
 | `PipelineRunner`, `ImagePipeline`, `ImageHooks.h` | Running a recipe on a file; the fused image pipeline |
 | `Media`, `Ffmpeg` | Video and audio formats and their ffmpeg arguments; the ffmpeg child process |
 | `StagedOutput`, `OutputPath` | Staging, naming and the no-replace commit |
@@ -103,9 +108,35 @@ folder:
 | `docs/`, `sheets/`, `subtitles/`, `officebridge/` | Documents, spreadsheets, subtitles, the Office bridge |
 | `archive/`, `sandbox/` | Archives, the AppContainer launcher and the worker |
 | `rename/`, `toast/` | Rename, Windows toasts |
+| `platform/` | The platform layer: the Win32 calls shared code needs, behind small functions, with Windows' side in `platform/win/` and Linux's in `platform/linux/` ([The platform layer](#the-platform-layer)) |
 
 `tests/` has one GoogleTest file per module (`PdfTests.cpp` for `src/pdf`), plus `TestMain.cpp` and
-shared helpers.
+shared helpers. Cases that hold only on one platform are in `tests/platform/win/` and
+`tests/platform/linux/`.
+
+## The platform layer
+
+ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
+makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
+declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `StdioFile.h`,
+`SecureWipe.h`, `Threads.h`).
+
+- **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
+- **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
+  OS calls (`PathUtil`, `FileIo`, `TempPath`, `Log`, `Hash`), named after them. CMake builds one side or
+  the other, so shared files have no `#ifdef _WIN32`.
+- **Types only.** `platform/WinTypes.h` is `<windows.h>` on Windows. Elsewhere it has only the Win32
+  types and error codes shared code names (`HRESULT`, `HWND`, `ERROR_ALREADY_EXISTS`...), with Windows'
+  values, and nothing that imitates a Win32 function. A failure on Linux is reported with the Win32 code
+  that means the same (`EEXIST` is `ERROR_ALREADY_EXISTS`), so shared checks hold on both.
+- **One contract.** [tests/PlatformTests.cpp](../tests/PlatformTests.cpp) runs on both platforms and says
+  what every platform's side must do, the never-overwrite rename first.
+- **Linux's folders** follow XDG: settings in `~/.config/ShiftDrop`, history and recipes in
+  `~/.local/share/ShiftDrop`, logs in `~/.local/state/ShiftDrop`, scratch files in
+  `~/.cache/ShiftDrop/tmp` (on disk: Fedora's `/tmp` is in memory).
+
+The Linux build so far is the core library and its tests, with no app yet:
+[BUILDING.md](BUILDING.md#linux) says how to build it.
 
 ## Threads
 

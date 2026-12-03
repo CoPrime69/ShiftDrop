@@ -1,7 +1,7 @@
 name: Linux
 
-# Builds and tests the Linux port (src/platform/linux/Linux.cmake) with Fedora's own libraries, no vcpkg. A
-# separate workflow from ci.yml, like macos.yml, so the Windows build and its checks are untouched;
+# Builds and tests the Linux port (src/platform/linux/Linux.cmake) with Fedora's own libraries, no
+# vcpkg. A separate workflow from ci.yml, like macos.yml, so the Windows build and its checks are untouched;
 # it runs only when the code it builds changes. Pull requests build with GCC; pushes to main and
 # manual runs also with Clang. Not a required check yet.
 on:

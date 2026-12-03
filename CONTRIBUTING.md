@@ -40,6 +40,10 @@ These hold everywhere. A pull request that breaks one won't be merged, however u
 ## Code style
 
 - C++20, Win32 and COM, no frameworks. Builds clean at `/W4 /permissive-` with MSVC.
+- Shared code makes no Win32 calls of its own: they go behind small functions in `src/platform/`, with
+  Windows' side in `src/platform/win/` and Linux's in `src/platform/linux/`, so the Linux build keeps
+  compiling ([docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#the-platform-layer)). Linux code builds clean at
+  `-Wall -Wextra` with GCC and Clang.
 - RAII everywhere: `wil` handles and `Microsoft::WRL::ComPtr`. No bare `new` or `delete`.
 - Four spaces, braces on their own line, `namespace sd` (a module gets `sd::<area>`). Match the file
   you are in.
@@ -55,7 +59,8 @@ Most new features are a *feature module*: a folder under `src/`, one entry in `s
 a test file. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#feature-modules) has the contract. Keep edits
 to shared files small so work in parallel merges cleanly:
 
-- `src/Modules.cpp`: one include and one entry.
+- `src/Modules.cpp`: one include and one entry. (Linux has its own list, `src/platform/linux/Modules.cpp`,
+  which a module joins in the pull request that ports it.)
 - `CMakeLists.txt`: the module's sources and its test file.
 - `vcpkg.json`: new dependencies (see below).
 - `docs/TESTING.md`: a section for the hand checks, with the next free letter.
