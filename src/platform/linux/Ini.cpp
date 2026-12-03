@@ -2,12 +2,15 @@
 // Private Profile calls that the shared code relies on. Section and key names ignore case; spaces
 // around a key or a value don't count; a value enclosed in matching quotes loses them when it is read;
 // a read is cut to the caller's buffer size. A change is written to a new file that then replaces the
-// old one, so a crash never leaves settings.ini half written.
+// old one, so a crash never leaves settings.ini half written; a file that can't be read is never
+// replaced, so a change can't lose the settings already in it.
 #include "Strings.h"
 #include "Utf.h"
 #include "platform/Ini.h"
+#include "platform/linux/OpenFile.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
@@ -41,17 +44,36 @@ namespace sd::platform
             return std::wstring(s);
         }
 
-        std::vector<std::wstring> ReadLines(const std::wstring& path)
+        // The file's lines: none when there is no file, and nothing at all when it can't be read, so
+        // that a change isn't written over settings this can't see (as Windows changes nothing when it
+        // can't open the file).
+        std::optional<std::vector<std::wstring>> ReadLines(const std::wstring& path)
         {
             std::vector<std::wstring> lines;
-            FILE* f = std::fopen(Narrow(path).c_str(), "rbe");
-            if (!f)
-                return lines;
+            const int fd = OpenRegularFile(Narrow(path), O_RDONLY);
+            if (fd < 0)
+            {
+                if (errno == ENOENT)
+                    return lines;
+                return std::nullopt;
+            }
             std::string text;
             char buffer[4096];
-            for (size_t n; (n = std::fread(buffer, 1, sizeof(buffer), f)) > 0;)
-                text.append(buffer, n);
-            std::fclose(f);
+            for (;;)
+            {
+                const ssize_t n = read(fd, buffer, sizeof(buffer));
+                if (n < 0 && errno == EINTR)
+                    continue;
+                if (n < 0)
+                {
+                    close(fd);
+                    return std::nullopt;
+                }
+                if (n == 0)
+                    break;
+                text.append(buffer, static_cast<size_t>(n));
+            }
+            close(fd);
             if (text.starts_with("\xEF\xBB\xBF"))   // a UTF-8 byte order mark from a text editor
                 text.erase(0, 3);
             for (size_t at = 0; at < text.size();)
@@ -66,17 +88,27 @@ namespace sd::platform
             return lines;
         }
 
-        // Writes the lines to a new file in the same folder, then renames it over `path`.
+        // Writes the lines to a new file in the same folder, then renames it over `path`. When `path`
+        // is a symbolic link (settings kept in a dotfiles folder), the file it points to is the one
+        // replaced, so the link stays, as Windows writes through one.
         void WriteLines(const std::wstring& path, const std::vector<std::wstring>& lines)
         {
             std::string text;
             for (const auto& line : lines)
                 text += Narrow(line) + '\n';
-            const auto target = Narrow(path);
+            std::string target = Narrow(path);
+            if (char* real = realpath(target.c_str(), nullptr))
+            {
+                target = real;
+                std::free(real);
+            }
             std::string temp = target + ".XXXXXX";
             const int fd = mkostemp(temp.data(), O_CLOEXEC);   // 0600: settings are this user's alone
             if (fd < 0)
                 return;   // like Windows, nothing is written when the folder isn't there
+            // A file that is there keeps its permissions.
+            if (struct stat st{}; stat(target.c_str(), &st) == 0)
+                fchmod(fd, st.st_mode & 07777);
             bool ok = true;
             for (size_t done = 0; ok && done < text.size();)
             {
@@ -85,7 +117,7 @@ namespace sd::platform
                 done += ok ? static_cast<size_t>(n) : 0;
             }
             ok = fsync(fd) == 0 && ok;
-            close(fd);
+            ok = close(fd) == 0 && ok;
             if (!ok || std::rename(temp.c_str(), target.c_str()) != 0)
                 unlink(temp.c_str());
         }
@@ -140,7 +172,7 @@ namespace sd::platform
         std::optional<std::wstring> Value(const std::wstring& path, const wchar_t* section, const wchar_t* key)
         {
             std::scoped_lock lock(g_mutex);
-            const auto lines = ReadLines(path);
+            const auto lines = ReadLines(path).value_or(std::vector<std::wstring>{});
             const auto at = FindKey(lines, section, key);
             if (!at)
                 return std::nullopt;
@@ -183,7 +215,7 @@ namespace sd::platform
     bool IniSectionHasKeys(const std::wstring& path, const wchar_t* section)
     {
         std::scoped_lock lock(g_mutex);
-        const auto lines = ReadLines(path);
+        const auto lines = ReadLines(path).value_or(std::vector<std::wstring>{});
         const auto range = FindSection(lines, section);
         if (!range)
             return false;
@@ -196,7 +228,10 @@ namespace sd::platform
     void WriteIniValue(const std::wstring& path, const wchar_t* section, const wchar_t* key, const wchar_t* value)
     {
         std::scoped_lock lock(g_mutex);
-        auto lines = ReadLines(path);
+        auto read = ReadLines(path);
+        if (!read)
+            return;
+        auto& lines = *read;
         const std::wstring line = std::wstring(key) + L"=" + value;
         if (const auto at = FindKey(lines, section, key))
             lines[*at] = line;
@@ -221,10 +256,12 @@ namespace sd::platform
     {
         std::scoped_lock lock(g_mutex);
         auto lines = ReadLines(path);
-        if (const auto at = FindKey(lines, section, key))
+        if (!lines)
+            return;
+        if (const auto at = FindKey(*lines, section, key))
         {
-            lines.erase(lines.begin() + static_cast<ptrdiff_t>(*at));
-            WriteLines(path, lines);
+            lines->erase(lines->begin() + static_cast<ptrdiff_t>(*at));
+            WriteLines(path, *lines);
         }
     }
 }

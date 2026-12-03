@@ -21,6 +21,7 @@ namespace sd
         constexpr Pair kPairs[] = {
             { ENOENT, 2 },         // ERROR_FILE_NOT_FOUND
             { ENOTDIR, 3 },        // ERROR_PATH_NOT_FOUND
+            { ENOTDIR, 267 },      // ERROR_DIRECTORY: only its text, "Not a directory"
             { EMFILE, 4 },         // ERROR_TOO_MANY_OPEN_FILES
             { ENFILE, 4 },
             { EACCES, 5 },         // ERROR_ACCESS_DENIED
@@ -36,6 +37,7 @@ namespace sd
             { ENOSPC, 112 },       // ERROR_DISK_FULL
             { ENOTEMPTY, 145 },    // ERROR_DIR_NOT_EMPTY
             { EEXIST, 183 },       // ERROR_ALREADY_EXISTS
+            { EEXIST, 80 },        // ERROR_FILE_EXISTS: only its text, "File exists"
             { ENAMETOOLONG, 206 }, // ERROR_FILENAME_EXCED_RANGE
             { EFBIG, 223 },        // ERROR_FILE_TOO_LARGE
             { EIO, 1117 },         // ERROR_IO_DEVICE

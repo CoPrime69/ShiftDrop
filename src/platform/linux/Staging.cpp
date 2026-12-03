@@ -35,9 +35,28 @@ namespace sd::platform
             return true;
         if (errno != EINVAL && errno != ENOSYS && errno != ENOTSUP)
             return false;   // the name is taken (EEXIST), or another real failure: errno says which
-        // This filesystem can't rename without replacing (some network and FUSE ones). A hard link also
-        // fails when the name is taken; then the old name goes. Without hard links either (FAT, exFAT),
-        // give up rather than rename in a way that could replace a file.
+        // This filesystem can't rename without replacing (NFS, some FUSE ones).
+        struct stat st{};
+        if (lstat(source.c_str(), &st) != 0)
+            return false;
+        if (S_ISDIR(st.st_mode))
+        {
+            // A folder: take the name with a new empty folder (mkdir fails when the name is taken), then
+            // rename over it. rename only replaces a folder that is still empty, so if anything was put
+            // in it meanwhile, that fails (ENOTEMPTY) and nothing is lost.
+            if (mkdir(target.c_str(), 0700) != 0)
+                return false;
+            if (rename(source.c_str(), target.c_str()) != 0)
+            {
+                const int why = errno;
+                rmdir(target.c_str());
+                errno = why;
+                return false;
+            }
+            return true;
+        }
+        // A file: a hard link also fails when the name is taken; then the old name goes. Without hard
+        // links either (FAT, exFAT), give up rather than rename in a way that could replace a file.
         if (link(source.c_str(), target.c_str()) != 0)
         {
             if (errno == EPERM || errno == EOPNOTSUPP || errno == EMLINK)

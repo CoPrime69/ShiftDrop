@@ -139,6 +139,26 @@ TEST(Platform, RenameNeverReplacesTheTarget)
     EXPECT_FALSE(PathExists(staging));
 }
 
+TEST(Platform, RenamingAFolderNeverReplacesTheTarget)
+{
+    // Folder outputs (frames, pages) are staged as a folder and renamed into place the same way.
+    TempDir dir;
+    const auto staging = dir / L"~frames.12345678.sdpart";
+    ASSERT_TRUE(platform::CreateNewFolder(staging));
+    WriteText((dir.path() / L"~frames.12345678.sdpart" / L"1.png").wstring(), "frame");
+    const auto taken = dir / L"frames";
+    ASSERT_TRUE(platform::CreateNewFolder(taken));   // even an empty folder keeps its name
+    EXPECT_FALSE(platform::RenameWithoutReplacing(staging, taken));
+    EXPECT_EQ(platform::LastErrorCode(), HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS));
+    EXPECT_TRUE(IsFolder(taken));
+    EXPECT_FALSE(PathExists((dir.path() / L"frames" / L"1.png").wstring()));
+
+    const auto free = dir / L"frames 2";
+    ASSERT_TRUE(platform::RenameWithoutReplacing(staging, free));
+    EXPECT_EQ(ReadAll((dir.path() / L"frames 2" / L"1.png").wstring()), "frame");
+    EXPECT_FALSE(PathExists(staging));
+}
+
 TEST(Platform, RemovingStagingFilesAndEmptyFolders)
 {
     TempDir dir;

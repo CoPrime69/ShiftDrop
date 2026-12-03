@@ -26,8 +26,9 @@ namespace sd
 
     bool PathExists(const std::wstring& path)
     {
+        // lstat: a symbolic link takes its name even when what it points to is gone, as on Windows.
         struct stat st{};
-        return Stat(path, st);
+        return lstat(Narrow(path).c_str(), &st) == 0;
     }
 
     bool IsFolder(const std::wstring& path)
@@ -36,16 +37,18 @@ namespace sd
         return Stat(path, st) && S_ISDIR(st.st_mode);
     }
 
+    // A regular file (or a link to one): not a named pipe, a device or a socket, which can't be read as
+    // a file and which Windows has no counterpart of.
     bool IsFile(const std::wstring& path)
     {
         struct stat st{};
-        return Stat(path, st) && !S_ISDIR(st.st_mode);
+        return Stat(path, st) && S_ISREG(st.st_mode);
     }
 
     uint64_t FileSize(const std::wstring& path)
     {
         struct stat st{};
-        return Stat(path, st) && !S_ISDIR(st.st_mode) ? static_cast<uint64_t>(st.st_size) : 0;
+        return Stat(path, st) && S_ISREG(st.st_mode) ? static_cast<uint64_t>(st.st_size) : 0;
     }
 
     bool IsWithin(std::wstring_view path, std::wstring_view folder, bool allowSame)

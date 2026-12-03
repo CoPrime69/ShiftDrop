@@ -1,5 +1,11 @@
 // The Linux side of Utf.h and Strings.h. wchar_t holds UTF-32 here, so a wide string is one code point
 // per character.
+//
+// A Linux file name is any bytes, so a name that isn't UTF-8 (Latin-1 from an old archive, say) comes
+// out of Widen with U+FFFD in it and Narrow can't give the name back: that file can't be opened. The
+// names are not escaped (as Python's surrogateescape does) because std::filesystem, which shared code
+// uses, throws on the lone surrogates that would need. So the shell turns such names away where they
+// come in (dropped or picked files), with a message rather than a wrong file.
 #include "Strings.h"
 #include "Utf.h"
 

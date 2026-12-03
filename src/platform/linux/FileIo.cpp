@@ -5,6 +5,7 @@
 #include "Utf.h"
 #include "platform/WinTypes.h"
 #include "platform/linux/Errno.h"
+#include "platform/linux/OpenFile.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -28,6 +29,14 @@ namespace sd
                 if (fd >= 0)
                     close(fd);
             }
+            // Closes it now and says whether that worked: a network filesystem (NFS, SMB) may only report
+            // a full disk or quota when the file is closed.
+            bool Close()
+            {
+                const int r = close(fd);
+                fd = -1;
+                return r == 0 || errno == EINTR;   // after EINTR the file is closed all the same
+            }
         };
 
         // The Win32 code for errno `e` (Errno.h), or `e` itself when Windows has none.
@@ -48,7 +57,7 @@ namespace sd
         template <class Bytes>
         bool Read(const std::wstring& path, Bytes& bytes, std::wstring* error, uint64_t maxBytes)
         {
-            const Fd file{ open(Narrow(path).c_str(), O_RDONLY | O_CLOEXEC) };
+            const Fd file{ platform::OpenRegularFile(Narrow(path), O_RDONLY) };
             if (file.fd < 0)
             {
                 const int e = errno;
@@ -84,9 +93,8 @@ namespace sd
         {
             // Existing never creates (a staging file is already there: StagedOutput reserved it), New
             // never replaces, Any does either.
-            const int flags = O_WRONLY | O_CLOEXEC |
-                              (mode == WriteMode::Existing ? O_TRUNC : mode == WriteMode::New ? O_CREAT | O_EXCL : O_CREAT);
-            const Fd file{ open(Narrow(path).c_str(), flags, 0666) };
+            const int flags = O_WRONLY | (mode == WriteMode::Existing ? O_TRUNC : mode == WriteMode::New ? O_CREAT | O_EXCL : O_CREAT);
+            Fd file{ platform::OpenRegularFile(Narrow(path), flags) };
             if (file.fd < 0)
             {
                 const int e = errno;
@@ -113,6 +121,11 @@ namespace sd
             }
             // Any keeps an old file's length: cut what is past the new end, then put it on disk.
             if (mode == WriteMode::Any && (ftruncate(file.fd, static_cast<off_t>(size)) != 0 || fsync(file.fd) != 0))
+            {
+                const int e = errno;
+                return Fail(error, std::format(L"cannot write the output (error {})", Code(e)), e);
+            }
+            if (!file.Close())
             {
                 const int e = errno;
                 return Fail(error, std::format(L"cannot write the output (error {})", Code(e)), e);

@@ -3,6 +3,7 @@
 // HelperTests hold it, and Windows' CNG, to the same answers.
 #include "Hash.h"
 #include "Utf.h"
+#include "platform/linux/OpenFile.h"
 
 #include <algorithm>
 #include <array>
@@ -108,7 +109,7 @@ namespace sd
 
     std::string Sha256File(const std::wstring& path, uint64_t* size)
     {
-        const int fd = open(Narrow(path).c_str(), O_RDONLY | O_CLOEXEC);
+        const int fd = platform::OpenRegularFile(Narrow(path), O_RDONLY);
         if (fd < 0)
             return {};
         posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
