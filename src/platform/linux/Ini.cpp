@@ -167,15 +167,17 @@ namespace sd::platform
         const auto value = Value(path, section, key);
         if (!value)
             return static_cast<unsigned>(fallback);
-        // Leading digits, as GetPrivateProfileInt reads them: "12px" is 12, text is 0, and so is a
-        // negative number.
-        const std::wstring_view digits = TrimBlanks(*value);
-        if (digits.starts_with(L'-'))
-            return 0;
+        // As GetPrivateProfileInt reads it: the leading digits ("12px" is 12), text is 0, and a negative
+        // number comes back as it is, cast to unsigned ("-5" is 4294967291; Windows' documentation says 0,
+        // but that is not what it does).
+        std::wstring_view digits = TrimBlanks(*value);
+        const bool negative = digits.starts_with(L'-');
+        if (negative || digits.starts_with(L'+'))
+            digits.remove_prefix(1);
         unsigned long long n = 0;
-        for (size_t i = digits.starts_with(L'+') ? 1 : 0; i < digits.size() && digits[i] >= L'0' && digits[i] <= L'9'; ++i)
+        for (size_t i = 0; i < digits.size() && digits[i] >= L'0' && digits[i] <= L'9'; ++i)
             n = std::min(n * 10 + static_cast<unsigned>(digits[i] - L'0'), 0xFFFFFFFFull);
-        return static_cast<unsigned>(n);
+        return static_cast<unsigned>(negative ? 0 - n : n);
     }
 
     bool IniSectionHasKeys(const std::wstring& path, const wchar_t* section)

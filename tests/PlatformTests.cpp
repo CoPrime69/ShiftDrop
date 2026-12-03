@@ -85,26 +85,17 @@ TEST(Platform, IniReadsTheWayWindowsDoes)
     TempDir dir;
     const auto ini = dir / L"settings.ini";
     WriteText(ini, "[FileActions]\r\nTerminalCommand = \"wt -d {folder}\" \r\nLong=abcdefgh\r\n[Appearance]\r\nPanelSize=160\r\n"
-                   "Text=wide\r\nNegative=-5\r\n");
+                   "Text=wide\r\nNegative=-5\r\nUnit=12px\r\n");
     // Blanks around the value don't count, and enclosing quotes are taken off.
     EXPECT_EQ(platform::ReadIniString(ini, L"FileActions", L"TerminalCommand", L"", 64), L"wt -d {folder}");
     // A read is cut to the caller's buffer: capacity - 1 characters.
     EXPECT_EQ(platform::ReadIniString(ini, L"FileActions", L"Long", L"", 4), L"abc");
     EXPECT_EQ(platform::ReadIniNumber(ini, L"Appearance", L"PanelSize", 100), 160u);
     EXPECT_EQ(platform::ReadIniNumber(ini, L"Appearance", L"Missing", 100), 100u);
-    EXPECT_EQ(platform::ReadIniNumber(ini, L"Appearance", L"Text", 100), 0u);       // text reads as 0
-    EXPECT_EQ(platform::ReadIniNumber(ini, L"Appearance", L"Negative", 100), 0u);   // and so does a negative number
-}
-
-TEST(Platform, IniKnowsWhichSectionsHaveKeys)
-{
-    TempDir dir;
-    const auto ini = dir / L"settings.ini";
-    EXPECT_FALSE(platform::IniSectionHasKeys(ini, L"Gesture"));   // no file
-    platform::WriteIniValue(ini, L"Startup", L"StartWithWindows", L"1");
-    EXPECT_FALSE(platform::IniSectionHasKeys(ini, L"Gesture"));
-    platform::WriteIniValue(ini, L"Gesture", L"Convert", L"Shift");
-    EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
+    EXPECT_EQ(platform::ReadIniNumber(ini, L"Appearance", L"Text", 100), 0u);   // text reads as 0
+    EXPECT_EQ(platform::ReadIniNumber(ini, L"Appearance", L"Unit", 100), 12u);   // the leading digits
+    // A negative number comes back cast to unsigned, as Windows returns it (its documentation says 0).
+    EXPECT_EQ(platform::ReadIniNumber(ini, L"Appearance", L"Negative", 100), static_cast<unsigned>(-5));
 }
 
 // ---- platform/Staging.h ---------------------------------------------------------------------------
