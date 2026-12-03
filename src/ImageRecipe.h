@@ -10,7 +10,7 @@
 #include <string>
 
 // What the image recipes need that doesn't depend on how pictures are decoded and encoded: which types
-// this PC handles, running a recipe into a staging file, and the compress search's maths. Windows
+// this PC handles, running a recipe into a staging file, and the size maths (ImageRecipe.cpp). Windows
 // does the decoding and encoding with WIC (ImagePipeline.h).
 namespace sd
 {
@@ -42,6 +42,13 @@ namespace sd
     // RunImageRecipe's `error` and `format`. Leaves the file closed, ready for Commit or Fail.
     HRESULT RunImageRecipeToFile(const Recipe& recipe, const std::wstring& source, const StagedOutput& out, std::stop_token stop,
                                  std::wstring& error, const ImageFormatInfo* format = nullptr);
+
+    // The size an image.resize or image.scale step makes of a w x h picture; false when it leaves
+    // the size alone (neither ever enlarges).
+    bool ShrunkSize(const RecipeStep& step, UINT w, UINT h, UINT& nw, UINT& nh);
+    // The size of the recipe's first shrink of an upright w x h picture, turned to the way the
+    // file stores it (`storedSideways`: EXIF orientation 5 to 8). False when nothing shrinks it.
+    bool FirstShrink(const Recipe& recipe, UINT w, UINT h, bool storedSideways, UINT& tw, UINT& th);
 
     // The highest quality in [low, high] whose encoded size (from `sizeAt`, -1 on error) is at most
     // `target`, or -1 if none fits. Used by image.compress; exposed for tests.
