@@ -18,4 +18,7 @@ namespace sd::platform
     bool RemoveFile(const std::wstring& path);
     // Removes the folder `path` if it is empty, and leaves it otherwise.
     void RemoveFolderIfEmpty(const std::wstring& path);
+    // Copies the file `from` into `to`, a staging file we made: its contents and what else the system
+    // copies with a file (Windows: CopyFileEx's attributes and times). false if it can't.
+    bool CopyFileInto(const std::wstring& from, const std::wstring& to);
 }
