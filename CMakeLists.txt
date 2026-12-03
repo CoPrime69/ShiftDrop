@@ -109,7 +109,8 @@ add_library(shiftdrop_core STATIC
   src/JobQueue.cpp
   src/Log.cpp
   src/Media.cpp
-  src/Modules.cpp
+  src/Modules.cpp          # the list of feature modules (Windows)
+  src/ModuleRegistry.cpp   # what the core does with that list
   src/OutputPath.cpp
   src/PanelLayout.cpp   # the top panel's size and the switcher's layout
   src/PipelineRunner.cpp
