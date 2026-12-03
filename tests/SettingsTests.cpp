@@ -381,4 +381,46 @@ TEST(Settings, FirstRunCheckSeesTheGestureKeys)
     EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
     test::WriteText(ini, "[Gesture]\r\n" + std::string(300, 'k') + "=Shift\r\n");
     EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
+    test::WriteText(ini, "[Gesture]\r\n\r\n[Startup]\r\nA=1\r\n");
+    EXPECT_FALSE(platform::IniSectionHasKeys(ini, L"Gesture"));   // only the header
+}
+
+TEST(Settings, GestureKeysAreSetUpOnceAndThenLeftAlone)
+{
+    test::TempDir dir;
+    const auto ini = dir / L"settings.ini";
+    const auto key = [&](const wchar_t* name) { return platform::ReadIniString(ini, L"Gesture", name, L"", 32); };
+
+    // First run: the defaults are written, so the user can see what can be changed.
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Convert"), L"Shift");
+    EXPECT_EQ(key(L"Tools"), L"None");
+    EXPECT_EQ(key(L"Files"), L"None");
+    EXPECT_EQ(key(L"KeysVersion"), L"2");
+
+    // Changed by hand: kept at every later start.
+    platform::WriteIniValue(ini, L"Gesture", L"Convert", L"Ctrl");
+    platform::WriteIniValue(ini, L"Gesture", L"Tools", L"Alt");
+    PrepareGestureKeys(ini);
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Convert"), L"Ctrl");
+    EXPECT_EQ(key(L"Tools"), L"Alt");
+
+    // A file from 0.5.0 or earlier: its Tools=Ctrl and Files=Alt are turned off, once.
+    test::WriteText(ini, "[Gesture]\r\nConvert=Shift\r\nTools=Ctrl\r\nFiles=Alt\r\n");
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Convert"), L"Shift");
+    EXPECT_EQ(key(L"Tools"), L"None");
+    EXPECT_EQ(key(L"Files"), L"None");
+    EXPECT_EQ(key(L"KeysVersion"), L"2");
+    platform::WriteIniValue(ini, L"Gesture", L"Tools", L"Ctrl");
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Tools"), L"Ctrl");
+
+    // Written by hand without KeysVersion: keys other than those two old values stay.
+    test::WriteText(ini, "[Gesture]\r\nConvert=Alt\r\nTools=Shift\r\nFiles=Ctrl\r\n");
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Convert"), L"Alt");
+    EXPECT_EQ(key(L"Tools"), L"Shift");
+    EXPECT_EQ(key(L"Files"), L"Ctrl");
 }

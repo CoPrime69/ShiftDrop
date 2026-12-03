@@ -51,9 +51,8 @@ namespace sd
         }
     }
 
-    Settings LoadSettings()
+    void PrepareGestureKeys(const std::wstring& path)
     {
-        const auto path = SettingsPath();
         if (!platform::IniSectionHasKeys(path, L"Gesture"))
         {
             // First run (the installer may already have written [Startup]): write the defaults so the
@@ -67,12 +66,28 @@ namespace sd
         else if (platform::ReadIniNumber(path, L"Gesture", L"KeysVersion", 1) < 2)
         {
             // Files from 0.5.0 and earlier wrote Tools=Ctrl and Files=Alt. Shift is now the only key
-            // (sections switch by scrolling), so those two are turned off once; a later hand edit stays.
-            platform::WriteIniValue(path, L"Gesture", L"Tools", L"None");
-            platform::WriteIniValue(path, L"Gesture", L"Files", L"None");
+            // (sections switch by scrolling), so those two values are turned off once; any other value,
+            // and a later hand edit, stays.
+            bool changed = false;
+            const auto turnOff = [&](const wchar_t* key, std::wstring_view old) {
+                if (EqualsNoCase(platform::ReadIniString(path, L"Gesture", key, L"", 32), old))
+                {
+                    platform::WriteIniValue(path, L"Gesture", key, L"None");
+                    changed = true;
+                }
+            };
+            turnOff(L"Tools", L"Ctrl");
+            turnOff(L"Files", L"Alt");
             platform::WriteIniValue(path, L"Gesture", L"KeysVersion", L"2");
-            log::Info(L"settings: Ctrl and Alt no longer open wheels; Shift and scrolling reach every section");
+            if (changed)
+                log::Info(L"settings: Ctrl and Alt no longer open wheels; Shift and scrolling reach every section");
         }
+    }
+
+    Settings LoadSettings()
+    {
+        const auto path = SettingsPath();
+        PrepareGestureKeys(path);
 
         Settings s;
         const wchar_t* keys[kRingCount] = { L"Convert", L"Tools", L"Reduce", L"Files" };
