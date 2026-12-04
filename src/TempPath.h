@@ -23,7 +23,7 @@ namespace sd
         TempFolder& operator=(const TempFolder&) = delete;
         bool Ok() const { return !m_path.empty(); }
         const std::wstring& Path() const { return m_path; }
-        std::wstring File(const std::wstring& name) const { return m_path + L"\\" + name; }
+        std::wstring File(const std::wstring& name) const;   // a name inside the folder
 
     private:
         std::wstring m_path;

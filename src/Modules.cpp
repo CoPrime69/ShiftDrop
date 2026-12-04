@@ -11,8 +11,6 @@
 #include "mediaeditor/MediaToolsModule.h"
 #include "photo/PhotoModule.h"
 
-#include <algorithm>
-
 // The list of feature modules. Each module is its own files (src/<area>/...) exposing one
 // FeatureModule; adding a feature is one include and one line here.
 namespace sd
@@ -33,43 +31,5 @@ namespace sd
             archive::Module(),   // Zip, Extract, convert archives; parsed in the sandboxed worker (src/archive, src/sandbox)
         };
         return modules;
-    }
-
-    void RegisterModuleActions(ActionRegistry& registry)
-    {
-        for (const auto& m : FeatureModules())
-            if (m.registerActions)
-                m.registerActions(registry);
-    }
-
-    void AppendModuleRecipes(nlohmann::json& builtIns)
-    {
-        for (const auto& m : FeatureModules())
-            if (m.builtInRecipes)
-                for (auto& recipe : nlohmann::json::parse(m.builtInRecipes()))
-                {
-                    // "after": a slice with a long label goes right after the one named, so on a full
-                    // wheel it lands where its two lines fit (the end of the list is the outer ring).
-                    auto at = builtIns.end();
-                    if (const auto after = recipe.find("after"); after != recipe.end())
-                    {
-                        const auto id = after->get<std::string>();
-                        at = std::find_if(builtIns.begin(), builtIns.end(), [&](const nlohmann::json& r) { return r.value("id", "") == id; });
-                        if (at != builtIns.end())
-                            ++at;
-                        recipe.erase("after");
-                    }
-                    builtIns.insert(at, std::move(recipe));
-                }
-    }
-
-    std::vector<std::unique_ptr<IEngine>> MakeModuleEngines(const EngineServices& services)
-    {
-        std::vector<std::unique_ptr<IEngine>> engines;
-        for (const auto& m : FeatureModules())
-            if (m.makeEngine)
-                if (auto e = m.makeEngine(services))
-                    engines.push_back(std::move(e));
-        return engines;
     }
 }

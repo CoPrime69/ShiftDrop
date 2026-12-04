@@ -3,4 +3,41 @@
 // the like. A shared header that needs nothing else from Windows includes this rather than
 // <windows.h>, so that another platform can supply those types alone, and never stand-ins for Win32
 // functions. On Windows this is <windows.h> itself, so nothing changes there.
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <cstdint>
+
+// Elsewhere: the types, with Windows' sizes, and the codes shared code compares results with, with
+// Windows' values, so an HRESULT means the same on every platform. SUCCEEDED, FAILED and
+// HRESULT_FROM_WIN32 are the arithmetic Windows defines on those codes, not Win32 API calls. Each
+// name is here because code the Linux build compiles uses it.
+using HRESULT = std::int32_t;
+using UINT = unsigned int;
+using ULONGLONG = unsigned long long;
+using HWND = struct HWND__*;   // a window handle: passed along, never looked into
+
+inline constexpr UINT VK_SHIFT = 0x10;
+inline constexpr UINT VK_CONTROL = 0x11;
+inline constexpr UINT VK_MENU = 0x12;   // Alt
+
+inline constexpr HRESULT S_OK = 0;
+inline constexpr HRESULT E_UNEXPECTED = static_cast<HRESULT>(0x8000FFFFu);
+
+constexpr bool SUCCEEDED(HRESULT hr) { return hr >= 0; }
+constexpr bool FAILED(HRESULT hr) { return hr < 0; }
+
+// Win32 error codes (winerror.h).
+inline constexpr unsigned long ERROR_FILE_NOT_FOUND = 2;
+inline constexpr unsigned long ERROR_FILE_EXISTS = 80;
+inline constexpr unsigned long ERROR_ALREADY_EXISTS = 183;
+inline constexpr unsigned long ERROR_FILE_TOO_LARGE = 223;
+inline constexpr unsigned long ERROR_DIRECTORY = 267;
+inline constexpr unsigned long ERROR_CANCELLED = 1223;
+
+// A Win32 error code as an HRESULT (facility 7, FACILITY_WIN32), as winerror.h defines it.
+constexpr HRESULT HRESULT_FROM_WIN32(unsigned long code)
+{
+    return static_cast<HRESULT>(code) <= 0 ? static_cast<HRESULT>(code) : static_cast<HRESULT>((code & 0x0000FFFFu) | (7u << 16) | 0x80000000u);
+}
+#endif

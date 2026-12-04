@@ -1,5 +1,6 @@
 #pragma once
 #include "Ffmpeg.h"
+#include "HistoryStore.h"
 #include "OutputPath.h"
 #include "PathUtil.h"
 #include "RecipeStore.h"
@@ -83,6 +84,15 @@ namespace sd::test
     {
         static const auto engine = std::make_shared<const FfmpegEngine>(FfmpegEngine::Locate());
         return engine;
+    }
+
+    // A history database in the test's folder.
+    inline std::unique_ptr<HistoryStore> OpenStore(const TempDir& dir)
+    {
+        std::wstring error;
+        auto store = HistoryStore::Open(dir / L"history.db", error);
+        EXPECT_TRUE(store) << Narrow(error);
+        return store;
     }
 
     inline size_t CountFiles(const TempDir& dir, const std::wstring& extension)

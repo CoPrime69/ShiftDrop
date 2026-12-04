@@ -5,13 +5,16 @@
 
 namespace sd
 {
+    HRESULT CreateNewFileStream(const std::wstring& path, Microsoft::WRL::ComPtr<IStream>& stream)
+    {
+        // fCreate=TRUE + STGM_FAILIFTHERE: only ever creates a new file.
+        return SHCreateStreamOnFileEx(path.c_str(), STGM_WRITE | STGM_SHARE_DENY_WRITE | STGM_FAILIFTHERE, FILE_ATTRIBUTE_NORMAL, TRUE, nullptr,
+                                      stream.ReleaseAndGetAddressOf());
+    }
+
     HRESULT CreateStaging(const std::wstring& source, std::wstring& stagingPath, Microsoft::WRL::ComPtr<IStream>& stream)
     {
-        return CreateStagingFile(source, stagingPath, [&stream](const std::wstring& candidate) {
-            // fCreate=TRUE + STGM_FAILIFTHERE: only ever creates a new file.
-            return SHCreateStreamOnFileEx(candidate.c_str(), STGM_WRITE | STGM_SHARE_DENY_WRITE | STGM_FAILIFTHERE, FILE_ATTRIBUTE_NORMAL, TRUE,
-                                          nullptr, stream.ReleaseAndGetAddressOf());
-        });
+        return CreateStagingFile(source, stagingPath, [&stream](const std::wstring& candidate) { return CreateNewFileStream(candidate, stream); });
     }
 
     HRESULT OpenStagingStream(const StagedOutput& out, Microsoft::WRL::ComPtr<IStream>& stream)

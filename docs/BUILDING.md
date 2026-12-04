@@ -13,6 +13,7 @@ this page disagree, CI is right and this page needs a fix.
 - [Build the installer](#build-the-installer)
 - [Build ffmpeg yourself](#build-ffmpeg-yourself)
 - [How CI fits together](#how-ci-fits-together)
+- [Linux](#linux)
 - [When something goes wrong](#when-something-goes-wrong)
 
 ## What you need
@@ -20,7 +21,8 @@ this page disagree, CI is right and this page needs a fix.
 - Windows 10 22H2 or Windows 11, 64-bit.
 - [Visual Studio 2022](https://visualstudio.microsoft.com/) (Community is fine) with the
   **Desktop development with C++** workload. It brings MSVC, the Windows SDK and CMake 3.24 or later.
-  ShiftDrop only builds with MSVC; CMake stops with an error on any other compiler.
+  On Windows ShiftDrop only builds with MSVC; CMake stops with an error on any other compiler. (The
+  Linux build of the core is [below](#linux).)
 - [Git](https://git-scm.com/).
 - For the installer only: [Inno Setup 6.3 or later](https://jrsoftware.org/isinfo.php).
 
@@ -423,6 +425,30 @@ Fixed, Removed); each release gets its own `## [X.Y.Z] - <date>` section.
 2. Merge it. The push to main builds the release (`SHIFTDROP_RELEASE=ON`, plain `0.8.0`) and
    publishes `v0.8.0` with `ShiftDrop-Setup-0.8.0.exe`; nothing else to do. Every build after it is
    `0.8.1-dev.N+<commit>`.
+
+## Linux
+
+The Linux port ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)) builds the core library and its
+unit tests so far; there is no Linux app yet. It uses the distro's own libraries, not vcpkg, with GCC 13
+or Clang 17 or later. On Fedora:
+
+```bash
+sudo dnf install gcc-c++ clang cmake ninja-build git \
+  sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel
+cmake --preset linux-gcc      # or linux-clang
+cmake --build --preset linux-gcc
+ctest --preset linux-gcc
+```
+
+The Linux presets show only on Linux; `linux-ci` is CI's (Release, every compile through sccache).
+[src/platform/linux/Linux.cmake](../src/platform/linux/Linux.cmake) lists what the Linux build compiles:
+the shared files that need nothing from Windows but types, and the Linux side of the platform layer
+([ARCHITECTURE.md](ARCHITECTURE.md#the-platform-layer)). Settings, history and logs go in the XDG
+folders (`~/.config/ShiftDrop`, `~/.local/share/ShiftDrop`, `~/.local/state/ShiftDrop`).
+
+[.github/workflows/linux.yml](../.github/workflows/linux.yml) builds and tests it in a `fedora:44`
+container: with GCC on pull requests that change `src/`, `tests/` or the CMake files, and with GCC and
+Clang on pushes to `main`. Like `macos.yml`, it is separate from `ci.yml` and not a required check.
 
 ## When something goes wrong
 

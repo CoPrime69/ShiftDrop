@@ -1,0 +1,165 @@
+# The Linux build. The top-level CMakeLists.txt includes this instead of its Windows part on Linux,
+# after it has set up Version.h (any other system still stops at its "built with MSVC" check). Paths are relative to the repository root.
+#
+# The libraries come from the distro (Fedora's packages, linked dynamically), not from vcpkg: the
+# distro has every one, a cold build then only compiles ShiftDrop itself, and distro packages such as
+# an RPM build against the system's libraries anyway.
+#
+# shiftdrop_core below holds the files ported so far: the shared ones that build on Linux, and the
+# Linux versions in src/platform/linux/ of the Windows files they are named after. A file joins the
+# list in the pull request that ports it.
+
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
+  message(FATAL_ERROR "The Linux build needs GCC 13 or later (std::format).")
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 17)
+  message(FATAL_ERROR "The Linux build needs Clang 17 or later.")
+endif()
+
+find_package(SQLite3 REQUIRED)                 # history.db
+# CMake 4.1 renamed FindSQLite3's target; older CMake only has the old name.
+if(TARGET SQLite3::SQLite3)
+  set(SHIFTDROP_SQLITE SQLite3::SQLite3)
+else()
+  set(SHIFTDROP_SQLITE SQLite::SQLite3)
+endif()
+find_package(nlohmann_json CONFIG REQUIRED)    # recipes
+find_package(qpdf CONFIG REQUIRED)             # PDF structure
+find_package(ZLIB REQUIRED)                    # Flate streams of the PDFs we write
+find_package(miniz CONFIG REQUIRED)            # ZIP containers: DOCX, XLSX, ODS, EPUB
+find_package(pugixml CONFIG REQUIRED)          # XML of those containers
+find_package(md4c CONFIG REQUIRED)             # Markdown
+
+set(SHIFTDROP_LINUX_OPTIONS -Wall -Wextra
+  # Aggregates in the shared code leave their trailing fields to the defaults
+  # (ItemResult{ false, false, {}, L"..." }), which -Wextra reports and MSVC does not.
+  -Wno-missing-field-initializers)
+
+add_library(shiftdrop_core STATIC
+  src/Accent.cpp
+  src/Action.cpp
+  src/AppVersion.cpp
+  src/ErrorText.cpp
+  src/Features.cpp
+  src/FormatText.cpp
+  src/HistoryStore.cpp
+  src/HistoryView.cpp
+  src/JobQueue.cpp
+  src/Media.cpp
+  src/ModuleRegistry.cpp
+  src/OutputPath.cpp
+  src/PanelLayout.cpp
+  src/Recipe.cpp
+  src/RecipeStore.cpp
+  src/Settings.cpp
+  src/SettingsPages.cpp
+  src/StagedOutput.cpp
+  src/Strings.cpp
+  src/WheelContents.cpp
+  src/archive/ArchiveFormats.cpp
+  src/audiotools/AudioTools.cpp
+  src/canvas/Geometry.cpp
+  src/canvas/Regions.cpp
+  src/docs/DocModel.cpp
+  src/docs/Docx.cpp
+  src/docs/Markdown.cpp
+  src/docs/PageLayout.cpp
+  src/docs/Pages.cpp
+  src/docs/PlainText.cpp
+  src/docs/Zip.cpp
+  src/inspect/Metadata.cpp
+  src/inspect/ProbeReport.cpp
+  src/keyboard/KeyNav.cpp
+  src/keyboard/WheelLabels.cpp
+  src/keyboard/WheelLayout.cpp
+  src/mediaeditor/EditorLayout.cpp
+  src/mediaeditor/MediaProbe.cpp
+  src/mediaeditor/Timeline.cpp
+  src/metadata/Container.cpp
+  src/metadata/Exif.cpp
+  src/metadata/MediaMetadata.cpp
+  src/pdf/FontSubset.cpp
+  src/pdf/PagePlan.cpp
+  src/pdf/PdfDoc.cpp
+  src/pdf/PdfWriter.cpp
+  src/photo/Adjust.cpp
+  src/photo/Annotations.cpp
+  src/photo/Layout.cpp
+  src/photo/TextBox.cpp
+  src/redact/Pii.cpp
+  src/sheets/Ods.cpp
+  src/sheets/Workbook.cpp
+  src/sheets/Xlsx.cpp
+  src/shelf/ShelfGeometry.cpp
+  src/shelf/ShelfModule.cpp
+  src/subtitles/Subtitles.cpp
+  src/toast/ToastXml.cpp
+  src/videotools/VideoTools.cpp
+  # The Linux versions of Windows files (named after them) and of src/platform/win/
+  src/platform/linux/AccentColour.cpp
+  src/platform/linux/Clock.cpp
+  src/platform/linux/Errors.cpp
+  src/platform/linux/FileIo.cpp
+  src/platform/linux/FormatHooks.cpp
+  src/platform/linux/Hash.cpp
+  src/platform/linux/Ini.cpp
+  src/platform/linux/Log.cpp
+  src/platform/linux/Modules.cpp
+  src/platform/linux/OpenFile.cpp
+  src/platform/linux/PathUtil.cpp
+  src/platform/linux/Process.cpp
+  src/platform/linux/SecureWipe.cpp
+  src/platform/linux/SettingsPath.cpp
+  src/platform/linux/Staging.cpp
+  src/platform/linux/StdioFile.cpp
+  src/platform/linux/TempPath.cpp
+  src/platform/linux/Text.cpp
+  src/platform/linux/Threads.cpp
+  src/platform/linux/Xdg.cpp
+)
+target_include_directories(shiftdrop_core PUBLIC src "${SHIFTDROP_GENERATED_DIR}")
+add_dependencies(shiftdrop_core shiftdrop_version)   # AppVersion.cpp includes Version.h
+target_compile_options(shiftdrop_core PRIVATE ${SHIFTDROP_LINUX_OPTIONS})
+target_link_libraries(shiftdrop_core PUBLIC
+  ${SHIFTDROP_SQLITE}
+  nlohmann_json::nlohmann_json
+  qpdf::libqpdf
+  ZLIB::ZLIB
+  miniz::miniz
+  pugixml::pugixml
+  md4c::md4c
+)
+
+if(SHIFTDROP_TESTS)
+  enable_testing()
+  find_package(GTest CONFIG REQUIRED)
+  # The test files whose code runs on Linux so far, one per module as on Windows.
+  add_executable(shiftdrop_tests
+    tests/TestMain.cpp
+    tests/AccentTests.cpp
+    tests/HelperTests.cpp
+    tests/HistoryTests.cpp
+    tests/OutputPathTests.cpp
+    tests/RecipeTests.cpp
+    tests/SettingsTests.cpp
+    tests/ToastTests.cpp
+    tests/TrayIconTests.cpp
+    tests/VersionTests.cpp
+    tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Windows
+    # Linux's own cases where the rules differ (POSIX paths, the XDG folders, no feature modules yet);
+    # Windows' are in tests/platform/win
+    tests/platform/linux/LinuxHelperTests.cpp
+    tests/platform/linux/LinuxHistoryTests.cpp
+    tests/platform/linux/LinuxOutputPathTests.cpp
+    tests/platform/linux/LinuxPlatformTests.cpp
+    tests/platform/linux/LinuxRecipeTests.cpp
+    tests/platform/linux/LinuxTestMain.cpp   # what TestMain.cpp needs from Windows' SandboxTests.cpp
+  )
+  # tests: TestUtil.h; tests/platform/linux: TestUtil.h's helpers that need the platform.
+  target_include_directories(shiftdrop_tests PRIVATE tests tests/platform/linux)
+  target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_LINUX_OPTIONS})
+  target_compile_definitions(shiftdrop_tests PRIVATE SHIFTDROP_FFMPEG_COMPONENTS="${CMAKE_SOURCE_DIR}/scripts/ffmpeg-components.txt"
+    SHIFTDROP_VERSION_FILE="${CMAKE_SOURCE_DIR}/VERSION")
+  target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core GTest::gtest)
+  include(GoogleTest)
+  gtest_discover_tests(shiftdrop_tests DISCOVERY_MODE PRE_TEST)
+endif()

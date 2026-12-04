@@ -2,6 +2,7 @@
 #include "ErrorText.h"
 #include "FileIo.h"
 #include "FormatText.h"
+#include "Hash.h"
 #include "HistoryStore.h"
 #include "OutputPath.h"
 #include "PathUtil.h"
@@ -13,6 +14,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <limits>
 
 using namespace sd;
@@ -56,25 +58,9 @@ TEST(Strings, Latin1StopsAtNul)
     EXPECT_EQ(Latin1({}), L"");
 }
 
-// ---- PathUtil.h ----------------------------------------------------------------------------------
-
-TEST(PathUtil, FileName)
-{
-    EXPECT_EQ(FileName(L"C:\\pics\\photo.jpg"), L"photo.jpg");
-    EXPECT_EQ(FileName(L"photo.jpg"), L"photo.jpg");
-    EXPECT_EQ(FileName(L"D:\\"), L"");
-}
-
-TEST(PathUtil, IsWithin)
-{
-    EXPECT_TRUE(IsWithin(L"C:\\Pics\\a\\b.png", L"c:\\pics"));
-    EXPECT_FALSE(IsWithin(L"C:\\Pictures\\b.png", L"C:\\Pic"));
-    EXPECT_FALSE(IsWithin(L"C:\\Pics", L"C:\\Pics"));
-    EXPECT_TRUE(IsWithin(L"C:\\Pics", L"C:\\PICS", true));
-    EXPECT_TRUE(IsWithin(L"C:\\x.png", L"C:\\"));
-    EXPECT_TRUE(IsWithin(L"C:\\Pics/b.png", L"C:\\Pics"));
-    EXPECT_FALSE(IsWithin(L"C:\\Pics\\b.png", L""));
-}
+// PathUtil.h, ErrorText.h and TempPath.h follow each platform's own rules (paths, error texts, where
+// scratch files go): their tests are in tests/platform/win/WinHelperTests.cpp and
+// tests/platform/linux/LinuxHelperTests.cpp.
 
 // ---- FileIo.h ------------------------------------------------------------------------------------
 
@@ -117,32 +103,27 @@ TEST(FileIo, NeverReplacesOrCreatesByMistake)
     EXPECT_FALSE(PathExists(dir / L"missing.txt"));
 }
 
-// ---- ErrorText.h ---------------------------------------------------------------------------------
+// ---- Hash.h --------------------------------------------------------------------------------------
 
-// ---- TempPath.h ----------------------------------------------------------------------------------
-
-TEST(TempPath, NamesAndFolders)
+TEST(Hash, Sha256MatchesTheNistVectors)
 {
-    const auto temp = TempDirectory();
-    ASSERT_FALSE(temp.empty());
-    EXPECT_EQ(temp.back(), L'\\');
-    const auto a = TempFilePath(L"office", L".pdf");
-    const auto b = TempFilePath(L"office", L".pdf");
-    EXPECT_TRUE(a.starts_with(temp + SD_NAME L"-office-")) << Narrow(a);
-    EXPECT_TRUE(a.ends_with(L".pdf"));
-    EXPECT_NE(a, b);
-    EXPECT_FALSE(PathExists(a));   // a name only
-
-    std::wstring kept;
+    // FIPS 180-4's examples, and one a million bytes long so a file spans many reads.
+    TempDir dir;
+    const std::pair<std::string, const char*> vectors[] = {
+        { "", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
+        { "abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+        { "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1" },
+        { std::string(1000000, 'a'), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0" },
+    };
+    for (size_t i = 0; i < std::size(vectors); ++i)
     {
-        TempFolder folder;
-        ASSERT_TRUE(folder.Ok());
-        kept = folder.Path();
-        EXPECT_TRUE(IsFolder(kept));
-        WriteText(folder.File(L"x.txt"), "x");
-        EXPECT_TRUE(IsFile(kept + L"\\x.txt"));
+        const auto path = dir / std::format(L"v{}.bin", i);
+        WriteText(path, vectors[i].first);
+        uint64_t size = 0;
+        EXPECT_EQ(Sha256File(path, &size), vectors[i].second) << i;
+        EXPECT_EQ(size, vectors[i].first.size()) << i;
     }
-    EXPECT_FALSE(PathExists(kept));
+    EXPECT_EQ(Sha256File(dir / L"missing.bin"), "");
 }
 
 // ---- FormatText.h --------------------------------------------------------------------------------

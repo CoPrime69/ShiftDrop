@@ -1,0 +1,59 @@
+name: Linux
+
+# Builds and tests the Linux port (src/platform/linux/Linux.cmake) with Fedora's own libraries, no
+# vcpkg. A separate workflow from ci.yml, like macos.yml, so the Windows build and its checks are untouched;
+# it runs only when the code it builds changes. Pull requests build with GCC; pushes to main and
+# manual runs also with Clang. Not a required check yet.
+on:
+  pull_request:
+    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml']
+  push:
+    branches: [main]
+    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: linux (${{ matrix.compiler }})
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: ${{ fromJSON(github.event_name == 'pull_request' && '["gcc"]' || '["gcc", "clang"]') }}
+    env:
+      SCCACHE_GHA_ENABLED: 'true'
+    steps:
+      # git first: without it checkout downloads a tarball with no history, and Version.h counts the
+      # commits since the last release tag.
+      - name: Install the compiler and libraries
+        run: |
+          dnf -y -q --setopt=install_weak_deps=False install git cmake ninja-build \
+            ${{ matrix.compiler == 'clang' && 'clang' || 'gcc-c++' }} \
+            sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # The container runs as another user than the one that owns the checkout.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # Every compile goes through sccache, kept in the GitHub Actions cache, as in ci.yml.
+      - uses: mozilla-actions/sccache-action@v0.0.9
+        with:
+          version: v0.18.0
+
+      - name: Configure
+        run: cmake --preset linux-ci -DCMAKE_CXX_COMPILER=${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }} -DSHIFTDROP_COMMIT=${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Build
+        run: cmake --build --preset linux-ci
+
+      - name: Unit tests
+        run: ctest --preset linux-ci
