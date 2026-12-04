@@ -2,6 +2,7 @@
 #include "Strings.h"
 #include "TestUtil.h"
 #include "WheelContents.h"
+#include "platform/Ini.h"
 
 #include <gtest/gtest.h>
 
@@ -362,4 +363,64 @@ TEST(WheelContents, EachTabShowsOnlyItsOwnChips)
     EXPECT_EQ(copy[1].chips, (std::vector<size_t>{ 0 }));
     EXPECT_EQ(contents::Shown(tree, Ring::Files, L"zip").size(), 1u);
     EXPECT_TRUE(contents::Shown(tree, Ring::Files, L"webp").empty());
+}
+
+TEST(Settings, FirstRunCheckSeesTheGestureKeys)
+{
+    // LoadSettings writes the [Gesture] defaults only while the section has no keys. A check that never
+    // saw them made every start a first run, and set keys changed by hand back to Shift and None.
+    test::TempDir dir;
+    const auto ini = dir / L"settings.ini";
+    EXPECT_FALSE(platform::IniSectionHasKeys(ini, L"Gesture"));   // no file yet
+    platform::WriteIniValue(ini, L"Startup", L"StartWithWindows", L"1");
+    EXPECT_FALSE(platform::IniSectionHasKeys(ini, L"Gesture"));   // only another section
+    platform::WriteIniValue(ini, L"Gesture", L"Convert", L"Ctrl");
+    EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
+    // A hand-written file, with one short key and with key names longer than any buffer.
+    test::WriteText(ini, "[Gesture]\r\nA=1\r\n");
+    EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
+    test::WriteText(ini, "[Gesture]\r\n" + std::string(300, 'k') + "=Shift\r\n");
+    EXPECT_TRUE(platform::IniSectionHasKeys(ini, L"Gesture"));
+    test::WriteText(ini, "[Gesture]\r\n\r\n[Startup]\r\nA=1\r\n");
+    EXPECT_FALSE(platform::IniSectionHasKeys(ini, L"Gesture"));   // only the header
+}
+
+TEST(Settings, GestureKeysAreSetUpOnceAndThenLeftAlone)
+{
+    test::TempDir dir;
+    const auto ini = dir / L"settings.ini";
+    const auto key = [&](const wchar_t* name) { return platform::ReadIniString(ini, L"Gesture", name, L"", 32); };
+
+    // First run: the defaults are written, so the user can see what can be changed.
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Convert"), L"Shift");
+    EXPECT_EQ(key(L"Tools"), L"None");
+    EXPECT_EQ(key(L"Files"), L"None");
+    EXPECT_EQ(key(L"KeysVersion"), L"2");
+
+    // Changed by hand: kept at every later start.
+    platform::WriteIniValue(ini, L"Gesture", L"Convert", L"Ctrl");
+    platform::WriteIniValue(ini, L"Gesture", L"Tools", L"Alt");
+    PrepareGestureKeys(ini);
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Convert"), L"Ctrl");
+    EXPECT_EQ(key(L"Tools"), L"Alt");
+
+    // A file from 0.5.0 or earlier: its Tools=Ctrl and Files=Alt are turned off, once.
+    test::WriteText(ini, "[Gesture]\r\nConvert=Shift\r\nTools=Ctrl\r\nFiles=Alt\r\n");
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Convert"), L"Shift");
+    EXPECT_EQ(key(L"Tools"), L"None");
+    EXPECT_EQ(key(L"Files"), L"None");
+    EXPECT_EQ(key(L"KeysVersion"), L"2");
+    platform::WriteIniValue(ini, L"Gesture", L"Tools", L"Ctrl");
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Tools"), L"Ctrl");
+
+    // Written by hand without KeysVersion: keys other than those two old values stay.
+    test::WriteText(ini, "[Gesture]\r\nConvert=Alt\r\nTools=Shift\r\nFiles=Ctrl\r\n");
+    PrepareGestureKeys(ini);
+    EXPECT_EQ(key(L"Convert"), L"Alt");
+    EXPECT_EQ(key(L"Tools"), L"Shift");
+    EXPECT_EQ(key(L"Files"), L"Ctrl");
 }

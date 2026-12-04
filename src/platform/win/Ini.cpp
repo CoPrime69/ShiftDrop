@@ -19,7 +19,10 @@ namespace sd::platform
 
     bool IniSectionHasKeys(const std::wstring& path, const wchar_t* section)
     {
-        wchar_t probe[2]{};
+        // With no key name, GetPrivateProfileString copies the section's key names. When they don't fit
+        // it returns the buffer's size minus 2, which for a buffer of 2 is 0 whatever the section holds:
+        // with room for a few characters the answer is not 0 as soon as there is one key.
+        wchar_t probe[64]{};
         return GetPrivateProfileStringW(section, nullptr, L"", probe, ARRAYSIZE(probe), path.c_str()) != 0;
     }
 

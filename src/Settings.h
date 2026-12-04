@@ -35,6 +35,9 @@ namespace sd
 
     Settings LoadSettings();
     std::wstring SettingsPath();
+    // The part of LoadSettings that sets up [Gesture] in the file at `path` before it is read: the
+    // defaults on a first run, and the one-time change for files from 0.5.0 and earlier.
+    void PrepareGestureKeys(const std::wstring& path);
 
     // How the wheel and the top panel look; changed from the tray menu, saved in [Appearance].
     enum class WheelSize { Auto, Small, Medium, Large };   // Auto: from the monitor's size and DPI
