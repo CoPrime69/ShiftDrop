@@ -1,8 +1,5 @@
 #include "formats/Pixels.h"
 
-#include <wil/resource.h>
-#include <wil/result_macros.h>
-
 #include <algorithm>
 #include <thread>
 
@@ -14,20 +11,6 @@ namespace sd::formats
             if (bgra[i] != 255)
                 return false;
         return true;
-    }
-
-    HRESULT ToWicBitmap(IWICImagingFactory* factory, const Image& image, Microsoft::WRL::ComPtr<IWICBitmapSource>& out)
-    {
-        if (image.Empty())
-            return E_INVALIDARG;
-        const UINT64 bytes = UINT64{ image.width } * image.height * 4;
-        if (bytes > 0xFFFFFFFFull)
-            return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
-        Microsoft::WRL::ComPtr<IWICBitmap> bitmap;
-        RETURN_IF_FAILED(factory->CreateBitmapFromMemory(image.width, image.height, GUID_WICPixelFormat32bppBGRA, image.width * 4,
-                                                         static_cast<UINT>(bytes), const_cast<BYTE*>(image.bgra.data()), &bitmap));
-        out = bitmap;
-        return S_OK;
     }
 
     std::vector<uint8_t> FlattenToBgr(const uint8_t* bgra, uint32_t width, uint32_t height, uint32_t& stride)

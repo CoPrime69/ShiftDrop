@@ -31,4 +31,9 @@ namespace sd::platform
     {
         RemoveDirectoryW(path.c_str());   // only ever removes an empty folder
     }
+
+    bool CopyFileInto(const std::wstring& from, const std::wstring& to)
+    {
+        return CopyFileExW(from.c_str(), to.c_str(), nullptr, nullptr, nullptr, 0) != FALSE;
+    }
 }

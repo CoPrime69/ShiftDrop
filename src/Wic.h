@@ -1,4 +1,6 @@
 #pragma once
+#include "formats/Pixels.h"
+
 #include <windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -33,4 +35,10 @@ namespace sd::wic
     inline constexpr uint64_t kMaxPixels = 0xFFFFFFFFull / 4;   // 4 GB of pixels, as much as CopyPixels takes
     HRESULT CopyBgra(IWICImagingFactory* factory, IWICBitmapSource* source, uint32_t& width, uint32_t& height, std::vector<uint8_t>& pixels,
                      uint64_t maxPixels = kMaxPixels);
+}
+
+namespace sd::formats
+{
+    // WIC bitmap of the picture (WIC copies the pixels, so `image` may go away afterwards).
+    HRESULT ToWicBitmap(IWICImagingFactory* factory, const Image& image, Microsoft::WRL::ComPtr<IWICBitmapSource>& out);
 }

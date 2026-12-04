@@ -2,13 +2,13 @@
 #include "ErrorText.h"
 #include "Log.h"
 #include "OutputPath.h"
+#include "PathUtil.h"
 #include "StagedOutput.h"
 #include "Utf.h"
 #include "formats/Frames.h"
-#include "platform/win/StagingStream.h"
-
-#include <windows.h>
-#include <wrl/client.h>
+#include "platform/Clock.h"
+#include "platform/Errors.h"
+#include "platform/Staging.h"
 
 #include <filesystem>
 #include <functional>
@@ -77,8 +77,7 @@ namespace sd
             return e->Accepts(recipe, path, why);
         if (recipe.IsFileAction())
         {
-            const DWORD attributes = GetFileAttributesW(path.c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES)
+            if (!PathExists(path))
             {
                 if (why)
                     *why = L"file not found";
@@ -86,7 +85,7 @@ namespace sd
             }
             // Every file action takes folders too, except Duplicate (a folder copy needs progress and
             // cancel, which this path does not have).
-            if ((attributes & FILE_ATTRIBUTE_DIRECTORY) && recipe.steps[0].action == "file.duplicate")
+            if (recipe.steps[0].action == "file.duplicate" && IsFolder(path))
             {
                 if (why)
                     *why = L"folders can't be duplicated yet";
@@ -159,10 +158,10 @@ namespace sd
                                    const std::function<void(double)>& progress) const
     {
         ItemResult result;
-        const auto started = GetTickCount64();
+        const auto started = platform::MonotonicMilliseconds();
         // A file refused before any output was started still gets its history row.
         const auto refuse = [&] {
-            return RecordFailure(m_history, runId, source, std::move(result.error), result.skipped, static_cast<int64_t>(GetTickCount64() - started));
+            return RecordFailure(m_history, runId, source, std::move(result.error), result.skipped, static_cast<int64_t>(platform::MonotonicMilliseconds() - started));
         };
 
         std::wstring why;
@@ -214,13 +213,7 @@ namespace sd
         // Resolved once: the bytes and the name's extension agree (Action.h: KeptFormatOf).
         const auto* format = recipe.OutputFormatFor(LowerExtension(source));
         std::wstring error;
-        Microsoft::WRL::ComPtr<IStream> stream;
-        HRESULT hr = OpenStagingStream(out, stream);
-        if (SUCCEEDED(hr))
-            hr = RunImageRecipe(recipe, source, stream.Get(), stop, error, format);
-        else
-            error = std::format(L"cannot write next to the source: {}", HResultText(hr));
-        stream.Reset();   // close the handle before renaming or deleting
+        const HRESULT hr = RunImageRecipeToFile(recipe, source, out, stop, error, format);
         if (FAILED(hr))
             return out.Fail(hr == HRESULT_FROM_WIN32(ERROR_CANCELLED) ? L"cancelled" : error);
         return out.Commit(recipe.suffix, format->extension);
@@ -230,8 +223,8 @@ namespace sd
     // a duplicate is recorded in history and can be undone like a conversion.
     ItemResult PipelineRunner::RunDuplicate(const Recipe& recipe, const std::wstring& source, StagedOutput& out) const
     {
-        if (!CopyFileExW(source.c_str(), out.Path().c_str(), nullptr, nullptr, nullptr, 0))
-            return out.Fail(HResultText(HRESULT_FROM_WIN32(GetLastError())));
+        if (!platform::CopyFileInto(source, out.Path()))
+            return out.Fail(HResultText(platform::LastErrorCode()));
         return out.Commit(recipe.suffix, std::filesystem::path(source).extension().wstring());
     }
 

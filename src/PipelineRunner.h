@@ -2,7 +2,7 @@
 #include "Engine.h"
 #include "Ffmpeg.h"
 #include "HistoryStore.h"
-#include "ImagePipeline.h"
+#include "ImageRecipe.h"
 #include "Recipe.h"
 
 #include <functional>

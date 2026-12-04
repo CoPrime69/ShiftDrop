@@ -1,6 +1,7 @@
 #include "formats/Svg.h"
 #include "FileIo.h"
 #include "Utf.h"
+#include "Wic.h"
 
 #include <lunasvg/lunasvg.h>
 #include <zlib.h>

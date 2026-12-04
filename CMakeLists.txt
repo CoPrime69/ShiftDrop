@@ -116,6 +116,7 @@ add_library(shiftdrop_core STATIC
   src/HistoryStore.cpp
   src/HistoryView.cpp   # what the History window shows: search, filters, row states
   src/ImagePipeline.cpp
+  src/ImageRecipe.cpp
   src/JobQueue.cpp
   src/Log.cpp
   src/Media.cpp
