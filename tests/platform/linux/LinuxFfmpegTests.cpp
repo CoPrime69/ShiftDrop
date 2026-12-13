@@ -13,8 +13,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
+#include <filesystem>
 #include <signal.h>
 #include <sys/stat.h>
+#include <system_error>
 #include <thread>
 #include <unistd.h>
 
@@ -256,6 +258,9 @@ TEST(LinuxFfmpeg, ProgressArrivesWhenOurOwnStandardFilesAreClosed)
             double last = -1;
             std::stop_source never;
             const auto r = engine.Run({}, [&](double p) { last = p; }, never.get_token(), nullptr, 10'000'000);
+            // This runs in a process of its own, with its own TempDir, whose destructor std::exit skips.
+            std::error_code ec;
+            std::filesystem::remove_all(dir.path(), ec);
             std::exit(r.ok && last == 0.5 ? 0 : 1);
         },
         ::testing::ExitedWithCode(0), "");
