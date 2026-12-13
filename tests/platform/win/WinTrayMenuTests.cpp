@@ -89,7 +89,8 @@ namespace
             const auto here = where + " item " + std::to_string(i);
             EXPECT_EQ(g.fType, e.fType) << here;
             EXPECT_EQ(g.fState, e.fState) << here;
-            EXPECT_EQ(g.wID, e.wID) << here;
+            if (!e.hSubMenu)   // a submenu entry's id is its HMENU, which differs between the two menus
+                EXPECT_EQ(g.wID, e.wID) << here;
             EXPECT_EQ(std::wstring(b), std::wstring(a)) << here;
             ASSERT_EQ(g.hSubMenu != nullptr, e.hSubMenu != nullptr) << here;
             if (e.hSubMenu)
@@ -129,5 +130,6 @@ TEST(WinTrayMenu, TheSameMenuAsBefore)
     extras.shelfOn = false;
     extras.update.clear();
     extras.choices[0].checked = 7;   // out of range: nothing ticked, in both
+    extras.choices[1].checked = -1;
     Compare(true, Appearance{}, extras, "out of range");
 }

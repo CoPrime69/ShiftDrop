@@ -6,7 +6,7 @@
 #include <vector>
 
 // The tray icon's menu as data: what is in it, in what order, ticked or not. Windows makes its popup
-// menu from it (Tray.cpp); another platform shows the same entries its own way.
+// menu from it (TrayPopupMenu.cpp); another platform shows the same entries its own way.
 namespace sd
 {
     // A checkable tray-menu entry a feature adds (shown above "Start with Windows").
@@ -53,8 +53,6 @@ namespace sd
         bool radio = false;        // one of a group in its submenu: the checked one shows a dot
         bool isDefault = false;    // the menu's default entry, shown in bold
         std::vector<TrayMenuItem> children;
-
-        friend bool operator==(const TrayMenuItem&, const TrayMenuItem&) = default;
     };
 
     // The tray menu, for whether ShiftDrop starts with Windows, the wheel's look and what features add.

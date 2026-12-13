@@ -1,6 +1,7 @@
 // The tray menu's contents (TrayMenu.h), the same on every platform: what is in it, in what order,
 // and what is ticked.
 #include "TrayMenu.h"
+#include "Utf.h"
 #include "resource.h"
 
 #include <gtest/gtest.h>
@@ -27,7 +28,7 @@ namespace
         for (const auto& item : menu)
             if (item.text == text)
                 return item;
-        ADD_FAILURE() << "no entry " << std::string(text.begin(), text.end());
+        ADD_FAILURE() << "no entry " << Narrow(text);
         static const TrayMenuItem none;
         return none;
     }
@@ -106,5 +107,7 @@ TEST(TrayMenu, WhatFeaturesAdd)
 
     // A choice whose pick is out of range ticks nothing.
     extras.choices[0].checked = 5;
+    EXPECT_EQ(Checked(Find(BuildTrayMenu(false, Appearance{}, extras), L"Text recognition language")), -1);
+    extras.choices[0].checked = -1;
     EXPECT_EQ(Checked(Find(BuildTrayMenu(false, Appearance{}, extras), L"Text recognition language")), -1);
 }

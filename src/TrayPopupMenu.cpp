@@ -8,6 +8,8 @@ namespace sd
         wil::unique_hmenu menu(CreatePopupMenu());
         if (!menu)
             return menu;
+        // The radio entries of one menu are one group, from the first one's id to the last one's: every
+        // submenu BuildTrayMenu makes holds a single group with consecutive ids.
         UINT firstRadio = 0, lastRadio = 0, checkedRadio = 0;
         bool radios = false, radioChecked = false;
         for (const auto& item : items)
