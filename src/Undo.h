@@ -1,7 +1,6 @@
 #pragma once
 #include "HistoryStore.h"
-
-#include <windows.h>
+#include "platform/WinTypes.h"
 
 #include <string>
 #include <vector>

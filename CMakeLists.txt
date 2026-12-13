@@ -102,6 +102,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/Errors.cpp
   src/platform/win/Ini.cpp
   src/platform/win/Process.cpp
+  src/platform/win/RecycleBin.cpp
   src/platform/win/SecureWipe.cpp
   src/platform/win/SettingsPath.cpp
   src/platform/win/Staging.cpp
