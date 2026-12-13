@@ -1,8 +1,7 @@
 #pragma once
 #include "HistoryStore.h"
 #include "Recipe.h"
-
-#include <windows.h>
+#include "platform/WinTypes.h"
 
 #include <cstdint>
 #include <string>

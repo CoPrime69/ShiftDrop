@@ -112,6 +112,7 @@ add_library(shiftdrop_core STATIC
   src/Ffmpeg.cpp
   src/FileActions.cpp
   src/FileMove.cpp
+  src/FileMoveRuns.cpp
   src/Hash.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp   # what the History window shows: search, filters, row states
