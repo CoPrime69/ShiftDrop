@@ -68,12 +68,25 @@ TEST(LinuxUndo, OutputsGoToTheTrash)
     EXPECT_EQ(report.message, L"Moved 1 file(s) to the Trash.");
     EXPECT_FALSE(PathExists(output));
     EXPECT_TRUE(PathExists(source));
+    // Its .trashinfo says where it came from, percent-escaped but for the slashes, so Files can put
+    // it back. It is found by that line: other tests in this program may have put a file of the
+    // same name in this Trash already, which the Trash then names apart.
+    std::string from = "Path=";
+    for (const char c : Narrow(output))
+    {
+        const auto u = static_cast<unsigned char>(c);
+        const bool plain = (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || (u >= '0' && u <= '9') ||
+                           std::string_view("/-._~").find(c) != std::string_view::npos;
+        from += plain ? std::string(1, c) : std::format("%{:02X}", u);
+    }
+    EXPECT_NE(from.find("/photo%20%28converted%29.png"), std::string::npos) << from;
     const std::filesystem::path trash = std::filesystem::path(std::getenv("XDG_DATA_HOME")) / "Trash";
-    EXPECT_EQ(ReadAll((trash / "files" / "photo (converted).png").wstring()), "pixels");
-    // The .trashinfo says where it came from, so Files can put it back.
-    const auto info = ReadAll((trash / "info" / "photo (converted).png.trashinfo").wstring());
-    EXPECT_NE(info.find("Path="), std::string::npos) << info;
-    EXPECT_NE(info.find("photo%20%28converted%29.png"), std::string::npos) << info;
+    std::filesystem::path trashed;
+    for (const auto& entry : std::filesystem::directory_iterator(trash / "info"))
+        if (ReadAll(entry.path().wstring()).find(from + "\n") != std::string::npos)
+            trashed = trash / "files" / entry.path().stem();   // info/<name>.trashinfo describes files/<name>
+    ASSERT_FALSE(trashed.empty()) << "no .trashinfo has " << from;
+    EXPECT_EQ(ReadAll(trashed.wstring()), "pixels");
     EXPECT_EQ(f.history->Items(run.id).at(0).status, std::string(status::Undone));
 }
 
