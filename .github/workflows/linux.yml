@@ -6,18 +6,60 @@ name: Linux
 # manual runs also with Clang. Not a required check yet.
 on:
   pull_request:
-    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml']
+    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml',
+            'scripts/build-ffmpeg.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt']
   push:
     branches: [main]
-    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml']
+    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml',
+            'scripts/build-ffmpeg.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # The Linux app's own LGPL ffmpeg (FFMPEG_TARGET=linux scripts/build-ffmpeg.sh), for the media tests.
+  # Cached on the script and the components list, as ci.yml's ffmpeg job is: built again only when one
+  # of them changes (a cold build takes about 15 minutes). check-ffmpeg.sh fails it if anything the app
+  # needs is missing, if it isn't LGPL-only, or if it needs a library beyond glibc's. The source tarball
+  # is left out (SKIP_SOURCES): this build is only tested, not shipped.
+  ffmpeg:
+    runs-on: ubuntu-24.04
+    container: fedora:44
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: build/ffmpeg-linux
+          key: ffmpeg-linux-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/ffmpeg-components.txt') }}
+
+      - name: Install the build tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          dnf -y -q --setopt=install_weak_deps=False install gcc gcc-c++ libstdc++-static make nasm meson ninja-build \
+            cmake pkgconf autoconf automake libtool git curl xz diffutils
+
+      - name: Build ffmpeg
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: FFMPEG_TARGET=linux SKIP_SOURCES=1 scripts/build-ffmpeg.sh build/ffmpeg-work build/ffmpeg-linux
+
+      - name: Check it
+        run: cat build/ffmpeg-linux/FFMPEG-SOURCE.txt && scripts/check-ffmpeg.sh build/ffmpeg-linux/ffmpeg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-linux-${{ github.sha }}
+          path: build/ffmpeg-linux/ffmpeg
+          if-no-files-found: error
+
   build:
     name: linux (${{ matrix.compiler }})
+    needs: ffmpeg
+    # The unit tests run without ffmpeg if its job failed; the media tests then skip.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     container: fedora:44
     timeout-minutes: 20
@@ -55,5 +97,16 @@ jobs:
       - name: Build
         run: cmake --build --preset linux-ci
 
+      - uses: actions/download-artifact@v8
+        if: needs.ffmpeg.result == 'success'
+        with:
+          name: ffmpeg-linux-${{ github.sha }}
+          path: build/engines
+
       - name: Unit tests
-        run: ctest --preset linux-ci
+        run: |
+          if [ -f build/engines/ffmpeg ]; then
+            chmod +x build/engines/ffmpeg
+            export SHIFTDROP_FFMPEG=$GITHUB_WORKSPACE/build/engines/ffmpeg
+          fi
+          ctest --preset linux-ci
