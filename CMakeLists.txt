@@ -128,6 +128,8 @@ add_library(shiftdrop_core STATIC
   src/Recipe.cpp
   src/RecipeStore.cpp
   src/Settings.cpp
+  src/TrayMenu.cpp     # what the tray menu holds, on every platform
+  src/TrayPopupMenu.cpp   # ...as a Win32 popup menu
   src/Accent.cpp    # the accent colour: its presets, their tones and the one every window draws with
   src/ThemeTokens.cpp   # the brand's colour tokens and every window's palette built from them
   src/EditorChrome.cpp  # where an editor's tool bar, panel and footer go, and the kit's sizes
@@ -430,6 +432,7 @@ if(SHIFTDROP_TESTS)
     tests/AccentTests.cpp
     tests/ThemeTests.cpp
     tests/TrayIconTests.cpp
+    tests/TrayMenuTests.cpp
     tests/FormatsTests.cpp
     tests/FramesTests.cpp
     tests/PhotoTests.cpp
@@ -450,6 +453,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinRecipeTests.cpp
+    tests/platform/win/WinTrayMenuTests.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})
   # tests: TestUtil.h for the test files in tests/platform/win. tests/platform/win: TestUtil.h's
