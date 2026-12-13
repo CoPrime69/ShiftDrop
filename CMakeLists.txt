@@ -454,6 +454,7 @@ if(SHIFTDROP_TESTS)
     tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Linux
     # Cases that need Windows (Win32 calls, COM streams, Windows paths, every feature module); Linux
     # has its own in tests/platform/linux
+    tests/platform/win/WinFormatsTests.cpp
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
