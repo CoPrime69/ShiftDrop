@@ -28,6 +28,8 @@ find_package(ZLIB REQUIRED)                    # Flate streams of the PDFs we wr
 find_package(miniz CONFIG REQUIRED)            # ZIP containers: DOCX, XLSX, ODS, EPUB
 find_package(pugixml CONFIG REQUIRED)          # XML of those containers
 find_package(md4c CONFIG REQUIRED)             # Markdown
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)   # the Trash, for Undo (platform/linux/RecycleBin.cpp)
 
 set(SHIFTDROP_LINUX_OPTIONS -Wall -Wextra
   # Aggregates in the shared code leave their trailing fields to the defaults
@@ -40,6 +42,7 @@ add_library(shiftdrop_core STATIC
   src/AppVersion.cpp
   src/ErrorText.cpp
   src/Features.cpp
+  src/FileMoveRuns.cpp
   src/FormatText.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp
@@ -54,6 +57,7 @@ add_library(shiftdrop_core STATIC
   src/SettingsPages.cpp
   src/StagedOutput.cpp
   src/Strings.cpp
+  src/Undo.cpp
   src/WheelContents.cpp
   src/archive/ArchiveFormats.cpp
   src/audiotools/AudioTools.cpp
@@ -107,6 +111,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/OpenFile.cpp
   src/platform/linux/PathUtil.cpp
   src/platform/linux/Process.cpp
+  src/platform/linux/RecycleBin.cpp
   src/platform/linux/SecureWipe.cpp
   src/platform/linux/SettingsPath.cpp
   src/platform/linux/Staging.cpp
@@ -127,6 +132,7 @@ target_link_libraries(shiftdrop_core PUBLIC
   miniz::miniz
   pugixml::pugixml
   md4c::md4c
+  PkgConfig::GIO
 )
 
 if(SHIFTDROP_TESTS)
@@ -152,6 +158,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/linux/LinuxOutputPathTests.cpp
     tests/platform/linux/LinuxPlatformTests.cpp
     tests/platform/linux/LinuxRecipeTests.cpp
+    tests/platform/linux/LinuxUndoTests.cpp
     tests/platform/linux/LinuxTestMain.cpp   # what TestMain.cpp needs from Windows' SandboxTests.cpp
   )
   # tests: TestUtil.h; tests/platform/linux: TestUtil.h's helpers that need the platform.

@@ -1,9 +1,49 @@
-// What TestMain.cpp needs from SandboxTests.cpp, which is Windows': the sandbox worker isn't part of the
-// Linux build yet, so the tests never start this exe as a worker.
+// What TestMain.cpp needs on Linux, and a home of the test program's own.
+#include <unistd.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <system_error>
+
 namespace sd::test
 {
+    // The sandbox worker isn't part of the Linux build yet, so the tests never start this exe as one
+    // (SandboxTests.cpp has Windows' side).
     int RunWorkerIfAsked()
     {
         return -1;
     }
+}
+
+namespace
+{
+    // Before main runs, HOME and the XDG folders point into a throwaway folder in the temporary folder,
+    // removed at exit, so no test can reach the user's settings, history, logs or Trash, whatever it
+    // calls (GIO reads HOME once, on first use). It is on the same filesystem as each test's TempDir,
+    // so the Trash test gets the home Trash there.
+    struct ThrowawayHome
+    {
+        std::filesystem::path path;
+
+        ThrowawayHome()
+        {
+            std::error_code ec;
+            path = std::filesystem::temp_directory_path(ec) / std::format("sdtest-home-{}", getpid());
+            std::filesystem::remove_all(path, ec);
+            std::filesystem::create_directories(path, ec);
+            setenv("HOME", path.c_str(), 1);
+            setenv("XDG_CONFIG_HOME", (path / ".config").c_str(), 1);
+            setenv("XDG_DATA_HOME", (path / ".local/share").c_str(), 1);
+            setenv("XDG_STATE_HOME", (path / ".local/state").c_str(), 1);
+            setenv("XDG_CACHE_HOME", (path / ".cache").c_str(), 1);
+        }
+        ~ThrowawayHome()
+        {
+            std::error_code ec;
+            std::filesystem::remove_all(path, ec);
+        }
+        ThrowawayHome(const ThrowawayHome&) = delete;
+        ThrowawayHome& operator=(const ThrowawayHome&) = delete;
+    } g_home;
 }

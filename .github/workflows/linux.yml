@@ -34,7 +34,7 @@ jobs:
         run: |
           dnf -y -q --setopt=install_weak_deps=False install git cmake ninja-build \
             ${{ matrix.compiler == 'clang' && 'clang' || 'gcc-c++' }} \
-            sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel
+            sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel glib2-devel
 
       - uses: actions/checkout@v7
         with:
