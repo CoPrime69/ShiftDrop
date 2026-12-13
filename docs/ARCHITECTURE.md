@@ -123,7 +123,7 @@ declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Proce
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
-  OS calls (`PathUtil`, `FileIo`, `TempPath`, `Log`, `Hash`), named after them. CMake builds one side or
+  OS calls (`PathUtil`, `FileIo`, `TempPath`, `Log`, `Hash`, `Ffmpeg`), named after them. CMake builds one side or
   the other, so shared files have no `#ifdef _WIN32`.
 - **Types only.** `platform/WinTypes.h` is `<windows.h>` on Windows. Elsewhere it has only the Win32
   types and error codes shared code names (`HRESULT`, `HWND`, `ERROR_ALREADY_EXISTS`...), with Windows'
