@@ -107,6 +107,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/Staging.cpp
   src/platform/win/StagingStream.cpp   # staging files as COM streams, for the WIC encoders
   src/platform/win/StdioFile.cpp
+  src/platform/win/SvgFonts.cpp
   src/platform/win/Text.cpp
   src/platform/win/Threads.cpp
   src/Ffmpeg.cpp
@@ -254,11 +255,13 @@ add_library(shiftdrop_core STATIC
   # Image formats beyond WIC (AVIF, SVG, HEIC through Windows' codec), plugged into ImagePipeline,
   # and every frame of an animated GIF or multi-page TIFF
   src/formats/Avif.cpp
+  src/formats/AvifHook.cpp
   src/formats/Formats.cpp
   src/formats/Frames.cpp
   src/formats/Heic.cpp
   src/formats/Pixels.cpp
   src/formats/Svg.cpp
+  src/formats/SvgHook.cpp
   # Photo tools: Edit Photos, Annotate, Background, Collage; Direct2D on the GPU (WARP without one)
   src/photo/Adjust.cpp
   src/photo/AnnotateTool.cpp

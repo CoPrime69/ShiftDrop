@@ -1,6 +1,6 @@
 #pragma once
-#include "ImageHooks.h"
 #include "formats/Pixels.h"
+#include "platform/WinTypes.h"
 
 #include <cstdint>
 #include <string>
@@ -28,6 +28,6 @@ namespace sd::formats
 
     HRESULT RenderSvg(const char* data, size_t size, Image& out, std::wstring& error);
     bool ReadSvgSize(const char* data, size_t size, uint32_t& width, uint32_t& height);
-
-    const IImageFormatHook& SvgHook();
+    // An .svg file's text, or an .svgz file's, unzipped.
+    HRESULT ReadSvgText(const std::wstring& path, std::string& text);
 }
