@@ -119,7 +119,7 @@ shared helpers. Cases that hold only on one platform are in `tests/platform/win/
 ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
 makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
 declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `StdioFile.h`,
-`SecureWipe.h`, `Threads.h`).
+`SecureWipe.h`, `Threads.h`, `RecycleBin.h`).
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
@@ -131,6 +131,8 @@ declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Proce
   that means the same (`EEXIST` is `ERROR_ALREADY_EXISTS`), so shared checks hold on both.
 - **One contract.** [tests/PlatformTests.cpp](../tests/PlatformTests.cpp) runs on both platforms and says
   what every platform's side must do, the never-overwrite rename first.
+- **Undo on Linux** sends outputs to the freedesktop.org Trash through GIO, as the file manager does, so
+  they can be restored from Files.
 - **Linux's folders** follow XDG: settings in `~/.config/ShiftDrop`, history and recipes in
   `~/.local/share/ShiftDrop`, logs in `~/.local/state/ShiftDrop`, scratch files in
   `~/.cache/ShiftDrop/tmp` (on disk: Fedora's `/tmp` is in memory).

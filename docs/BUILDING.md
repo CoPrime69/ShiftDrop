@@ -434,7 +434,8 @@ or Clang 17 or later. On Fedora:
 
 ```bash
 sudo dnf install gcc-c++ clang cmake ninja-build git \
-  sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel
+  sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel \
+  glib2-devel
 cmake --preset linux-gcc      # or linux-clang
 cmake --build --preset linux-gcc
 ctest --preset linux-gcc
