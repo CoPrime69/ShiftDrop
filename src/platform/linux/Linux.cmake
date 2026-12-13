@@ -60,6 +60,7 @@ add_library(shiftdrop_core STATIC
   src/Media.cpp
   src/ModuleRegistry.cpp
   src/OutputPath.cpp
+  src/PipelineRunner.cpp
   src/PanelLayout.cpp
   src/Recipe.cpp
   src/RecipeStore.cpp
@@ -120,6 +121,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Ffmpeg.cpp
   src/platform/linux/FileIo.cpp
   src/platform/linux/FormatHooks.cpp
+  src/platform/linux/Frames.cpp
   src/platform/linux/Gif.cpp
   src/platform/linux/Hash.cpp
   src/platform/linux/ImageFiles.cpp
@@ -179,6 +181,7 @@ if(SHIFTDROP_TESTS)
     tests/HelperTests.cpp
     tests/HistoryTests.cpp
     tests/OutputPathTests.cpp
+    tests/PipelineTests.cpp
     tests/RecipeTests.cpp
     tests/SettingsTests.cpp
     tests/ToastTests.cpp

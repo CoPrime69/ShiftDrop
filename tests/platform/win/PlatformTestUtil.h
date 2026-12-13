@@ -3,11 +3,13 @@
 // Only TestUtil.h includes this, at its end, after the helpers these use (TempDir, ReadAll). Another
 // platform has its own PlatformTestUtil.h.
 #include "Wic.h"
+#include "formats/Avif.h"
 #include "formats/Pixels.h"
 #include "sandbox/Sandbox.h"
 
 #include <windows.h>
 #include <wincodec.h>
+#include <wil/resource.h>
 #include <wrl/client.h>
 
 #include <gtest/gtest.h>
@@ -96,10 +98,31 @@ namespace sd::test
         sandbox::SetWorkerPath(ThisExe());
     }
 
-    // Any file WIC reads, as straight BGRA.
+    // Any picture the app reads, as straight BGRA: WebP through libwebp and AVIF through libavif (as the
+    // app reads them, whatever codecs Windows has), the rest as WIC decodes it.
     inline bool ReadPixels(const std::wstring& path, formats::Image& out)
     {
         using Microsoft::WRL::ComPtr;
+        const auto extension = std::filesystem::path(path).extension();
+        if (extension == L".webp" || extension == L".avif")
+        {
+            const auto bytes = ReadAll(path);
+            const auto* data = reinterpret_cast<const uint8_t*>(bytes.data());
+            if (extension == L".avif")
+            {
+                std::wstring error;
+                return SUCCEEDED(formats::DecodeAvif(data, bytes.size(), out, error));
+            }
+            int w = 0, h = 0;
+            uint8_t* pixels = WebPDecodeBGRA(data, bytes.size(), &w, &h);
+            if (!pixels)
+                return false;
+            out.width = static_cast<uint32_t>(w);
+            out.height = static_cast<uint32_t>(h);
+            out.bgra.assign(pixels, pixels + static_cast<size_t>(w) * h * 4);
+            WebPFree(pixels);
+            return true;
+        }
         const auto factory = wic::Factory();
         ComPtr<IWICBitmapDecoder> decoder;
         ComPtr<IWICBitmapFrameDecode> frame;
@@ -107,6 +130,52 @@ namespace sd::test
                SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
                SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(wic::CopyBgra(factory.Get(), frame.Get(), out.width, out.height, out.bgra));
     }
+
+    // Does the picture at `path` have an alpha channel (a pixel format with transparency)? WebP's own
+    // flag, an AVIF with a pixel that isn't opaque, and the rest as WIC reads the format.
+    inline bool HasAlpha(const std::wstring& path)
+    {
+        using Microsoft::WRL::ComPtr;
+        const auto extension = std::filesystem::path(path).extension();
+        if (extension == L".webp")
+        {
+            const auto bytes = ReadAll(path);
+            WebPBitstreamFeatures features{};
+            return WebPGetFeatures(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), &features) == VP8_STATUS_OK && features.has_alpha;
+        }
+        if (extension == L".avif")
+        {
+            formats::Image image;
+            return ReadPixels(path, image) && !image.Opaque();
+        }
+        const auto factory = wic::Factory();
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        ComPtr<IWICComponentInfo> info;
+        ComPtr<IWICPixelFormatInfo2> format;
+        WICPixelFormatGUID guid{};
+        BOOL transparency = FALSE;
+        return factory &&
+               SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+               SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetPixelFormat(&guid)) &&
+               SUCCEEDED(factory->CreateComponentInfo(guid, &info)) && SUCCEEDED(info.As(&format)) &&
+               SUCCEEDED(format->SupportsTransparency(&transparency)) && transparency;
+    }
+
+    // Keeps the file at `path` from being read while it lives: open with no sharing.
+    class ReadLock
+    {
+    public:
+        explicit ReadLock(const std::wstring& path)
+            : m_file(CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr))
+        {
+        }
+        bool Held() const { return static_cast<bool>(m_file); }
+        static bool Possible() { return true; }
+
+    private:
+        wil::unique_hfile m_file;
+    };
 
     // A w x h PNG (WritePng's gradient) as bytes; the file it was written to is deleted.
     inline std::string PngBytes(const TempDir& dir, UINT w = 64, UINT h = 48)

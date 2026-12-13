@@ -8,6 +8,10 @@
 #include "platform/linux/ImageCodecs.h"
 
 #include <gtest/gtest.h>
+#include <sys/stat.h>
+#include <tiffio.h>
+#include <unistd.h>
+#include <webp/decode.h>
 
 #include <filesystem>
 #include <string>
@@ -74,6 +78,58 @@ namespace sd::test
         height = image.height;
         return true;
     }
+
+    // Does the picture at `path` have an alpha channel? Read from its header: PNG's colour type,
+    // TIFF's extra samples, WebP's alpha flag; any other kind has none.
+    inline bool HasAlpha(const std::wstring& path)
+    {
+        const auto bytes = ReadAll(path);
+        const auto* b = reinterpret_cast<const uint8_t*>(bytes.data());
+        if (bytes.size() > 25 && bytes.compare(1, 3, "PNG") == 0)
+            return b[25] == 4 || b[25] == 6;   // grey or RGB, with alpha
+        if (bytes.size() > 12 && bytes.compare(0, 4, "RIFF") == 0)
+        {
+            WebPBitstreamFeatures features{};
+            return WebPGetFeatures(b, bytes.size(), &features) == VP8_STATUS_OK && features.has_alpha;
+        }
+        const bool tiffFile = bytes.size() > 4 && (bytes.compare(0, 4, std::string("II*\0", 4)) == 0 || bytes.compare(0, 4, std::string("MM\0*", 4)) == 0);
+        if (TIFF* tiff = tiffFile ? TIFFOpen(Narrow(path).c_str(), "r") : nullptr)
+        {
+            uint16_t count = 0;
+            uint16_t* extra = nullptr;
+            const bool alpha = TIFFGetField(tiff, TIFFTAG_EXTRASAMPLES, &count, &extra) && count > 0;
+            TIFFClose(tiff);
+            return alpha;
+        }
+        return false;
+    }
+
+    // Keeps the file at `path` from being read while it lives: no read permission. Root reads a file
+    // whatever its permissions, so there it isn't possible.
+    class ReadLock
+    {
+    public:
+        static bool Possible() { return geteuid() != 0; }
+        explicit ReadLock(const std::wstring& path) : m_path(Narrow(path))
+        {
+            struct stat st{};
+            m_held = Possible() && stat(m_path.c_str(), &st) == 0 && chmod(m_path.c_str(), 0) == 0;
+            m_mode = st.st_mode & 07777;
+        }
+        ~ReadLock()
+        {
+            if (m_held)
+                chmod(m_path.c_str(), m_mode);
+        }
+        ReadLock(const ReadLock&) = delete;
+        ReadLock& operator=(const ReadLock&) = delete;
+        bool Held() const { return m_held; }
+
+    private:
+        std::string m_path;
+        mode_t m_mode = 0;
+        bool m_held = false;
+    };
 
     // A w x h PNG (WritePng's gradient) as bytes; the file it was written to is deleted.
     inline std::string PngBytes(const TempDir& dir, UINT w = 64, UINT h = 48)
