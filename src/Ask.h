@@ -109,4 +109,14 @@ namespace sd::ask
 
     // 1 -> "1st", 2 -> "2nd", 11 -> "11th", 23 -> "23rd".
     std::wstring Ordinal(uint64_t n);
+
+    // What the app's question window says when it asks for a password, the same on every platform:
+    // its heading, the line under it ("a.zip is protected. Enter its password to open it."), a
+    // retry's warning, the hint under the field, the field's name and the button that opens.
+    inline constexpr wchar_t kPasswordHeading[] = L"Password needed";
+    std::wstring PasswordText(const PasswordRequest& request);
+    inline constexpr wchar_t kPasswordWrong[] = L"That password didn\u2019t work. Try again.";
+    inline constexpr wchar_t kPasswordNote[] = L"It is used for this file only and never saved.";
+    inline constexpr wchar_t kPasswordField[] = L"Password";
+    inline constexpr wchar_t kPasswordOpen[] = L"Open";
 }

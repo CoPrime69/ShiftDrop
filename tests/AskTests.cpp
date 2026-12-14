@@ -249,3 +249,12 @@ TEST(Ask, QuittingClosesAnOpenQuestion)
     EXPECT_EQ(answer, ask::kCancel);
     EXPECT_EQ(ask::Choose(Sample(), {}), 2) << "no one to ask any more";
 }
+
+// What the question window says for a password, the same in every platform's window.
+TEST(Ask, ThePasswordWindowsWords)
+{
+    EXPECT_EQ(ask::PasswordText({ L"Archive", L"holiday photos.zip", false }), L"holiday photos.zip is protected. Enter its password to open it.");
+    EXPECT_EQ(std::wstring(ask::kPasswordHeading), L"Password needed");
+    EXPECT_EQ(std::wstring(ask::kPasswordWrong), L"That password didn’t work. Try again.");
+    EXPECT_EQ(std::wstring(ask::kPasswordOpen), L"Open");
+}

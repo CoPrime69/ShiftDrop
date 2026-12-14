@@ -4,6 +4,7 @@
 
 #include <condition_variable>
 #include <deque>
+#include <format>
 #include <memory>
 #include <mutex>
 
@@ -301,6 +302,11 @@ namespace sd::ask
         std::scoped_lock lock(g_mutex);
         g_choose = std::move(choose);
         g_password = std::move(password);
+    }
+
+    std::wstring PasswordText(const PasswordRequest& request)
+    {
+        return std::format(L"{} is protected. Enter its password to open it.", request.file);
     }
 
     std::wstring Ordinal(uint64_t n)
