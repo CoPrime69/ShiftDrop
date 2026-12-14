@@ -278,9 +278,27 @@ sure. The output folder gets:
 
 Put that folder at `build\ffmpeg-custom` on the Windows side and run `./scripts/get-ffmpeg.ps1`.
 
+**For Linux**, [scripts/build-ffmpeg-linux.sh](../scripts/build-ffmpeg-linux.sh) builds the Linux
+app's `ffmpeg` natively. It reads the pinned sources from `build-ffmpeg.sh` without changing it, so
+both are built from the same versions, and the list from `ffmpeg-components.txt`, less what only
+Windows has (Media Foundation, DXVA2, Direct3D 11, and AMF and QSV, which would need VA-API's
+library). The libraries are linked in and glibc is linked dynamically, so it needs nothing installed
+but a glibc at least as new as the one it was built with (`check-ffmpeg.sh` says which;
+`MAX_GLIBC=2.34` makes a newer one fail it): build it on the oldest system it is for. On Fedora, or in
+a `fedora:44` container as CI does:
+
+```bash
+sudo dnf install gcc gcc-c++ libstdc++-static make nasm meson ninja-build cmake pkgconf autoconf automake libtool git curl xz diffutils
+scripts/build-ffmpeg-linux.sh   # into build/ffmpeg-work-linux and build/ffmpeg-linux
+scripts/check-ffmpeg.sh build/ffmpeg-linux/ffmpeg   # everything the app needs, LGPL-only, nothing but glibc
+SHIFTDROP_FFMPEG=$PWD/build/ffmpeg-linux/ffmpeg ctest --preset linux-gcc   # with the media tests
+```
+
+A source the pins add stops the Linux build until `build-ffmpeg-linux.sh` builds it or leaves it out.
+
 To add a codec, format or filter, add its name to `ffmpeg-components.txt`. The `FfmpegComponents`
 unit tests check that the list covers every name the app's argument builders use, and CI rebuilds
-ffmpeg whenever the list or the script changes. [scripts/time-ffmpeg.ps1](../scripts/time-ffmpeg.ps1)
+ffmpeg whenever the list or the script changes (the Linux one also when the pins change). [scripts/time-ffmpeg.ps1](../scripts/time-ffmpeg.ps1)
 times two builds against each other with the app's own arguments:
 
 ```powershell
@@ -452,8 +470,8 @@ the shared files that need nothing from Windows but types, and the Linux side of
 folders (`~/.config/ShiftDrop`, `~/.local/share/ShiftDrop`, `~/.local/state/ShiftDrop`).
 
 [.github/workflows/linux.yml](../.github/workflows/linux.yml) builds and tests it in a `fedora:44`
-container: with GCC on pull requests that change `src/`, `tests/` or the CMake files, and with GCC and
-Clang on pushes to `main`. Like `macos.yml`, it is separate from `ci.yml` and not a required check.
+container: with GCC on pull requests that change `src/`, `tests/`, the CMake files or the ffmpeg build
+scripts, and with GCC and Clang on pushes to `main`. Like `macos.yml`, it is separate from `ci.yml` and not a required check.
 
 ## When something goes wrong
 
