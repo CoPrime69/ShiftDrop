@@ -1,5 +1,6 @@
 #pragma once
 #include "Settings.h"
+#include "TrayMenu.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -11,32 +12,8 @@
 
 namespace sd
 {
-    // A checkable tray-menu entry a feature adds (shown above "Start with Windows").
-    struct TrayToggle
-    {
-        UINT id = 0;
-        std::wstring text;
-        bool checked = false;
-    };
-
-    // A submenu with one radio-checked choice a feature adds (shown under Style).
-    struct TrayChoice
-    {
-        std::wstring text;                 // the submenu's name
-        UINT baseId = 0;                   // item i sends baseId + i
-        std::vector<std::wstring> items;
-        int checked = 0;
-    };
-
-    // What features add to the tray menu.
-    struct TrayExtras
-    {
-        bool shelf = false;                // "Show Float shelf"
-        bool shelfOn = false;              // ...ticked: the shelf is switched on
-        std::vector<TrayChoice> choices;
-        std::vector<TrayToggle> toggles;
-        std::wstring update;               // "Update to 0.7.1…" (IDM_UPDATE) at the top, or empty
-    };
+    // The popup menu for `items` (TrayMenu.h), with its submenus, ticks, radio checks and default entry.
+    wil::unique_hmenu TrayPopupMenu(const std::vector<TrayMenuItem>& items);
 
     // The notification-area icon, its context menu and balloon notifications.
     // On Windows 10/11 a balloon (NIF_INFO) is shown as a toast attributed to this app.

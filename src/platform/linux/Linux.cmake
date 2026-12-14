@@ -28,7 +28,16 @@ find_package(ZLIB REQUIRED)                    # Flate streams of the PDFs we wr
 find_package(miniz CONFIG REQUIRED)            # ZIP containers: DOCX, XLSX, ODS, EPUB
 find_package(pugixml CONFIG REQUIRED)          # XML of those containers
 find_package(md4c CONFIG REQUIRED)             # Markdown
+# The image pipeline's codecs (platform/linux/ImageCodecs.h), where Windows has WIC
 find_package(PkgConfig REQUIRED)
+pkg_check_modules(TURBOJPEG REQUIRED IMPORTED_TARGET libturbojpeg)   # JPEG
+find_package(PNG REQUIRED)
+find_package(TIFF REQUIRED)
+find_package(GIF REQUIRED)
+find_package(WebP CONFIG REQUIRED)
+find_package(libavif CONFIG REQUIRED)          # AVIF (formats/Avif.cpp, as on Windows)
+find_package(lunasvg CONFIG REQUIRED)          # SVG (formats/Svg.cpp, as on Windows)
+find_package(Fontconfig REQUIRED)              # the fonts SVG text is drawn with
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)   # the Trash, for Undo (platform/linux/RecycleBin.cpp)
 
 set(SHIFTDROP_LINUX_OPTIONS -Wall -Wextra
@@ -46,6 +55,7 @@ add_library(shiftdrop_core STATIC
   src/FormatText.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp
+  src/ImageRecipe.cpp
   src/JobQueue.cpp
   src/Media.cpp
   src/ModuleRegistry.cpp
@@ -57,6 +67,7 @@ add_library(shiftdrop_core STATIC
   src/SettingsPages.cpp
   src/StagedOutput.cpp
   src/Strings.cpp
+  src/TrayMenu.cpp
   src/Undo.cpp
   src/WheelContents.cpp
   src/archive/ArchiveFormats.cpp
@@ -70,6 +81,9 @@ add_library(shiftdrop_core STATIC
   src/docs/Pages.cpp
   src/docs/PlainText.cpp
   src/docs/Zip.cpp
+  src/formats/Avif.cpp
+  src/formats/Pixels.cpp
+  src/formats/Svg.cpp
   src/inspect/Metadata.cpp
   src/inspect/ProbeReport.cpp
   src/keyboard/KeyNav.cpp
@@ -100,25 +114,36 @@ add_library(shiftdrop_core STATIC
   src/videotools/VideoTools.cpp
   # The Linux versions of Windows files (named after them) and of src/platform/win/
   src/platform/linux/AccentColour.cpp
+  src/platform/linux/Bmp.cpp
   src/platform/linux/Clock.cpp
   src/platform/linux/Errors.cpp
   src/platform/linux/FileIo.cpp
   src/platform/linux/FormatHooks.cpp
+  src/platform/linux/Gif.cpp
   src/platform/linux/Hash.cpp
+  src/platform/linux/ImageFiles.cpp
+  src/platform/linux/ImagePipeline.cpp
   src/platform/linux/Ini.cpp
+  src/platform/linux/Jpeg.cpp
   src/platform/linux/Log.cpp
   src/platform/linux/Modules.cpp
   src/platform/linux/OpenFile.cpp
+  src/platform/linux/Orientation.cpp
   src/platform/linux/PathUtil.cpp
+  src/platform/linux/Png.cpp
   src/platform/linux/Process.cpp
   src/platform/linux/RecycleBin.cpp
+  src/platform/linux/Resize.cpp
   src/platform/linux/SecureWipe.cpp
   src/platform/linux/SettingsPath.cpp
   src/platform/linux/Staging.cpp
   src/platform/linux/StdioFile.cpp
+  src/platform/linux/SvgFonts.cpp
   src/platform/linux/TempPath.cpp
   src/platform/linux/Text.cpp
   src/platform/linux/Threads.cpp
+  src/platform/linux/Tiff.cpp
+  src/platform/linux/WebP.cpp
   src/platform/linux/Xdg.cpp
 )
 target_include_directories(shiftdrop_core PUBLIC src "${SHIFTDROP_GENERATED_DIR}")
@@ -132,6 +157,14 @@ target_link_libraries(shiftdrop_core PUBLIC
   miniz::miniz
   pugixml::pugixml
   md4c::md4c
+  PkgConfig::TURBOJPEG
+  PNG::PNG
+  TIFF::TIFF
+  GIF::GIF
+  WebP::webp
+  avif
+  lunasvg::lunasvg
+  Fontconfig::Fontconfig
   PkgConfig::GIO
 )
 
@@ -149,13 +182,17 @@ if(SHIFTDROP_TESTS)
     tests/SettingsTests.cpp
     tests/ToastTests.cpp
     tests/TrayIconTests.cpp
+    tests/TrayMenuTests.cpp
     tests/VersionTests.cpp
     tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Windows
     # Linux's own cases where the rules differ (POSIX paths, the XDG folders, no feature modules yet);
     # Windows' are in tests/platform/win
+    tests/platform/linux/LinuxCodecTests.cpp
     tests/platform/linux/LinuxHelperTests.cpp
     tests/platform/linux/LinuxHistoryTests.cpp
+    tests/platform/linux/LinuxImageTests.cpp
     tests/platform/linux/LinuxOutputPathTests.cpp
+    tests/platform/linux/LinuxPipelineTests.cpp
     tests/platform/linux/LinuxPlatformTests.cpp
     tests/platform/linux/LinuxRecipeTests.cpp
     tests/platform/linux/LinuxUndoTests.cpp

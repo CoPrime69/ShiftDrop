@@ -1,6 +1,6 @@
 // The platform seams where Linux has more to get right than Windows: symbolic links, named pipes,
-// filesystems that can't rename without replacing (NFS), and files the program may not read. The
-// contract both platforms keep is in tests/PlatformTests.cpp.
+// filesystems that can't rename without replacing (NFS) or copy in the kernel, and files the program
+// may not read. The contract both platforms keep is in tests/PlatformTests.cpp.
 #include "ErrorText.h"
 #include "FileIo.h"
 #include "Hash.h"
@@ -13,10 +13,12 @@
 #include "platform/StdioFile.h"
 
 #include <atomic>
+#include <cstdarg>
 #include <cerrno>
 #include <cstdio>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <linux/fs.h>
 #include <filesystem>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -38,6 +40,10 @@ namespace
         NoRenameFlags& operator=(const NoRenameFlags&) = delete;
     };
 
+    // While set, copy_file_range can't copy between these files, as between two filesystems on older
+    // kernels, and the filesystem can't share blocks (FICLONE), as on ext4.
+    std::atomic<bool> g_noKernelCopy{ false };
+
     std::string Bytes(const std::wstring& path) { return Narrow(path); }
 
     bool CanReadAnything() { return geteuid() == 0; }   // root reads a file whatever its permissions
@@ -58,6 +64,64 @@ extern "C" int renameat2(int olddirfd, const char* oldpath, int newdirfd, const 
         return -1;
     }
     return real(olddirfd, oldpath, newdirfd, newpath, flags);
+}
+
+extern "C" ssize_t copy_file_range(int infd, off_t* pinoff, int outfd, off_t* poutoff, size_t length, unsigned int flags)
+{
+    if (g_noKernelCopy)
+    {
+        errno = EXDEV;
+        return -1;
+    }
+    using Fn = ssize_t (*)(int, off_t*, int, off_t*, size_t, unsigned int);
+    static const auto real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "copy_file_range"));
+    if (!real)
+    {
+        errno = ENOSYS;
+        return -1;
+    }
+    return real(infd, pinoff, outfd, poutoff, length, flags);
+}
+
+extern "C" int ioctl(int fd, unsigned long request, ...) noexcept
+{
+    va_list args;
+    va_start(args, request);
+    void* arg = va_arg(args, void*);
+    va_end(args);
+    if (g_noKernelCopy && request == FICLONE)
+    {
+        errno = EOPNOTSUPP;
+        return -1;
+    }
+    using Fn = int (*)(int, unsigned long, ...);
+    static const auto real = reinterpret_cast<Fn>(dlsym(RTLD_NEXT, "ioctl"));
+    return real(fd, request, arg);
+}
+
+TEST(LinuxPlatform, CopyWithoutTheKernelsHelp)
+{
+    g_noKernelCopy = true;
+    TempDir dir;
+    const auto source = dir / L"a.bin";
+    std::string bytes(200'000, '\0');
+    for (size_t i = 0; i < bytes.size(); ++i)
+        bytes[i] = static_cast<char>(i * 13 + i / 97);
+    WriteText(source, bytes);
+    ASSERT_EQ(chmod(Bytes(source).c_str(), 0640), 0);
+    const auto staging = dir / L"~a.sdpart";
+    ASSERT_TRUE(SUCCEEDED(platform::CreateNewFile(staging)));
+    const bool copied = platform::CopyFileInto(source, staging);
+    g_noKernelCopy = false;
+    ASSERT_TRUE(copied);
+    EXPECT_EQ(ReadAll(staging), bytes);
+    struct stat st{};
+    ASSERT_EQ(stat(Bytes(staging).c_str(), &st), 0);
+    EXPECT_EQ(st.st_mode & 0777, 0640u);   // the permissions come with the copy
+
+    // Only into the staging file that is there: CopyFileInto never creates a file.
+    EXPECT_FALSE(platform::CopyFileInto(source, dir / L"new.bin"));
+    EXPECT_FALSE(PathExists(dir / L"new.bin"));
 }
 
 TEST(LinuxPlatform, RenameWithoutTheKernelsHelp)

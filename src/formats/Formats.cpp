@@ -1,8 +1,6 @@
 #include "Action.h"
 #include "ImageHooks.h"
-#include "formats/Avif.h"
 #include "formats/Heic.h"
-#include "formats/Svg.h"
 
 // The image formats beyond WIC's built-ins (ImageHooks.h): AVIF and SVG through bundled libraries,
 // HEIC through Windows' optional codec.

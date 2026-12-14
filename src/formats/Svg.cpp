@@ -1,7 +1,7 @@
 #include "formats/Svg.h"
 #include "FileIo.h"
-#include "Utf.h"
-#include "Wic.h"
+#include "platform/Errors.h"
+#include "platform/SvgFonts.h"
 
 #include <lunasvg/lunasvg.h>
 #include <zlib.h>
@@ -15,44 +15,10 @@ namespace sd::formats
 {
     namespace
     {
-        // lunasvg draws text only with fonts it has been given, and ours (vcpkg's default) does not
-        // scan the fonts folder. The usual families and the CSS generic ones' fallbacks are added
-        // the first time an SVG with text is drawn: a few files read once, not hundreds parsed.
         void AddSystemFonts()
         {
             static std::once_flag once;
-            std::call_once(once, [] {
-                wchar_t windows[MAX_PATH] = {};
-                if (!GetWindowsDirectoryW(windows, MAX_PATH))
-                    return;
-                const std::string fonts = Narrow(windows) + "\\Fonts\\";
-                struct Face
-                {
-                    const char* family;
-                    const char* regular;
-                    const char* bold;
-                    const char* italic;
-                    const char* boldItalic;
-                };
-                static const Face faces[] = {
-                    { "Arial", "arial.ttf", "arialbd.ttf", "ariali.ttf", "arialbi.ttf" },          // sans-serif
-                    { "Times New Roman", "times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf" }, // serif
-                    { "Courier New", "cour.ttf", "courbd.ttf", "couri.ttf", "courbi.ttf" },         // monospace
-                    { "Segoe UI", "segoeui.ttf", "segoeuib.ttf", "segoeuii.ttf", "segoeuiz.ttf" },
-                    { "Verdana", "verdana.ttf", "verdanab.ttf", "verdanai.ttf", "verdanaz.ttf" },
-                    { "Georgia", "georgia.ttf", "georgiab.ttf", "georgiai.ttf", "georgiaz.ttf" },
-                    { "Calibri", "calibri.ttf", "calibrib.ttf", "calibrii.ttf", "calibriz.ttf" },
-                    { "Comic Sans MS", "comic.ttf", "comicbd.ttf", "comici.ttf", "comicz.ttf" },      // cursive
-                    { "Impact", "impact.ttf", nullptr, nullptr, nullptr },                            // fantasy
-                };
-                for (const auto& f : faces)
-                {
-                    const char* files[] = { f.regular, f.bold, f.italic, f.boldItalic };
-                    for (int i = 0; i < 4; ++i)
-                        if (files[i])
-                            lunasvg_add_font_face_from_file(f.family, i == 1 || i == 3, i >= 2, (fonts + files[i]).c_str());
-                }
-            });
+            std::call_once(once, platform::AddSvgFonts);
         }
 
         bool HasText(const char* data, size_t size) { return std::string_view(data, size).find("<text") != std::string_view::npos; }
@@ -78,17 +44,6 @@ namespace sd::formats
             }
             inflateEnd(&z);
             return r == Z_STREAM_END;
-        }
-
-        HRESULT ReadSvgText(const std::wstring& path, std::string& text)
-        {
-            std::vector<uint8_t> bytes;
-            if (!ReadFileBytes(path, bytes, nullptr, kMaxImageFileBytes))
-                return HRESULT_FROM_WIN32(GetLastError());
-            if (bytes.size() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b)
-                return Gunzip(bytes, text) ? S_OK : WINCODEC_ERR_BADIMAGE;
-            text.assign(bytes.begin(), bytes.end());
-            return S_OK;
         }
 
         struct Planned
@@ -120,32 +75,17 @@ namespace sd::formats
             }
             return true;
         }
+    }
 
-        class Hook final : public IImageFormatHook
-        {
-        public:
-            std::vector<std::wstring> DecodedExtensions() const override { return { L".svg", L".svgz" }; }
-
-            HRESULT Decode(IWICImagingFactory* factory, const std::wstring& path, std::stop_token stop,
-                           Microsoft::WRL::ComPtr<IWICBitmapSource>& out, std::wstring& error) const override
-            {
-                std::string text;
-                if (const HRESULT hr = ReadSvgText(path, text); FAILED(hr))
-                    return hr;
-                if (stop.stop_requested())
-                    return HRESULT_FROM_WIN32(ERROR_CANCELLED);
-                Image image;
-                if (const HRESULT hr = RenderSvg(text.data(), text.size(), image, error); FAILED(hr))
-                    return hr;
-                return ToWicBitmap(factory, image, out);
-            }
-
-            bool ReadSize(const std::wstring& path, uint32_t& width, uint32_t& height) const override
-            {
-                std::string text;
-                return SUCCEEDED(ReadSvgText(path, text)) && ReadSvgSize(text.data(), text.size(), width, height);
-            }
-        };
+    HRESULT ReadSvgText(const std::wstring& path, std::string& text)
+    {
+        std::vector<uint8_t> bytes;
+        if (!ReadFileBytes(path, bytes, nullptr, kMaxImageFileBytes))
+            return platform::LastErrorCode();
+        if (bytes.size() >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b)
+            return Gunzip(bytes, text) ? S_OK : WINCODEC_ERR_BADIMAGE;
+        text.assign(bytes.begin(), bytes.end());
+        return S_OK;
     }
 
     bool IsAbsoluteLength(std::string_view value)
@@ -214,11 +154,5 @@ namespace sd::formats
         width = plan.size.width;
         height = plan.size.height;
         return true;
-    }
-
-    const IImageFormatHook& SvgHook()
-    {
-        static const Hook hook;
-        return hook;
     }
 }
