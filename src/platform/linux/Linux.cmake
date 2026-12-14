@@ -65,6 +65,7 @@ add_library(shiftdrop_core STATIC
   src/SettingsPages.cpp
   src/StagedOutput.cpp
   src/Strings.cpp
+  src/TrayMenu.cpp
   src/WheelContents.cpp
   src/archive/ArchiveFormats.cpp
   src/audiotools/AudioTools.cpp
@@ -176,6 +177,7 @@ if(SHIFTDROP_TESTS)
     tests/SettingsTests.cpp
     tests/ToastTests.cpp
     tests/TrayIconTests.cpp
+    tests/TrayMenuTests.cpp
     tests/VersionTests.cpp
     tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Windows
     # Linux's own cases where the rules differ (POSIX paths, the XDG folders, no feature modules yet);
