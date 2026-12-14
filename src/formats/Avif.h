@@ -1,6 +1,6 @@
 #pragma once
-#include "ImageHooks.h"
 #include "formats/Pixels.h"
+#include "platform/WinTypes.h"
 
 #include <cstdint>
 #include <memory>
@@ -50,6 +50,4 @@ namespace sd::formats
     HRESULT DecodeAvif(const uint8_t* data, size_t size, Image& out, std::wstring& error, int threads = 0);
     // The upright size from the header only.
     bool ReadAvifSize(const uint8_t* data, size_t size, uint32_t& width, uint32_t& height);
-
-    const IImageFormatHook& AvifHook();
 }

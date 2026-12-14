@@ -107,6 +107,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/Staging.cpp
   src/platform/win/StagingStream.cpp   # staging files as COM streams, for the WIC encoders
   src/platform/win/StdioFile.cpp
+  src/platform/win/SvgFonts.cpp
   src/platform/win/Text.cpp
   src/platform/win/Threads.cpp
   src/Ffmpeg.cpp
@@ -128,6 +129,8 @@ add_library(shiftdrop_core STATIC
   src/Recipe.cpp
   src/RecipeStore.cpp
   src/Settings.cpp
+  src/TrayMenu.cpp     # what the tray menu holds, on every platform
+  src/TrayPopupMenu.cpp   # ...as a Win32 popup menu
   src/Accent.cpp    # the accent colour: its presets, their tones and the one every window draws with
   src/ThemeTokens.cpp   # the brand's colour tokens and every window's palette built from them
   src/EditorChrome.cpp  # where an editor's tool bar, panel and footer go, and the kit's sizes
@@ -254,11 +257,13 @@ add_library(shiftdrop_core STATIC
   # Image formats beyond WIC (AVIF, SVG, HEIC through Windows' codec), plugged into ImagePipeline,
   # and every frame of an animated GIF or multi-page TIFF
   src/formats/Avif.cpp
+  src/formats/AvifHook.cpp
   src/formats/Formats.cpp
   src/formats/Frames.cpp
   src/formats/Heic.cpp
   src/formats/Pixels.cpp
   src/formats/Svg.cpp
+  src/formats/SvgHook.cpp
   # Photo tools: Edit Photos, Annotate, Background, Collage; Direct2D on the GPU (WARP without one)
   src/photo/Adjust.cpp
   src/photo/AnnotateTool.cpp
@@ -430,6 +435,7 @@ if(SHIFTDROP_TESTS)
     tests/AccentTests.cpp
     tests/ThemeTests.cpp
     tests/TrayIconTests.cpp
+    tests/TrayMenuTests.cpp
     tests/FormatsTests.cpp
     tests/FramesTests.cpp
     tests/PhotoTests.cpp
@@ -450,6 +456,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinRecipeTests.cpp
+    tests/platform/win/WinTrayMenuTests.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})
   # tests: TestUtil.h for the test files in tests/platform/win. tests/platform/win: TestUtil.h's
