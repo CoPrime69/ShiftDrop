@@ -175,6 +175,26 @@ TEST(Platform, RemovingStagingFilesAndEmptyFolders)
     EXPECT_FALSE(PathExists(folder));
 }
 
+TEST(Platform, CopyFileIntoFillsTheStagingFile)
+{
+    // File > Duplicate: the source's bytes go into a staging file ReserveStaging made, empty.
+    TempDir dir;
+    const auto source = dir / L"photo.jpg";
+    std::string bytes(300'000, '\0');
+    for (size_t i = 0; i < bytes.size(); ++i)
+        bytes[i] = static_cast<char>(i * 7 + i / 251);
+    WriteText(source, bytes);
+    const auto staging = dir / L"~photo.12345678.sdpart";
+    ASSERT_TRUE(SUCCEEDED(platform::CreateNewFile(staging)));
+    ASSERT_TRUE(platform::CopyFileInto(source, staging));
+    EXPECT_EQ(ReadAll(staging), bytes);
+    EXPECT_EQ(ReadAll(source), bytes);
+    EXPECT_EQ(std::filesystem::last_write_time(std::filesystem::path(staging)), std::filesystem::last_write_time(std::filesystem::path(source)));
+
+    EXPECT_FALSE(platform::CopyFileInto(dir / L"missing.jpg", staging));
+    EXPECT_EQ(platform::LastErrorCode(), HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+}
+
 // ---- platform/StdioFile.h, Clock.h, Process.h -----------------------------------------------------
 
 TEST(Platform, StdioFilesByWidePath)

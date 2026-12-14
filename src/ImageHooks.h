@@ -66,4 +66,12 @@ namespace sd
     // The hook that decodes this extension, the one that writes this format, or nullptr.
     const IImageFormatHook* DecodeHookFor(const std::wstring& lowerExtension);
     const IImageFormatHook* EncodeHookFor(std::string_view formatId);
+
+    namespace formats
+    {
+        // The hooks for AVIF (libavif) and SVG (lunasvg), around the codecs in formats/Avif.h and
+        // formats/Svg.h. HEIC's is in formats/Heic.h.
+        const IImageFormatHook& AvifHook();
+        const IImageFormatHook& SvgHook();
+    }
 }
