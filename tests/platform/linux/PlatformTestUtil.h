@@ -9,11 +9,30 @@
 
 #include <gtest/gtest.h>
 
+#include <glib.h>
+
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 namespace sd::test
 {
+    // Turns the UI thread's GLib main context (the default one, which GTK runs) until `done` (or `ms`
+    // pass): what the app's UI thread does while a worker waits on it (Ask.h).
+    inline void PumpUiUntil(const std::atomic<bool>& done, int ms = 15000)
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (!done && std::chrono::steady_clock::now() < until)
+        {
+            while (g_main_context_iteration(nullptr, FALSE))
+            {
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
+
     // Writes a width x height 32bpp PNG with a gradient and a transparent left half. `noise` adds
     // per-pixel noise (opaque), so lossy encodes come out large, like a real photo. The same pixels
     // as on Windows.

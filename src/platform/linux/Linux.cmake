@@ -178,6 +178,7 @@ if(SHIFTDROP_TESTS)
   add_executable(shiftdrop_tests
     tests/TestMain.cpp
     tests/AccentTests.cpp
+    tests/AskTests.cpp
     tests/HelperTests.cpp
     tests/HistoryTests.cpp
     tests/OutputPathTests.cpp

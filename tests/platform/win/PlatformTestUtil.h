@@ -13,11 +13,30 @@
 #include <gtest/gtest.h>
 #include <webp/decode.h>
 
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <string>
 
 namespace sd::test
 {
+    // Runs the UI thread's message loop until `done` (or `ms` pass): what the app's UI thread does while
+    // a worker waits on it (Ask.h).
+    inline void PumpUiUntil(const std::atomic<bool>& done, int ms = 15000)
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (!done && std::chrono::steady_clock::now() < until)
+        {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
+            MSG m;
+            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE))
+            {
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+        }
+    }
+
     // Writes a width x height 32bpp PNG with a gradient and a transparent left half. `noise` adds
     // per-pixel noise (opaque), so lossy encodes come out large, like a real photo.
     inline HRESULT WritePng(const std::wstring& path, UINT width, UINT height, bool noise = false)
