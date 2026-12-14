@@ -1,6 +1,8 @@
 // Windows' side of QuestionUi.h: the Win32 calls that were in Ask.cpp, moved unchanged. Calls reach
 // the UI thread through a message-only window; the platform's own question windows are a TaskDialog
-// with command links and a small password box from an in-memory dialog template.
+// with command links and a small password box from an in-memory dialog template. Only what they are
+// handed changed: a posted call is a function, and the dialogs get the password and who wants their
+// window through PasswordBox and `shown` instead of Ask's request.
 #include "platform/QuestionUi.h"
 #include "Log.h"
 #include "resource.h"

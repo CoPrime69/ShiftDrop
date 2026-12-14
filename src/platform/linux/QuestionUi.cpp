@@ -9,6 +9,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <utility>
 
 namespace sd::platform
 {
@@ -36,17 +37,22 @@ namespace sd::platform
 
     void StopUiCalls()
     {
-        std::scoped_lock lock(g_mutex);
-        // As Windows' window going takes its posted messages with it.
-        for (GSource* source : g_pending)
+        std::set<GSource*> pending;
+        GMainContext* context = nullptr;
+        {
+            std::scoped_lock lock(g_mutex);
+            pending.swap(g_pending);
+            context = std::exchange(g_context, nullptr);
+        }
+        // As Windows' window going takes its posted messages with it. Outside the lock: dropping a
+        // call drops what it holds, which may post again (and finds calls stopped).
+        for (GSource* source : pending)
         {
             g_source_destroy(source);
             g_source_unref(source);
         }
-        g_pending.clear();
-        if (g_context)
-            g_main_context_unref(g_context);
-        g_context = nullptr;
+        if (context)
+            g_main_context_unref(context);
     }
 
     bool PostToUi(std::function<void()> call)

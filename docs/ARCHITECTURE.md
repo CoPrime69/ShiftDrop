@@ -348,9 +348,9 @@ spreadsheet bound for PDF has more than 20,000 rows, a GIF bound for a folder of
 than 100 frames. The worker asks through [Ask.h](../src/Ask.h): the question is posted to the UI
 thread and shown there while the worker waits, in the app's own question window (`AskWindow` on
 Windows), or else in the platform's own (on Windows a TaskDialog with command links, or a small
-password box: `platform/QuestionUi.h`). The UI thread never waits for a worker, questions are shown one at a time, and the job's stop
-token closes an open question as Cancel, so nothing can deadlock. With no one to ask (the tests), a
-job does what it did before the question existed.
+password box: `platform/QuestionUi.h`). The UI thread never waits for a worker, questions are shown
+one at a time, and the job's stop token closes an open question as Cancel, so nothing can deadlock.
+With no one to ask (the tests), a job does what it did before the question existed.
 
 ## Writing outputs
 

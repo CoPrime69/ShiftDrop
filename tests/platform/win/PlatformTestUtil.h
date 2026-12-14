@@ -1,5 +1,6 @@
 #pragma once
-// The test helpers that need Windows: pictures written and read through WIC, and the sandbox worker.
+// The test helpers that need Windows: pictures written and read through WIC, the sandbox worker, and
+// the UI thread's message loop for questions (Ask.h).
 // Only TestUtil.h includes this, at its end, after the helpers these use (TempDir, ReadAll). Another
 // platform has its own PlatformTestUtil.h.
 #include "Wic.h"
@@ -20,6 +21,15 @@
 
 namespace sd::test
 {
+    // A window a test's own question window can hand Ask (Presenter's `shown`): a message-only window of
+    // the test's, never shown and never in front, so placing it touches no real window. Made once,
+    // on the first caller's thread.
+    inline HWND TestQuestionWindow()
+    {
+        static const HWND window = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+        return window;
+    }
+
     // Runs the UI thread's message loop until `done` (or `ms` pass): what the app's UI thread does while
     // a worker waits on it (Ask.h).
     inline void PumpUiUntil(const std::atomic<bool>& done, int ms = 15000)

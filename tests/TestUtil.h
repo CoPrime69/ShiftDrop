@@ -105,6 +105,6 @@ namespace sd::test
     }
 }
 
-// The helpers that need the platform's image codecs or its sandbox, from
+// The helpers that need the platform (its image codecs, its sandbox, its UI thread's loop), from
 // tests/platform/<platform>/PlatformTestUtil.h (the tests' include path picks the folder).
 #include "PlatformTestUtil.h"

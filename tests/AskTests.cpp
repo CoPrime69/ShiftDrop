@@ -150,7 +150,7 @@ TEST(Ask, AStopClosesTheAppsQuestionWindow)
 {
     std::atomic<bool> closed{ false }, onScreen{ false };
     HWND closedWindow = nullptr;
-    const auto window = reinterpret_cast<HWND>(static_cast<uintptr_t>(0x5D));   // the presenter's handle; never looked into
+    const HWND window = TestQuestionWindow();
     ask::Presenter presenter;
     presenter.choose = [&](HWND, const ask::Question&, const std::function<void(HWND)>& shown) {
         shown(window);
@@ -185,4 +185,67 @@ TEST(Ask, AStopClosesTheAppsQuestionWindow)
     EXPECT_EQ(answer, ask::kCancel);
     EXPECT_TRUE(closed);
     EXPECT_EQ(closedWindow, window);
+}
+
+// A question the UI thread gets to only after its job has stopped: the window is closed as soon as it
+// is shown, from the UI thread, and the worker had already gone.
+TEST(Ask, AQuestionShownAfterItsJobStoppedClosesAtOnce)
+{
+    std::atomic<bool> closed{ false }, workerDone{ false };
+    std::thread::id closedOn;
+    const HWND window = TestQuestionWindow();
+    std::stop_source stop;
+    ask::Presenter presenter;
+    presenter.choose = [&](HWND, const ask::Question&, const std::function<void(HWND)>& shown) {
+        stop.request_stop();   // the job stops just before its window appears
+        for (int i = 0; i < 500 && !workerDone; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        shown(window);
+        PumpUiUntil(closed, 5000);
+        return closed ? ask::kCancel : 1;
+    };
+    presenter.close = [&](HWND w) {
+        closedOn = std::this_thread::get_id();
+        if (w == window)
+            closed = true;
+    };
+    ask::InstallUi(presenter);
+    int answer = -5;
+    std::jthread worker([&] {
+        answer = ask::Choose(Sample(), stop.get_token());
+        workerDone = true;
+    });
+    PumpUiUntil(closed);
+    worker.join();
+    ask::UninstallUi();
+    EXPECT_EQ(answer, ask::kCancel);
+    EXPECT_TRUE(closed);
+    EXPECT_EQ(closedOn, std::this_thread::get_id()) << "closed on the UI thread";
+}
+
+// Quitting (UninstallUi, on the UI thread) while a question is open closes its window as Cancel, and
+// the worker gets Cancel.
+TEST(Ask, QuittingClosesAnOpenQuestion)
+{
+    std::atomic<bool> closed{ false }, done{ false };
+    const HWND window = TestQuestionWindow();
+    ask::Presenter presenter;
+    presenter.choose = [&](HWND, const ask::Question&, const std::function<void(HWND)>& shown) {
+        shown(window);
+        ask::UninstallUi();   // Quit, chosen while the question is on screen
+        PumpUiUntil(closed, 5000);
+        return closed ? ask::kCancel : 1;
+    };
+    presenter.close = [&](HWND w) { closed = closed || w == window; };
+    ask::InstallUi(presenter);
+    int answer = -5;
+    std::jthread worker([&] {
+        answer = ask::Choose(Sample(), {});
+        done = true;
+    });
+    PumpUiUntil(done);
+    worker.join();
+    EXPECT_TRUE(closed);
+    EXPECT_EQ(answer, ask::kCancel);
+    EXPECT_EQ(ask::Choose(Sample(), {}), 2) << "no one to ask any more";
 }

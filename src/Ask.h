@@ -11,9 +11,10 @@
 // Questions a running job asks the user: the password of an archive, whether to print all of a
 // very long spreadsheet, whether to save every frame of a long GIF. The job runs on a worker; the
 // question is shown on the UI thread while the worker waits for the answer: in the app's own question
-// window (AskWindow.h, given to InstallUi), or else a TaskDialog with command links and Cancel and a
-// small masked box for a password. A question asked on the UI thread itself
-// (Normalize's "how loud?") goes through ChooseNow and is shown at once.
+// window (AskWindow.h on Windows, given to InstallUi), or else the platform's own (on Windows a
+// TaskDialog with command links and Cancel and a small masked box for a password: QuestionUi.h). A
+// question asked on the UI thread itself (Normalize's "how loud?") goes through ChooseNow and is
+// shown at once.
 //
 // It cannot deadlock: the UI thread never waits for a worker, questions are shown one at a time, and
 // the job's stop token (the × in the top panel, or quitting) closes an open question as Cancel and
@@ -89,7 +90,9 @@ namespace sd::ask
         // IDOK with what was typed put straight into `password` (no other copy), or kCancel.
         std::function<int(const PasswordRequest&, Secret& password, const std::function<void(HWND)>& shown)> password;
         // Closes a window it showed as Cancel, on the UI thread, when the job stops. Without it, the
-        // window gets WM_COMMAND IDCANCEL, as Windows' do; another platform's windows need this.
+        // window gets WM_COMMAND IDCANCEL, as Windows' do; another platform's windows need this. It
+        // may come for a window that has just been answered and is gone, and twice for one window
+        // (the job's stop, then UninstallUi): both are no-ops.
         std::function<void(HWND window)> close;
     };
 

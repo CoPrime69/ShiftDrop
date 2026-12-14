@@ -17,9 +17,8 @@ using UINT = unsigned int;
 using ULONGLONG = unsigned long long;
 using HWND = struct HWND__*;   // a window handle: passed along, never looked into
 
-// A dialog's answers (winuser.h): what a job's question window returns (Ask.h).
+// A dialog's answer (winuser.h): what a job's question window returns for OK (Ask.h).
 inline constexpr int IDOK = 1;
-inline constexpr int IDCANCEL = 2;
 
 inline constexpr UINT VK_SHIFT = 0x10;
 inline constexpr UINT VK_CONTROL = 0x11;

@@ -43,24 +43,34 @@ namespace sd::ask
         bool g_showing = false;
 
         // Closes the dialog showing `r` as Cancel, from any thread (posted: never waits for the UI).
-        void CloseDialog(Request& r)
+        // Called with r's mutex held.
+        void CloseDialog(const RequestPtr& r)
         {
-            if (!r.dialog)
+            if (!r->dialog)
                 return;
-            if (r.own && r.close)
-                platform::PostToUi([close = r.close, dialog = r.dialog] { close(dialog); });
+            if (r->own && r->close)
+                // The presenter's window: closed on the UI thread, if `r` is still on screen in it by
+                // then (another question's window may have the same handle once this one is gone).
+                platform::PostToUi([r, close = r->close, dialog = r->dialog] {
+                    {
+                        std::scoped_lock lock(r->mutex);
+                        if (r->dialog != dialog)
+                            return;
+                    }
+                    close(dialog);
+                });
             else
-                platform::CloseQuestionWindow(r.dialog, !(r.password || r.own));
+                platform::CloseQuestionWindow(r->dialog, !(r->password || r->own));
         }
 
         // Called by the dialog once it exists: remember it, or close it at once if the worker has
         // already gone; then the platform puts it in front, where the user is looking.
-        void Shown(Request& r, HWND dialog)
+        void Shown(const RequestPtr& r, HWND dialog)
         {
             {
-                std::scoped_lock lock(r.mutex);
-                r.dialog = dialog;
-                if (r.abandoned)
+                std::scoped_lock lock(r->mutex);
+                r->dialog = dialog;
+                if (r->abandoned)
                     CloseDialog(r);
             }
             platform::PresentQuestionWindow(dialog);
@@ -112,7 +122,7 @@ namespace sd::ask
                 }
                 g_current = r;
                 const auto presenter = CurrentPresenter();
-                const std::function<void(HWND)> shown = [raw = r.get()](HWND window) { Shown(*raw, window); };
+                const std::function<void(HWND)> shown = [r](HWND window) { Shown(r, window); };
                 int answer = kCancel;
                 if ((r->password && presenter.password) || (!r->password && presenter.choose))
                 {
@@ -139,8 +149,8 @@ namespace sd::ask
         // Hands `r` to the UI thread and waits for the answer or a stop. False: no answer (cancelled).
         bool Ask(const RequestPtr& r, std::stop_token stop)
         {
-            if (!platform::PostToUi([r] {
-                    g_queue.push_back(r);
+            if (!platform::PostToUi([r]() mutable {
+                    g_queue.push_back(std::move(r));
                     ShowQueued();
                 }))
                 return false;
@@ -148,7 +158,7 @@ namespace sd::ask
             if (r->answered.wait(lock, stop, [&] { return r->done; }))
                 return true;
             r->abandoned = true;   // the UI thread skips it, or closes it if it is on screen
-            CloseDialog(*r);
+            CloseDialog(r);
             return false;
         }
 
@@ -259,14 +269,16 @@ namespace sd::ask
             g_installed = false;
             g_presenter = {};
         }
+        // No more calls reach this thread: a worker asking from now on is answered Cancel at once.
+        platform::StopUiCalls();
         // Questions not shown yet are answered Cancel, and one on screen is closed as Cancel.
         for (auto& r : g_queue)
             Finish(*r, kCancel);
         g_queue.clear();
         if (g_current)
         {
-            // This is the UI thread: the presenter closes its window now, as a posted call would be
-            // dropped below. Outside the lock, as closing may answer the question.
+            // This is the UI thread, and posted calls no longer arrive: the presenter closes its window
+            // now. Outside the lock, as closing may answer the question.
             std::function<void(HWND)> close;
             HWND dialog = nullptr;
             {
@@ -277,12 +289,11 @@ namespace sd::ask
                     dialog = g_current->dialog;
                 }
                 else
-                    CloseDialog(*g_current);
+                    CloseDialog(g_current);
             }
             if (close && dialog)
                 close(dialog);
         }
-        platform::StopUiCalls();
     }
 
     void SetAnswers(ChooseFn choose, PasswordFn password)
