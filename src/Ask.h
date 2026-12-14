@@ -88,6 +88,9 @@ namespace sd::ask
         std::function<int(HWND owner, const Question&, const std::function<void(HWND)>& shown)> choose;
         // IDOK with what was typed put straight into `password` (no other copy), or kCancel.
         std::function<int(const PasswordRequest&, Secret& password, const std::function<void(HWND)>& shown)> password;
+        // Closes a window it showed as Cancel, on the UI thread, when the job stops. Without it, the
+        // window gets WM_COMMAND IDCANCEL, as Windows' do; another platform's windows need this.
+        std::function<void(HWND window)> close;
     };
 
     // The app calls this once on its UI thread: questions are then shown on that thread, through

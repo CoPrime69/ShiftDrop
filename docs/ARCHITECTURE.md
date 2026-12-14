@@ -119,7 +119,7 @@ shared helpers. Cases that hold only on one platform are in `tests/platform/win/
 ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
 makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
 declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `StdioFile.h`,
-`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`).
+`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `QuestionUi.h`).
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
@@ -346,8 +346,9 @@ folder; `OpenEditorOn` then opens the PDF page editor on those pages, and Save w
 Other questions only come up once a job is running: an archive turns out to be encrypted, a
 spreadsheet bound for PDF has more than 20,000 rows, a GIF bound for a folder of pictures has more
 than 100 frames. The worker asks through [Ask.h](../src/Ask.h): the question is posted to the UI
-thread and shown there (a TaskDialog with command links, or a small password box) while the worker
-waits. The UI thread never waits for a worker, questions are shown one at a time, and the job's stop
+thread and shown there while the worker waits, in the app's own question window (`AskWindow` on
+Windows), or else in the platform's own (on Windows a TaskDialog with command links, or a small
+password box: `platform/QuestionUi.h`). The UI thread never waits for a worker, questions are shown one at a time, and the job's stop
 token closes an open question as Cancel, so nothing can deadlock. With no one to ask (the tests), a
 job does what it did before the question existed.
 
