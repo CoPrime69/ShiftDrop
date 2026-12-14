@@ -7,22 +7,24 @@ name: Linux
 on:
   pull_request:
     paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml',
-            'scripts/build-ffmpeg.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt']
+            'scripts/build-ffmpeg-linux.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt', 'scripts/build-ffmpeg.sh']
   push:
     branches: [main]
     paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml',
-            'scripts/build-ffmpeg.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt']
+            'scripts/build-ffmpeg-linux.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt', 'scripts/build-ffmpeg.sh']
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  # The Linux app's own LGPL ffmpeg (FFMPEG_TARGET=linux scripts/build-ffmpeg.sh), for the media tests.
-  # Cached on the script and the components list, as ci.yml's ffmpeg job is: built again only when one
-  # of them changes (a cold build takes about 15 minutes). check-ffmpeg.sh fails it if anything the app
-  # needs is missing, if it isn't LGPL-only, or if it needs a library beyond glibc's. The source tarball
-  # is left out (SKIP_SOURCES): this build is only tested, not shipped.
+  # The Linux app's own LGPL ffmpeg (scripts/build-ffmpeg-linux.sh), for the media tests. It has the
+  # pinned sources of Windows' ffmpeg.exe, read from build-ffmpeg.sh, which it never changes. Cached on
+  # the Linux script, the components list and those pins: built again only when one of them changes (a
+  # cold build takes about 15 minutes), and never because of the rest of build-ffmpeg.sh, so ci.yml's
+  # ffmpeg.exe and its cache are untouched. check-ffmpeg.sh fails it if anything the app needs is
+  # missing, if it isn't LGPL-only, or if it needs a library beyond glibc's. The source tarball is left
+  # out (SKIP_SOURCES): this build is only tested, not shipped.
   ffmpeg:
     runs-on: ubuntu-24.04
     container: fedora:44
@@ -30,11 +32,18 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: The pins it is built from
+        id: pins
+        run: |
+          pins=$(scripts/build-ffmpeg-linux.sh --pins)
+          [ -n "$pins" ]
+          echo "hash=$(printf '%s\n' "$pins" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/cache@v6
         id: cache
         with:
           path: build/ffmpeg-linux
-          key: ffmpeg-linux-${{ hashFiles('scripts/build-ffmpeg.sh', 'scripts/ffmpeg-components.txt') }}
+          key: ffmpeg-linux-${{ hashFiles('scripts/build-ffmpeg-linux.sh', 'scripts/ffmpeg-components.txt') }}-${{ steps.pins.outputs.hash }}
 
       - name: Install the build tools
         if: steps.cache.outputs.cache-hit != 'true'
@@ -44,7 +53,7 @@ jobs:
 
       - name: Build ffmpeg
         if: steps.cache.outputs.cache-hit != 'true'
-        run: FFMPEG_TARGET=linux SKIP_SOURCES=1 scripts/build-ffmpeg.sh build/ffmpeg-work build/ffmpeg-linux
+        run: SKIP_SOURCES=1 scripts/build-ffmpeg-linux.sh build/ffmpeg-work-linux build/ffmpeg-linux
 
       - name: Check it
         run: cat build/ffmpeg-linux/FFMPEG-SOURCE.txt && scripts/check-ffmpeg.sh build/ffmpeg-linux/ffmpeg

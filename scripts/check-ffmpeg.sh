@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # The Linux counterpart of check-ffmpeg.ps1: asks a Linux ffmpeg what it was built with and fails if
 # anything ShiftDrop needs is missing (every encoder, decoder, muxer, demuxer, filter, protocol and
-# input device in scripts/ffmpeg-components.txt but the Windows-only ones build-ffmpeg.sh leaves out;
-# names with * are patterns and are not checked one by one), if it isn't LGPL-only, or if it needs a
-# library beyond glibc's. It also says the oldest glibc it runs with (the newest glibc symbol it uses);
-# with MAX_GLIBC=2.34, say, a newer one fails the check too.
+# input device in scripts/ffmpeg-components.txt but the Windows-only ones build-ffmpeg-linux.sh leaves
+# out; names with * are patterns and are not checked one by one), if it isn't LGPL-only, or if it needs
+# a library beyond glibc's. It also says the oldest glibc it runs with (the newest glibc symbol it
+# uses); with MAX_GLIBC=2.34, say, a newer one fails the check too.
 #
 #   [MAX_GLIBC=x.y] scripts/check-ffmpeg.sh <ffmpeg> [components file]
 set -euo pipefail
@@ -13,8 +13,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 exe=${1:?usage: check-ffmpeg.sh <ffmpeg> [components file]}
 components=${2:-$here/ffmpeg-components.txt}
 [ -x "$exe" ] || { echo "not found or not executable: $exe" >&2; exit 1; }
-# The same list build-ffmpeg.sh builds without on Linux, read from it so the two can't differ.
-eval "$(grep '^linux_skip=' "$here/build-ffmpeg.sh")"
+# The same list build-ffmpeg-linux.sh builds without, read from it so the two can't differ.
+eval "$(grep '^linux_skip=' "$here/build-ffmpeg-linux.sh")"
 
 ask() { "$exe" -hide_banner "$1" 2>&1; }
 

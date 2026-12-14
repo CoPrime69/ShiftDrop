@@ -179,7 +179,7 @@ namespace sd
             // As on Windows: each GPU encoder ffmpeg was built with is tried on a few black frames, at
             // the same time, and the best that worked wins; OpenH264 otherwise. The Linux build has
             // NVENC only: Media Foundation is Windows', and QSV and AMF would need VA-API's library
-            // (scripts/build-ffmpeg.sh, linux_skip).
+            // (scripts/build-ffmpeg-linux.sh, linux_skip).
             constexpr H264Encoder candidates[] = { H264Encoder::Nvenc };
             std::atomic<bool> works[std::size(candidates)]{};
             {
