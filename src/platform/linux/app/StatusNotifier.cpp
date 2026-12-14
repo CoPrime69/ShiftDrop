@@ -2,12 +2,14 @@
 // com.canonical.dbusmenu at /MenuBar, with GDBus. The specs: freedesktop.org's StatusNotifierItem
 // (as KDE implements it) and libdbusmenu's com.canonical.dbusmenu, version 3.
 #include "platform/linux/app/StatusNotifier.h"
+#include "Log.h"
 #include "Utf.h"
 
 #include <unistd.h>
 
 #include <atomic>
 #include <format>
+#include <map>
 
 namespace sd::linuxapp
 {
@@ -97,7 +99,9 @@ namespace sd::linuxapp
         constexpr const char* kWatcherName = "org.kde.StatusNotifierWatcher";
         constexpr const char* kWatcherPath = "/StatusNotifierWatcher";
 
-        // One menu entry as dbusmenu numbers it: the root is 0, the rest 1, 2... in order.
+        // One menu entry as dbusmenu numbers it. The root is 0; an entry that sends a command has that
+        // command (its IDM_* id), so a click on a menu the host read before a change still sends what the
+        // user clicked; the rest (separators, submenus, the hint) are 1, 2... in order, far below them.
         struct Node
         {
             const TrayMenuItem* item = nullptr;   // nullptr for the root
@@ -128,24 +132,32 @@ namespace sd::linuxapp
         std::string busName;
         GDBusNodeInfo* info = nullptr;
         guint itemObject = 0, menuObject = 0, nameOwner = 0, watcherWatch = 0;
-        bool hostSeen = false;
+        bool itemRegistered = false;   // the watcher took the item
+        bool hostRegistered = false;   // and says a host shows items (a watcher can run with no panel)
+        guint hostSubs[2] = {};
         GCancellable* cancel = nullptr;
         // A reply that comes after this is gone (cancelled, but already on its way) finds it expired.
         std::shared_ptr<State*> alive = std::make_shared<State*>(this);
 
         std::vector<TrayMenuItem> menu;
-        std::vector<Node> nodes;   // index = dbusmenu id
+        std::map<int, Node> nodes;   // by dbusmenu id
         guint32 revision = 1;
 
         void Number()
         {
-            nodes.assign(1, Node{});
+            nodes.clear();
+            nodes[0] = Node{};
+            int next = 1;
             const auto add = [&](auto& self, const std::vector<TrayMenuItem>& items, int parent) -> void {
                 for (const auto& item : items)
                 {
-                    const int id = static_cast<int>(nodes.size());
-                    nodes.push_back(Node{ &item, {} });
-                    nodes[static_cast<size_t>(parent)].children.push_back(id);
+                    int id = item.kind == TrayMenuItem::Kind::Command ? static_cast<int>(item.id) : 0;
+                    if (id <= 0 || nodes.contains(id))
+                        while (nodes.contains(id = next++))
+                        {
+                        }
+                    nodes[id] = Node{ &item, {} };
+                    nodes[parent].children.push_back(id);
                     self(self, item.children, id);
                 }
             };
@@ -174,7 +186,7 @@ namespace sd::linuxapp
                 else
                     g_variant_unref(g_variant_ref_sink(value));
             };
-            const Node& node = nodes[static_cast<size_t>(id)];
+            const Node& node = nodes.at(id);
             if (!node.item)
                 put("children-display", g_variant_new_string("submenu"));
             else if (node.item->kind == TrayMenuItem::Kind::Separator)
@@ -200,12 +212,12 @@ namespace sd::linuxapp
             GVariantBuilder children;
             g_variant_builder_init(&children, G_VARIANT_TYPE("av"));
             if (depth != 0)
-                for (const int child : nodes[static_cast<size_t>(id)].children)
+                for (const int child : nodes.at(id).children)
                     g_variant_builder_add(&children, "v", Layout(child, depth < 0 ? -1 : depth - 1, names));
             return g_variant_new("(i@a{sv}av)", id, Properties(id, names), &children);
         }
 
-        bool Valid(int id) const { return id >= 0 && static_cast<size_t>(id) < nodes.size(); }
+        bool Valid(int id) const { return nodes.contains(id); }
 
         void Register()
         {
@@ -216,11 +228,39 @@ namespace sd::linuxapp
                                        GError* error = nullptr;
                                        GVariant* reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
                                        if (const auto self = weak->lock())
-                                           (*self)->hostSeen = reply != nullptr;
+                                       {
+                                           (*self)->itemRegistered = reply != nullptr;
+                                           if (reply)
+                                               (*self)->AskHost();
+                                       }
                                        if (reply)
                                            g_variant_unref(reply);
                                        if (error)
                                            g_error_free(error);
+                                   },
+                                   new std::weak_ptr<State*>(alive));
+        }
+
+        // Is a host registered with the watcher? Asked after registering, and when one goes (others may stay).
+        void AskHost()
+        {
+            g_dbus_connection_call(bus, kWatcherName, kWatcherPath, "org.freedesktop.DBus.Properties", "Get",
+                                   g_variant_new("(ss)", kWatcherName, "IsStatusNotifierHostRegistered"), G_VARIANT_TYPE("(v)"),
+                                   G_DBUS_CALL_FLAGS_NONE, -1, cancel,
+                                   [](GObject* source, GAsyncResult* result, gpointer token) {
+                                       const std::unique_ptr<std::weak_ptr<State*>> weak(static_cast<std::weak_ptr<State*>*>(token));
+                                       GVariant* reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, nullptr);
+                                       bool host = false;
+                                       if (reply)
+                                       {
+                                           GVariant* value = nullptr;
+                                           g_variant_get(reply, "(v)", &value);
+                                           host = g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN) && g_variant_get_boolean(value);
+                                           g_variant_unref(value);
+                                           g_variant_unref(reply);
+                                       }
+                                       if (const auto self = weak->lock())
+                                           (*self)->hostRegistered = host;
                                    },
                                    new std::weak_ptr<State*>(alive));
         }
@@ -238,10 +278,14 @@ namespace sd::linuxapp
         {
             auto* s = static_cast<StatusNotifier::State*>(data);
             // The icon itself: hosts show the menu for a click (ItemIsMenu), and call Activate only if they
-            // don't; the menu (ContextMenu) is the host's to show, from /MenuBar.
-            if (std::string_view(method) == "Activate" && s->activated)
-                s->activated();
+            // don't; the menu (ContextMenu) is the host's to show, from /MenuBar. The host has its answer
+            // first: what the app does may take a while (a window), or take the tray down.
             g_dbus_method_invocation_return_value(invocation, nullptr);
+            if (std::string_view(method) == "Activate" && s->activated)
+            {
+                const auto activated = s->activated;
+                activated();
+            }
         }
 
         GVariant* OnItemProperty(GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar* name, GError**, gpointer data)
@@ -308,8 +352,8 @@ namespace sd::linuxapp
                 };
                 const gsize count = g_variant_n_children(ids);
                 if (count == 0)
-                    for (size_t id = 0; id < s->nodes.size(); ++id)
-                        add(static_cast<int>(id));
+                    for (const auto& [id, node] : s->nodes)
+                        add(id);
                 for (gsize i = 0; i < count; ++i)
                 {
                     gint32 id = 0;
@@ -340,15 +384,16 @@ namespace sd::linuxapp
             {
                 // Collected first: the callback may replace the menu, and with it the nodes.
                 std::vector<UINT> commands;
-                GVariantBuilder errors;
-                g_variant_builder_init(&errors, G_VARIANT_TYPE("ai"));
+                std::vector<gint32> unknown;
+                gsize events = 0;
                 const auto one = [&](gint32 id, const gchar* event) {
+                    ++events;
                     if (!s->Valid(id))
                     {
-                        g_variant_builder_add(&errors, "i", id);
+                        unknown.push_back(id);
                         return;
                     }
-                    const TrayMenuItem* item = s->nodes[static_cast<size_t>(id)].item;
+                    const TrayMenuItem* item = s->nodes.at(id).item;
                     if (std::string_view(event) == "clicked" && item && item->kind == TrayMenuItem::Kind::Command && item->id && item->enabled)
                         commands.push_back(item->id);
                 };
@@ -358,25 +403,43 @@ namespace sd::linuxapp
                     const gchar* event = nullptr;
                     g_variant_get(args, "(i&svu)", &id, &event, nullptr, nullptr);
                     one(id, event);
-                    g_variant_builder_clear(&errors);
-                    g_dbus_method_invocation_return_value(invocation, nullptr);
                 }
                 else
                 {
-                    GVariantIter* events = nullptr;
-                    g_variant_get(args, "(a(isvu))", &events);
+                    GVariantIter* list = nullptr;
+                    g_variant_get(args, "(a(isvu))", &list);
                     gint32 id = 0;
                     const gchar* event = nullptr;
                     GVariant* payload = nullptr;
                     guint32 time = 0;
-                    while (g_variant_iter_loop(events, "(i&svu)", &id, &event, &payload, &time))
+                    while (g_variant_iter_loop(list, "(i&svu)", &id, &event, &payload, &time))
                         one(id, event);
-                    g_variant_iter_free(events);
+                    g_variant_iter_free(list);
+                }
+                // As the spec has it: Event on an unknown id is an error, and so is EventGroup when every
+                // id is; otherwise EventGroup names the unknown ones.
+                if (!unknown.empty() && unknown.size() == events)
+                    g_dbus_method_invocation_return_error(invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS, "no menu entry %d", unknown.front());
+                else if (m == "Event")
+                    g_dbus_method_invocation_return_value(invocation, nullptr);
+                else
+                {
+                    GVariantBuilder errors;
+                    g_variant_builder_init(&errors, G_VARIANT_TYPE("ai"));
+                    for (const gint32 id : unknown)
+                        g_variant_builder_add(&errors, "i", id);
                     g_dbus_method_invocation_return_value(invocation, g_variant_new("(ai)", &errors));
                 }
+                // The app may take the tray down for a command (Quit), `s` with it: the callback is a copy,
+                // and nothing more is sent once the tray is gone.
+                const auto chosen = s->chosen;
+                const std::weak_ptr<StatusNotifier::State*> alive = s->alive;
                 for (const UINT command : commands)
-                    if (s->chosen)
-                        s->chosen(command);
+                {
+                    if (alive.expired() || !chosen)
+                        break;
+                    chosen(command);
+                }
             }
             else if (m == "AboutToShow")
                 g_dbus_method_invocation_return_value(invocation, g_variant_new("(b)", FALSE));
@@ -420,6 +483,21 @@ namespace sd::linuxapp
                                                           m.get(), nullptr, nullptr);
         m->menuObject = g_dbus_connection_register_object(m->bus, kMenuPath, g_dbus_node_info_lookup_interface(m->info, kMenuInterface), &kMenuVTable,
                                                           m.get(), nullptr, nullptr);
+        // A host showing up or going, as the watcher says it.
+        const char* hostSignals[] = { "StatusNotifierHostRegistered", "StatusNotifierHostUnregistered" };
+        for (int i = 0; i < 2; ++i)
+            m->hostSubs[i] = g_dbus_connection_signal_subscribe(
+                m->bus, kWatcherName, kWatcherName, hostSignals[i], kWatcherPath, nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
+                [](GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar* signal, GVariant*, gpointer self) {
+                    auto* s = static_cast<State*>(self);
+                    if (std::string_view(signal) == "StatusNotifierHostRegistered")
+                        s->hostRegistered = true;
+                    else
+                        s->AskHost();
+                },
+                m.get(), nullptr);
+        if (!m->itemObject || !m->menuObject)
+            log::Warn(L"tray: the item's objects are taken on this connection (one StatusNotifier per connection)");
         // The name first, then the host: registering with a name not yet ours would be refused.
         m->nameOwner = g_bus_own_name_on_connection(
             m->bus, m->busName.c_str(), G_BUS_NAME_OWNER_FLAGS_NONE,
@@ -429,7 +507,11 @@ namespace sd::linuxapp
                 s->watcherWatch = g_bus_watch_name_on_connection(
                     s->bus, kWatcherName, G_BUS_NAME_WATCHER_FLAGS_NONE,
                     [](GDBusConnection*, const gchar*, const gchar*, gpointer self2) { static_cast<State*>(self2)->Register(); },
-                    [](GDBusConnection*, const gchar*, gpointer self2) { static_cast<State*>(self2)->hostSeen = false; }, s, nullptr);
+                    [](GDBusConnection*, const gchar*, gpointer self2) {
+                        auto* s2 = static_cast<State*>(self2);
+                        s2->itemRegistered = s2->hostRegistered = false;
+                    },
+                    s, nullptr);
             },
             nullptr, m.get(), nullptr);
     }
@@ -438,6 +520,9 @@ namespace sd::linuxapp
     {
         m->alive.reset();
         g_cancellable_cancel(m->cancel);
+        for (const guint sub : m->hostSubs)
+            if (sub)
+                g_dbus_connection_signal_unsubscribe(m->bus, sub);
         if (m->watcherWatch)
             g_bus_unwatch_name(m->watcherWatch);
         if (m->nameOwner)
@@ -452,7 +537,7 @@ namespace sd::linuxapp
         g_object_unref(m->bus);
     }
 
-    bool StatusNotifier::HostSeen() const { return m->hostSeen; }
+    bool StatusNotifier::HostSeen() const { return m->itemRegistered && m->hostRegistered; }
 
     const std::string& StatusNotifier::BusName() const { return m->busName; }
 

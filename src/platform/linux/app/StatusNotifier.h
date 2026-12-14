@@ -31,13 +31,15 @@ namespace sd::linuxapp
         // StatusNotifierWatcher), now and whenever a host appears again (a shell restart). The calls
         // come on the main context that is the thread's default when this is made: `chosen` with a
         // menu entry's command (its IDM_* id), `activated` when a host that doesn't show the menu for a
-        // click (ItemIsMenu) calls Activate instead.
+        // click (ItemIsMenu) calls Activate instead. One per connection at a time: its objects have
+        // fixed paths.
         StatusNotifier(GDBusConnection* bus, TrayIconSpec spec, std::function<void(UINT command)> chosen, std::function<void()> activated);
         ~StatusNotifier();
         StatusNotifier(const StatusNotifier&) = delete;
         StatusNotifier& operator=(const StatusNotifier&) = delete;
 
-        // Has a tray host taken the icon? Without one (stock GNOME), the app shows another way in.
+        // Is the icon shown? The watcher took it and says a host (a panel that shows items) is there;
+        // a watcher can run with none. Without one (stock GNOME), the app shows another way in.
         bool HostSeen() const;
         // Replaces the menu; the host asks for it again.
         void SetMenu(std::vector<TrayMenuItem> menu);

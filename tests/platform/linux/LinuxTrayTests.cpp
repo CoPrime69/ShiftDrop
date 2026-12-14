@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -21,18 +22,22 @@ using namespace sd::test;
 
 namespace
 {
-    // A stand-in tray host: owns org.kde.StatusNotifierWatcher and keeps what registers with it.
+    // A stand-in tray host: owns org.kde.StatusNotifierWatcher, keeps what registers with it, and says
+    // whether a host (a panel that shows items) is there.
     struct Watcher
     {
         Connection connection;
         std::vector<std::string> registered;
+        bool host;
         guint owner = 0, object = 0;
         bool owned = false;
         GDBusNodeInfo* info = g_dbus_node_info_new_for_xml(
-            R"(<node><interface name="org.kde.StatusNotifierWatcher"><method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method></interface></node>)",
+            R"(<node><interface name="org.kde.StatusNotifierWatcher"><method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>)"
+            R"(<property name="IsStatusNotifierHostRegistered" type="b" access="read"/>)"
+            R"(<signal name="StatusNotifierHostRegistered"/><signal name="StatusNotifierHostUnregistered"/></interface></node>)",
             nullptr);
 
-        explicit Watcher(const Bus& bus) : connection(bus)
+        explicit Watcher(const Bus& bus, bool withHost = true) : connection(bus), host(withHost)
         {
             static const GDBusInterfaceVTable table = {
                 [](GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*, GVariant* args, GDBusMethodInvocation* call, gpointer self) {
@@ -41,7 +46,10 @@ namespace
                     static_cast<Watcher*>(self)->registered.emplace_back(service);
                     g_dbus_method_invocation_return_value(call, nullptr);
                 },
-                nullptr, nullptr, {}
+                [](GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*, GError**, gpointer self) -> GVariant* {
+                    return g_variant_new_boolean(static_cast<Watcher*>(self)->host);
+                },
+                nullptr, {}
             };
             object = g_dbus_connection_register_object(connection.c, "/StatusNotifierWatcher", info->interfaces[0], &table, this, nullptr, nullptr);
             owner = g_bus_own_name_on_connection(
@@ -54,6 +62,14 @@ namespace
             g_bus_unown_name(owner);
             g_dbus_connection_unregister_object(connection.c, object);
             g_dbus_node_info_unref(info);
+        }
+
+        // A host starts, or stops.
+        void SetHost(bool on)
+        {
+            host = on;
+            g_dbus_connection_emit_signal(connection.c, nullptr, "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher",
+                                          on ? "StatusNotifierHostRegistered" : "StatusNotifierHostUnregistered", nullptr, nullptr);
         }
     };
 
@@ -150,6 +166,7 @@ TEST(LinuxTray, TheMenuAsAHostReadsIt)
     Bus bus;
     Connection app(bus), host(bus);
     StatusNotifier tray(app.c, { L"shiftdrop", L"ShiftDrop", L"shiftdrop", L"" }, nullptr, nullptr);
+    ASSERT_TRUE(WaitForOwner(host.c, tray.BusName()));   // as a host calls it: once it is there
     tray.SetMenu(Menu());
     GVariant* reply = Call(host.c, tray.BusName(), StatusNotifier::kMenuPath, "com.canonical.dbusmenu", "GetLayout",
                            g_variant_new("(ii@as)", 0, -1, g_variant_new_strv(nullptr, 0)));
@@ -176,15 +193,24 @@ TEST(LinuxTray, TheMenuAsAHostReadsIt)
     EXPECT_TRUE(g_variant_lookup(entries[6].props, "enabled", "b", &enabled));
     EXPECT_FALSE(enabled);
     // Only the asked-for properties, when the host names them.
+    const gchar* const labelOnly[] = { "label" };
     GVariant* some = Call(host.c, tray.BusName(), StatusNotifier::kMenuPath, "com.canonical.dbusmenu", "GetGroupProperties",
-                          g_variant_new("(@ai@as)", g_variant_new_array(G_VARIANT_TYPE_INT32, nullptr, 0), g_variant_new_strv((const gchar* const[]){ "label" }, 1)));
+                          g_variant_new("(@ai@as)", g_variant_new_array(G_VARIANT_TYPE_INT32, nullptr, 0), g_variant_new_strv(labelOnly, 1)));
     ASSERT_NE(some, nullptr);
     GVariant* list = g_variant_get_child_value(some, 0);
-    EXPECT_EQ(g_variant_n_children(list), entries.size());
-    GVariant* first = g_variant_get_child_value(list, 1);
-    GVariant* props = g_variant_get_child_value(first, 1);
-    EXPECT_EQ(g_variant_n_children(props), 1u);
-    for (auto* v : { props, first, list, some, layout, reply })
+    EXPECT_EQ(g_variant_n_children(list), entries.size());   // no ids asked for: every entry
+    size_t withLabel = 0;
+    for (gsize i = 0; i < g_variant_n_children(list); ++i)
+    {
+        GVariant* one = g_variant_get_child_value(list, i);
+        GVariant* props = g_variant_get_child_value(one, 1);
+        EXPECT_LE(g_variant_n_children(props), 1u);
+        withLabel += g_variant_n_children(props);
+        g_variant_unref(props);
+        g_variant_unref(one);
+    }
+    EXPECT_EQ(withLabel, 6u);   // all but the root and the separator
+    for (auto* v : { list, some, layout, reply })
         g_variant_unref(v);
     for (auto& e : entries)
         g_variant_unref(e.props);
@@ -198,6 +224,7 @@ TEST(LinuxTray, TheSameMenuAsWindows)
     Connection app(bus), host(bus);
     std::vector<UINT> chosen;
     StatusNotifier tray(app.c, { L"shiftdrop", L"ShiftDrop", L"shiftdrop", L"" }, [&](UINT c) { chosen.push_back(c); }, nullptr);
+    ASSERT_TRUE(WaitForOwner(host.c, tray.BusName()));   // as a host calls it: once it is there
     TrayExtras extras;
     extras.shelf = true;
     extras.update = L"Update to 0.8.0\x2026";
@@ -277,6 +304,7 @@ TEST(LinuxTray, ChoosingAnEntrySendsItsCommand)
     std::vector<UINT> chosen;
     bool activated = false;
     StatusNotifier tray(app.c, { L"shiftdrop", L"ShiftDrop", L"shiftdrop", L"" }, [&](UINT c) { chosen.push_back(c); }, [&] { activated = true; });
+    ASSERT_TRUE(WaitForOwner(host.c, tray.BusName()));   // as a host calls it: once it is there
     tray.SetMenu(Menu());
     const auto click = [&](int id) {
         GVariant* r = Call(host.c, tray.BusName(), StatusNotifier::kMenuPath, "com.canonical.dbusmenu", "Event",
@@ -284,21 +312,22 @@ TEST(LinuxTray, ChoosingAnEntrySendsItsCommand)
         if (r)
             g_variant_unref(r);
     };
-    click(1);   // Show Float shelf
-    click(5);   // Large, in the submenu
-    click(2);   // a separator: nothing
-    click(6);   // disabled: nothing
+    // An entry that sends a command has that command as its id; the others are 1, 2... in order.
+    click(10);   // Show Float shelf
+    click(22);   // Large, in the submenu
+    click(1);    // a separator: nothing
+    click(30);   // disabled: nothing
     EXPECT_EQ(chosen, (std::vector<UINT>{ 10, 22 }));
     // EventGroup names the ids that don't exist.
     GVariant* r = Call(host.c, tray.BusName(), StatusNotifier::kMenuPath, "com.canonical.dbusmenu", "EventGroup",
-                       g_variant_new_parsed("([(7, 'clicked', <0>, uint32 0), (40, 'clicked', <0>, uint32 0)],)"));
+                       g_variant_new_parsed("([(99, 'clicked', <0>, uint32 0), (40, 'clicked', <0>, uint32 0)],)"));
     ASSERT_NE(r, nullptr);
     GVariant* errors = g_variant_get_child_value(r, 0);
     ASSERT_EQ(g_variant_n_children(errors), 1u);
     gint32 bad = 0;
     g_variant_get_child(errors, 0, "i", &bad);
     EXPECT_EQ(bad, 40);
-    EXPECT_EQ(chosen.back(), 99);   // id 7 is Quit
+    EXPECT_EQ(chosen.back(), 99u);   // Quit
     g_variant_unref(errors);
     g_variant_unref(r);
     // Clicking the icon itself.
@@ -315,6 +344,7 @@ TEST(LinuxTray, ANewMenuIsAnnounced)
     Bus bus;
     Connection app(bus), host(bus);
     StatusNotifier tray(app.c, { L"shiftdrop", L"ShiftDrop", L"shiftdrop", L"" }, nullptr, nullptr);
+    ASSERT_TRUE(WaitForOwner(host.c, tray.BusName()));   // as a host calls it: once it is there
     std::vector<guint32> revisions;
     const guint sub = g_dbus_connection_signal_subscribe(
         host.c, nullptr, "com.canonical.dbusmenu", "LayoutUpdated", StatusNotifier::kMenuPath, nullptr, G_DBUS_SIGNAL_FLAGS_NONE,
@@ -343,6 +373,7 @@ TEST(LinuxTray, TheItemSaysWhatItIs)
     Bus bus;
     Connection app(bus), host(bus);
     StatusNotifier tray(app.c, { L"shiftdrop", L"ShiftDrop", L"io.example.ShiftDrop", L"Drop files" }, nullptr, nullptr);
+    ASSERT_TRUE(WaitForOwner(host.c, tray.BusName()));   // as a host calls it: once it is there
     const auto get = [&](const char* name) {
         GVariant* r = Call(host.c, tray.BusName(), StatusNotifier::kItemPath, "org.freedesktop.DBus.Properties", "Get",
                            g_variant_new("(ss)", "org.kde.StatusNotifierItem", name));
@@ -372,4 +403,92 @@ TEST(LinuxTray, LabelsDoubleTheirUnderscores)
     EXPECT_EQ(DbusMenuLabel(L"Open recipes folder"), "Open recipes folder");
     EXPECT_EQ(DbusMenuLabel(L"a_b__c"), "a__b____c");
     EXPECT_EQ(DbusMenuLabel(L"Café"), "Caf\xC3\xA9");
+}
+
+// A host may send a click for the menu as it read it before a change (the update offer added at the
+// top, say): the entry the user clicked is still the one whose command is sent.
+TEST(LinuxTray, AClickOnAnOlderMenuSendsWhatWasClicked)
+{
+    if (!HaveDaemon())
+        GTEST_SKIP() << "no dbus-daemon";
+    Bus bus;
+    Connection app(bus), host(bus);
+    std::vector<UINT> chosen;
+    StatusNotifier tray(app.c, { L"shiftdrop", L"ShiftDrop", L"shiftdrop", L"" }, [&](UINT c) { chosen.push_back(c); }, nullptr);
+    ASSERT_TRUE(WaitForOwner(host.c, tray.BusName()));   // as a host calls it: once it is there
+    tray.SetMenu(BuildTrayMenu(false, Appearance{}, TrayExtras{}));
+    TrayExtras extras;
+    extras.update = L"Update to 0.8.0\x2026";   // two entries more at the top
+    tray.SetMenu(BuildTrayMenu(false, Appearance{}, extras));
+    for (const UINT id : { static_cast<UINT>(IDM_OPEN_LOGS), static_cast<UINT>(IDM_HISTORY) })
+        if (GVariant* r = Call(host.c, tray.BusName(), StatusNotifier::kMenuPath, "com.canonical.dbusmenu", "Event",
+                               g_variant_new("(isvu)", static_cast<gint32>(id), "clicked", g_variant_new_int32(0), 0u)))
+            g_variant_unref(r);
+    EXPECT_EQ(chosen, (std::vector<UINT>{ static_cast<UINT>(IDM_OPEN_LOGS), static_cast<UINT>(IDM_HISTORY) }));
+}
+
+// Unknown ids, as the dbusmenu spec has it: Event on one is an error, and so is an EventGroup of only
+// unknown ones.
+TEST(LinuxTray, UnknownEntriesAreErrors)
+{
+    if (!HaveDaemon())
+        GTEST_SKIP() << "no dbus-daemon";
+    Bus bus;
+    Connection app(bus), host(bus);
+    std::vector<UINT> chosen;
+    StatusNotifier tray(app.c, { L"shiftdrop", L"ShiftDrop", L"shiftdrop", L"" }, [&](UINT c) { chosen.push_back(c); }, nullptr);
+    ASSERT_TRUE(WaitForOwner(host.c, tray.BusName()));   // as a host calls it: once it is there
+    tray.SetMenu(Menu());
+    EXPECT_EQ(Call(host.c, tray.BusName(), StatusNotifier::kMenuPath, "com.canonical.dbusmenu", "Event",
+                   g_variant_new("(isvu)", 4000, "clicked", g_variant_new_int32(0), 0u)),
+              nullptr);
+    EXPECT_EQ(Call(host.c, tray.BusName(), StatusNotifier::kMenuPath, "com.canonical.dbusmenu", "EventGroup",
+                   g_variant_new_parsed("([(4000, 'clicked', <0>, uint32 0), (4001, 'clicked', <0>, uint32 0)],)")),
+              nullptr);
+    EXPECT_TRUE(chosen.empty());
+}
+
+// Quit takes the tray down while the menu's events are being handled: nothing after it is sent, and
+// nothing touches the tray that is gone.
+TEST(LinuxTray, QuitMayTakeTheTrayDown)
+{
+    if (!HaveDaemon())
+        GTEST_SKIP() << "no dbus-daemon";
+    Bus bus;
+    Connection app(bus), host(bus);
+    std::vector<UINT> chosen;
+    std::unique_ptr<StatusNotifier> tray;
+    tray = std::make_unique<StatusNotifier>(app.c, TrayIconSpec{ L"shiftdrop", L"ShiftDrop", L"shiftdrop", L"" },
+                                            [&](UINT c) {
+                                                chosen.push_back(c);
+                                                if (c == 99)
+                                                    tray.reset();
+                                            },
+                                            nullptr);
+    tray->SetMenu(Menu());
+    const std::string name = tray->BusName();
+    ASSERT_TRUE(WaitForOwner(host.c, name));
+    if (GVariant* r = Call(host.c, name, StatusNotifier::kMenuPath, "com.canonical.dbusmenu", "EventGroup",
+                           g_variant_new_parsed("([(99, 'clicked', <0>, uint32 0), (10, 'clicked', <0>, uint32 0)],)")))
+        g_variant_unref(r);
+    EXPECT_EQ(tray, nullptr);
+    EXPECT_EQ(chosen, std::vector<UINT>{ 99 });
+}
+
+// A watcher can run with no panel to show items: the icon isn't seen until a host comes.
+TEST(LinuxTray, AWatcherWithNoHostShowsNothing)
+{
+    if (!HaveDaemon())
+        GTEST_SKIP() << "no dbus-daemon";
+    Bus bus;
+    Connection app(bus);
+    Watcher watcher(bus, false);
+    StatusNotifier tray(app.c, { L"shiftdrop", L"ShiftDrop", L"shiftdrop", L"" }, nullptr, nullptr);
+    ASSERT_TRUE(RunUntil([&] { return watcher.registered.size() == 1; }));
+    Turn(100);
+    EXPECT_FALSE(tray.HostSeen());
+    watcher.SetHost(true);
+    ASSERT_TRUE(RunUntil([&] { return tray.HostSeen(); }));
+    watcher.SetHost(false);
+    ASSERT_TRUE(RunUntil([&] { return !tray.HostSeen(); }));
 }

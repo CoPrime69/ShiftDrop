@@ -1,6 +1,8 @@
 // The Settings portal's appearance keys (DesktopSettings.h). ReadOne gives the value itself (portal
 // version 2, 2023); an older portal has only Read, which wraps it in one more variant.
 #include "platform/linux/DesktopSettings.h"
+#include "Log.h"
+#include "Utf.h"
 
 #include <cmath>
 
@@ -8,25 +10,37 @@ namespace sd::platform
 {
     namespace
     {
-        constexpr int kTimeoutMs = 500;   // the portal answers at once, or isn't there
+        // A running portal answers within milliseconds; the first call may also start it (D-Bus
+        // activation), which can take a second.
+        constexpr int kTimeoutMs = 2000;
+        constexpr const char* kRegistryAsked = "sd-portal-registry-asked";
+
+        bool IsUnknownMethod(const GError* error)
+        {
+            return error && g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD);
+        }
 
         // The value of org.freedesktop.appearance's `key`, or nullptr.
         GVariant* Read(GDBusConnection* bus, const char* key)
         {
             if (!bus)
                 return nullptr;
-            const auto call = [&](const char* method) {
+            const auto call = [&](const char* method, GError** error) {
                 return g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
                                                    "org.freedesktop.portal.Settings", method, g_variant_new("(ss)", "org.freedesktop.appearance", key),
-                                                   G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, kTimeoutMs, nullptr, nullptr);
+                                                   G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, kTimeoutMs, nullptr, error);
             };
             bool wrapped = false;
-            GVariant* reply = call("ReadOne");
-            if (!reply)
+            GError* error = nullptr;
+            GVariant* reply = call("ReadOne", &error);
+            // Only a portal without ReadOne (before version 2) is asked again with Read: no portal, a
+            // key it doesn't have or a timeout would give the same answer twice as slowly.
+            if (!reply && IsUnknownMethod(error))
             {
-                reply = call("Read");
+                reply = call("Read", nullptr);
                 wrapped = true;
             }
+            g_clear_error(&error);
             if (!reply)
                 return nullptr;
             GVariant* value = nullptr;
@@ -40,6 +54,35 @@ namespace sd::platform
             }
             return value;
         }
+    }
+
+    bool AskedPortalRegistry(GDBusConnection* bus)
+    {
+        return bus && g_object_get_data(G_OBJECT(bus), kRegistryAsked) != nullptr;
+    }
+
+    void MarkPortalRegistryAsked(GDBusConnection* bus)
+    {
+        if (bus)
+            g_object_set_data(G_OBJECT(bus), kRegistryAsked, GINT_TO_POINTER(1));
+    }
+
+    bool RegisterWithPortal(GDBusConnection* bus, const std::string& appId)
+    {
+        if (!bus || AskedPortalRegistry(bus))
+            return bus != nullptr;
+        MarkPortalRegistryAsked(bus);
+        GError* error = nullptr;
+        GVariant* reply = g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                                                      "org.freedesktop.host.portal.Registry", "Register",
+                                                      g_variant_new("(s@a{sv})", appId.c_str(), g_variant_new_array(G_VARIANT_TYPE("{sv}"), nullptr, 0)),
+                                                      nullptr, G_DBUS_CALL_FLAGS_NONE, kTimeoutMs, nullptr, &error);
+        if (reply)
+            g_variant_unref(reply);
+        else
+            log::Warn(L"portal: registering {} failed: {}", Widen(appId), Widen(error ? error->message : "no answer"));
+        g_clear_error(&error);
+        return reply != nullptr;
     }
 
     std::optional<uint32_t> PortalAccentRgb(GDBusConnection* bus)

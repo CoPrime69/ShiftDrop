@@ -9,8 +9,9 @@
 #include <vector>
 
 // Keyboard shortcuts that work whichever app has the focus, on Wayland too, through the desktop's
-// GlobalShortcuts portal (GNOME 48 and later, KDE Plasma 6). The desktop asks the user to confirm each
-// key, or pick another, in its own dialog the first time; the app never sees other apps' keys.
+// GlobalShortcuts portal (GNOME 48 and later, KDE Plasma 5.27 and later). The desktop asks the user to
+// confirm each key, or pick another, in its own dialog the first time; the app never sees other apps'
+// keys.
 namespace sd::linuxapp
 {
     struct Shortcut

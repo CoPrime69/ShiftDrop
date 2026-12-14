@@ -18,6 +18,8 @@ namespace sd::linuxapp
     // The object path the portal answers a request on: /org/freedesktop/portal/desktop/request/<the
     // caller's unique name without ':' and with '.' as '_'>/<token>.
     std::string PortalRequestPath(const std::string& uniqueName, const std::string& token);
+    // A session's path, the same way: .../desktop/session/<the caller's name, so>/<token>.
+    std::string PortalSessionPath(const std::string& uniqueName, const std::string& token);
 
     // The portal calls of one object (the shortcuts, the background request...). Answers that come
     // after it is gone are dropped, and its subscriptions and calls end with it. Main context only:
@@ -35,7 +37,6 @@ namespace sd::linuxapp
         PortalClient& operator=(const PortalClient&) = delete;
 
         GDBusConnection* Bus() const { return m_bus; }
-        GCancellable* Cancellable() const { return m_cancel; }
         // A new handle_token, unique in this process.
         static std::string Token();
 

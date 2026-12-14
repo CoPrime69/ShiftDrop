@@ -112,11 +112,12 @@ add_library(shiftdrop_core STATIC
   src/subtitles/Subtitles.cpp
   src/toast/ToastXml.cpp
   src/videotools/VideoTools.cpp
-  # The Linux versions of Windows files (named after them) and of src/platform/win/
-  src/platform/linux/AccentColour.cpp
+  # The Linux app's ties to the desktop over D-Bus: the tray, global shortcuts, the portals
   src/platform/linux/app/GlobalShortcuts.cpp
   src/platform/linux/app/Portal.cpp
   src/platform/linux/app/StatusNotifier.cpp
+  # The Linux versions of Windows files (named after them) and of src/platform/win/
+  src/platform/linux/AccentColour.cpp
   src/platform/linux/Bmp.cpp
   src/platform/linux/Clock.cpp
   src/platform/linux/DesktopSettings.cpp

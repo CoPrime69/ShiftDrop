@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <string>
 
 using namespace sd;
@@ -69,7 +70,7 @@ namespace
         Bus bus;
         GMainContext* context = g_main_context_new();
         GMainLoop* loop = g_main_loop_new(context, FALSE);
-        Settings* portal = nullptr;
+        std::atomic<Settings*> portal{ nullptr };   // set on the stand-in's thread, read on this one
         std::thread thread([&] {
             g_main_context_push_thread_default(context);
             Settings s(bus, readOne, accent);
@@ -128,4 +129,27 @@ TEST(LinuxDesktop, NoPortalNoAnswer)
     EXPECT_EQ(platform::PortalAccentRgb(app.c), std::nullopt);
     EXPECT_EQ(platform::PortalPrefersDark(app.c), std::nullopt);
     EXPECT_EQ(platform::PortalAccentRgb(nullptr), std::nullopt);
+}
+
+// The tests never reach the desktop's own session bus: not before a test's private bus, and not after
+// it, when GTestDBus has cleared the variables that point away from it (DBusTestUtil.h puts them back).
+TEST(LinuxDesktop, TheTestsNeverReachTheDesktopsBus)
+{
+    const char* address = g_getenv("DBUS_SESSION_BUS_ADDRESS");
+    ASSERT_NE(address, nullptr);
+    const std::string before = address;
+    EXPECT_NE(before.find("no-session-bus"), std::string::npos);
+    EXPECT_NE(std::string(g_get_user_runtime_dir()).find("sdtest-home"), std::string::npos);
+    if (HaveDaemon())
+    {
+        Bus bus;
+        Connection c(bus);
+    }
+    address = g_getenv("DBUS_SESSION_BUS_ADDRESS");
+    ASSERT_NE(address, nullptr);
+    EXPECT_EQ(std::string(address), before);
+    GDBusConnection* session = g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+    EXPECT_EQ(session, nullptr);
+    if (session)
+        g_object_unref(session);
 }
