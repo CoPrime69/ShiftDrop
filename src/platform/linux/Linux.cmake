@@ -119,6 +119,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/app/StatusNotifier.cpp
   src/platform/linux/Bmp.cpp
   src/platform/linux/Clock.cpp
+  src/platform/linux/DesktopSettings.cpp
   src/platform/linux/Errors.cpp
   src/platform/linux/FileIo.cpp
   src/platform/linux/FormatHooks.cpp
@@ -191,6 +192,7 @@ if(SHIFTDROP_TESTS)
     # Linux's own cases where the rules differ (POSIX paths, the XDG folders, no feature modules yet);
     # Windows' are in tests/platform/win
     tests/platform/linux/LinuxCodecTests.cpp
+    tests/platform/linux/LinuxDesktopTests.cpp
     tests/platform/linux/LinuxHelperTests.cpp
     tests/platform/linux/LinuxHistoryTests.cpp
     tests/platform/linux/LinuxImageTests.cpp
