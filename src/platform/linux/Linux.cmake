@@ -38,6 +38,7 @@ find_package(WebP CONFIG REQUIRED)
 find_package(libavif CONFIG REQUIRED)          # AVIF (formats/Avif.cpp, as on Windows)
 find_package(lunasvg CONFIG REQUIRED)          # SVG (formats/Svg.cpp, as on Windows)
 find_package(Fontconfig REQUIRED)              # the fonts SVG text is drawn with
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)   # the Trash, for Undo (platform/linux/RecycleBin.cpp)
 
 set(SHIFTDROP_LINUX_OPTIONS -Wall -Wextra
   # Aggregates in the shared code leave their trailing fields to the defaults
@@ -50,6 +51,7 @@ add_library(shiftdrop_core STATIC
   src/AppVersion.cpp
   src/ErrorText.cpp
   src/Features.cpp
+  src/FileMoveRuns.cpp
   src/FormatText.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp
@@ -66,6 +68,7 @@ add_library(shiftdrop_core STATIC
   src/StagedOutput.cpp
   src/Strings.cpp
   src/TrayMenu.cpp
+  src/Undo.cpp
   src/WheelContents.cpp
   src/archive/ArchiveFormats.cpp
   src/audiotools/AudioTools.cpp
@@ -129,6 +132,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/PathUtil.cpp
   src/platform/linux/Png.cpp
   src/platform/linux/Process.cpp
+  src/platform/linux/RecycleBin.cpp
   src/platform/linux/Resize.cpp
   src/platform/linux/SecureWipe.cpp
   src/platform/linux/SettingsPath.cpp
@@ -161,6 +165,7 @@ target_link_libraries(shiftdrop_core PUBLIC
   avif
   lunasvg::lunasvg
   Fontconfig::Fontconfig
+  PkgConfig::GIO
 )
 
 if(SHIFTDROP_TESTS)
@@ -190,6 +195,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/linux/LinuxPipelineTests.cpp
     tests/platform/linux/LinuxPlatformTests.cpp
     tests/platform/linux/LinuxRecipeTests.cpp
+    tests/platform/linux/LinuxUndoTests.cpp
     tests/platform/linux/LinuxTestMain.cpp   # what TestMain.cpp needs from Windows' SandboxTests.cpp
   )
   # tests: TestUtil.h; tests/platform/linux: TestUtil.h's helpers that need the platform.

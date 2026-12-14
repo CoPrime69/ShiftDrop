@@ -267,29 +267,6 @@ namespace sd
         return outcomes;
     }
 
-    namespace
-    {
-        // The action of a run's one-step recipe ("file.move"), or empty.
-        std::string RunAction(const RunRecord& run)
-        {
-            const auto json = nlohmann::json::parse(run.recipeJson, nullptr, false);
-            if (json.is_discarded() || !json.contains("steps") || !json["steps"].is_array() || json["steps"].size() != 1)
-                return {};
-            const auto& step = json["steps"][0];
-            return step.is_object() ? step.value("action", std::string{}) : std::string{};
-        }
-    }
-
-    bool IsMoveRun(const RunRecord& run)
-    {
-        return RunAction(run) == "file.move";
-    }
-
-    bool IsRenameRun(const RunRecord& run)
-    {
-        return RunAction(run) == "file.rename";
-    }
-
     std::vector<MoveOutcome> RenameItems(const Recipe& recipe, const std::vector<Rename>& renames, HistoryStore* history, int64_t& runId)
     {
         const auto started = std::chrono::steady_clock::now();
