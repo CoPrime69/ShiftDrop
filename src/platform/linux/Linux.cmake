@@ -114,6 +114,8 @@ add_library(shiftdrop_core STATIC
   src/videotools/VideoTools.cpp
   # The Linux versions of Windows files (named after them) and of src/platform/win/
   src/platform/linux/AccentColour.cpp
+  src/platform/linux/app/GlobalShortcuts.cpp
+  src/platform/linux/app/Portal.cpp
   src/platform/linux/app/StatusNotifier.cpp
   src/platform/linux/Bmp.cpp
   src/platform/linux/Clock.cpp
@@ -196,6 +198,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/linux/LinuxPipelineTests.cpp
     tests/platform/linux/LinuxPlatformTests.cpp
     tests/platform/linux/LinuxRecipeTests.cpp
+    tests/platform/linux/LinuxShortcutTests.cpp
     tests/platform/linux/LinuxTrayTests.cpp
     tests/platform/linux/LinuxUndoTests.cpp
     tests/platform/linux/LinuxTestMain.cpp   # what TestMain.cpp needs from Windows' SandboxTests.cpp
