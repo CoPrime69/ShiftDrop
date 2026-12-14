@@ -35,7 +35,7 @@ jobs:
           dnf -y -q --setopt=install_weak_deps=False install git cmake ninja-build \
             ${{ matrix.compiler == 'clang' && 'clang' || 'gcc-c++' }} \
             sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel \
-            turbojpeg-devel libpng-devel libtiff-devel giflib-devel libwebp-devel libavif-devel lunasvg-devel fontconfig-devel glib2-devel
+            turbojpeg-devel libpng-devel libtiff-devel giflib-devel libwebp-devel libavif-devel lunasvg-devel fontconfig-devel glib2-devel dbus-daemon
 
       - uses: actions/checkout@v7
         with:
