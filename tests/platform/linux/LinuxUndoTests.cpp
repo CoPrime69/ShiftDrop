@@ -69,8 +69,8 @@ TEST(LinuxUndo, OutputsGoToTheTrash)
     EXPECT_FALSE(PathExists(output));
     EXPECT_TRUE(PathExists(source));
     // Its .trashinfo says where it came from, percent-escaped but for the slashes, so Files can put
-    // it back. It is found by that line: other tests in this program may have put a file of the
-    // same name in this Trash already, which the Trash then names apart.
+    // it back. It is found by that line rather than by its name, which the Trash changes when it
+    // already holds a file of that name.
     std::string from = "Path=";
     for (const char c : Narrow(output))
     {

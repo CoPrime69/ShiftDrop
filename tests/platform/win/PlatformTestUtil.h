@@ -68,11 +68,21 @@ namespace sd::test
         return hr;
     }
 
-    // Size of an image: WebP through libwebp (not every Windows has a WebP decoder for WIC), the rest
-    // as WIC decodes it.
+    // Size of an image: WebP through libwebp and AVIF through libavif (not every Windows has their
+    // WIC decoders), the rest as WIC decodes it.
     inline bool ImageSize(const std::wstring& path, UINT& width, UINT& height)
     {
         using Microsoft::WRL::ComPtr;
+        if (std::filesystem::path(path).extension() == L".avif")
+        {
+            const auto bytes = ReadAll(path);
+            uint32_t w = 0, h = 0;
+            if (!formats::ReadAvifSize(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(), w, h))
+                return false;
+            width = w;
+            height = h;
+            return true;
+        }
         if (std::filesystem::path(path).extension() == L".webp")
         {
             const auto bytes = ReadAll(path);
@@ -160,6 +170,25 @@ namespace sd::test
                SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetPixelFormat(&guid)) &&
                SUCCEEDED(factory->CreateComponentInfo(guid, &info)) && SUCCEEDED(info.As(&format)) &&
                SUCCEEDED(format->SupportsTransparency(&transparency)) && transparency;
+    }
+
+    // Bits per pixel of the picture's format as WIC reads it (24 for 24bppBGR); 0 if it can't be read.
+    inline unsigned BitsPerPixel(const std::wstring& path)
+    {
+        using Microsoft::WRL::ComPtr;
+        const auto factory = wic::Factory();
+        ComPtr<IWICBitmapDecoder> decoder;
+        ComPtr<IWICBitmapFrameDecode> frame;
+        ComPtr<IWICComponentInfo> info;
+        ComPtr<IWICPixelFormatInfo> format;
+        WICPixelFormatGUID guid{};
+        UINT bits = 0;
+        return factory &&
+                       SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
+                       SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetPixelFormat(&guid)) &&
+                       SUCCEEDED(factory->CreateComponentInfo(guid, &info)) && SUCCEEDED(info.As(&format)) && SUCCEEDED(format->GetBitsPerPixel(&bits))
+                   ? bits
+                   : 0;
     }
 
     // Keeps the file at `path` from being read while it lives: open with no sharing.

@@ -5,6 +5,7 @@
 #include "Utf.h"
 #include "Undo.h"
 
+#include <cstdio>
 #include <format>
 #include <optional>
 
@@ -97,6 +98,7 @@ TEST(Pipeline, OpaquePicturesSkipTheAlphaChannel)
     f.Run("to-png", { jpg[0].output }, &results);
     ASSERT_TRUE(results[0].ok) << Narrow(results[0].error);
     EXPECT_FALSE(HasAlpha(results[0].output));
+    EXPECT_EQ(BitsPerPixel(results[0].output), 24u);
     UINT w = 0, h = 0;
     ASSERT_TRUE(ImageSize(results[0].output, w, h));
     EXPECT_EQ(w, 4000u);
@@ -166,16 +168,16 @@ TEST(Pipeline, FailedJobsLeaveNoOutputFolder)
     WriteText(broken, "not a picture");
     const auto notes = f.dir / L"notes.txt";
     WriteText(notes, "hello");
-    // Kept from being read, so the copy fails once its staging file exists (where a file can be kept
-    // from being read: not as root on Linux).
+    // Kept from being read, so the copy fails once its staging file exists, where a file can be kept
+    // from being read (on Linux, not as root or on a filesystem that ignores permissions).
     std::vector<std::pair<const char*, std::wstring>> cases{ { "to-jpg", broken } };
     std::optional<ReadLock> lock;
     if (ReadLock::Possible())
-    {
         lock.emplace(notes);
-        ASSERT_TRUE(lock->Held());
+    if (lock && lock->Held())
         cases.emplace_back("duplicate", notes);
-    }
+    else
+        std::printf("Pipeline.FailedJobs: \"duplicate\" not tried, as this file can't be kept from being read here\n");
 
     for (const auto& [id, source] : cases)
     {
@@ -301,6 +303,7 @@ TEST(Pipeline, CompressFitsTheTargetAndShrinksOnlyWhenNeeded)
     const auto again = f.runner->Run(f.recipes.Get("image-under-1mb"), runId, shrunk.output, std::stop_token{});
     EXPECT_FALSE(again.ok);
     EXPECT_EQ(Narrow(again.error), "already under 1 MB");
+    EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);
 }
 
 TEST(Pipeline, ReduceSizeEndsAtMostItsShareOfTheSource)
@@ -380,8 +383,12 @@ TEST(Pipeline, EditsMoveThePixelsTheRightWay)
     ASSERT_EQ(turned.height, 120u);
     EXPECT_EQ(pixel(turned, 79, 119), pixel(original, 119, 0));
     const auto left = run("rotate-left", source);
+    ASSERT_EQ(left.width, 80u);
+    ASSERT_EQ(left.height, 120u);
     EXPECT_EQ(pixel(left, 0, 0), pixel(original, 119, 0));   // and anti-clockwise to the top left
     const auto flipped = run("flip", source);
+    ASSERT_EQ(flipped.width, 120u);
+    ASSERT_EQ(flipped.height, 80u);
     EXPECT_EQ(pixel(flipped, 0, 5), pixel(original, 119, 5));
     const auto half = run("half-size", source);
     EXPECT_EQ(half.width, 60u);
@@ -456,9 +463,20 @@ TEST(Pipeline, CancellingLeavesNothing)
     stop.request_stop();
     const auto& recipe = f.recipes.Get("to-jpg");
     const auto runId = f.history->BeginRun(recipe, 1);
+    // Stopped before it starts: skipped, nothing staged.
     const auto result = f.runner->Run(recipe, runId, source, stop.get_token());
     EXPECT_FALSE(result.ok);
+    EXPECT_TRUE(result.skipped);
     EXPECT_EQ(result.error, L"cancelled");
+    // Stopped inside the image pipeline, once the picture is decoded: it says so, and the staging
+    // file goes.
+    {
+        StagedOutput out(f.history.get(), runId, source);
+        ASSERT_TRUE(out.Ready()) << Narrow(out.Error());
+        std::wstring error;
+        EXPECT_EQ(RunImageRecipeToFile(recipe, source, out, stop.get_token(), error, recipe.OutputFormatFor(L".png")),
+                  HRESULT_FROM_WIN32(ERROR_CANCELLED));
+    }
     EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);
     EXPECT_EQ(CountFiles(f.dir, L".jpg"), 0u);
 }

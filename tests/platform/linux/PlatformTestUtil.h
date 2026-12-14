@@ -8,6 +8,7 @@
 #include "platform/linux/ImageCodecs.h"
 
 #include <gtest/gtest.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <tiffio.h>
 #include <unistd.h>
@@ -80,9 +81,15 @@ namespace sd::test
     }
 
     // Does the picture at `path` have an alpha channel? Read from its header: PNG's colour type,
-    // TIFF's extra samples, WebP's alpha flag; any other kind has none.
+    // TIFF's extra samples, WebP's alpha flag; an AVIF has one when a pixel isn't opaque, as on
+    // Windows. Other kinds are not read here: the test fails.
     inline bool HasAlpha(const std::wstring& path)
     {
+        if (std::filesystem::path(path).extension() == L".avif")
+        {
+            formats::Image image;
+            return ReadPixels(path, image) && !image.Opaque();
+        }
         const auto bytes = ReadAll(path);
         const auto* b = reinterpret_cast<const uint8_t*>(bytes.data());
         if (bytes.size() > 25 && bytes.compare(1, 3, "PNG") == 0)
@@ -101,11 +108,34 @@ namespace sd::test
             TIFFClose(tiff);
             return alpha;
         }
+        ADD_FAILURE() << "HasAlpha reads PNG, TIFF, WebP and AVIF, not " << Narrow(path);
         return false;
     }
 
+    // Bits per pixel of a PNG or TIFF, from its header (24 for 8-bit RGB); 0 for anything else.
+    inline unsigned BitsPerPixel(const std::wstring& path)
+    {
+        const auto bytes = ReadAll(path);
+        const auto* b = reinterpret_cast<const uint8_t*>(bytes.data());
+        if (bytes.size() > 25 && bytes.compare(1, 3, "PNG") == 0)
+        {
+            const unsigned channels = b[25] == 2 ? 3 : b[25] == 4 ? 2 : b[25] == 6 ? 4 : 1;   // RGB, grey+alpha, RGBA; grey or palette
+            return b[24] * channels;
+        }
+        if (TIFF* tiff = TIFFOpen(Narrow(path).c_str(), "r"))
+        {
+            uint16_t bits = 0, samples = 0;
+            TIFFGetFieldDefaulted(tiff, TIFFTAG_BITSPERSAMPLE, &bits);
+            TIFFGetFieldDefaulted(tiff, TIFFTAG_SAMPLESPERPIXEL, &samples);
+            TIFFClose(tiff);
+            return static_cast<unsigned>(bits) * samples;
+        }
+        return 0;
+    }
+
     // Keeps the file at `path` from being read while it lives: no read permission. Root reads a file
-    // whatever its permissions, so there it isn't possible.
+    // whatever its permissions, so there it isn't possible; nor where a capability or the filesystem
+    // lets it be read all the same, which Held() says after trying.
     class ReadLock
     {
     public:
@@ -113,8 +143,16 @@ namespace sd::test
         explicit ReadLock(const std::wstring& path) : m_path(Narrow(path))
         {
             struct stat st{};
-            m_held = Possible() && stat(m_path.c_str(), &st) == 0 && chmod(m_path.c_str(), 0) == 0;
+            if (!Possible() || stat(m_path.c_str(), &st) != 0 || chmod(m_path.c_str(), 0) != 0)
+                return;
             m_mode = st.st_mode & 07777;
+            if (const int fd = open(m_path.c_str(), O_RDONLY | O_CLOEXEC); fd >= 0)
+            {
+                close(fd);   // read all the same
+                chmod(m_path.c_str(), m_mode);
+                return;
+            }
+            m_held = true;
         }
         ~ReadLock()
         {
