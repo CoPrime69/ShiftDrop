@@ -438,6 +438,7 @@ if(SHIFTDROP_TESTS)
     tests/VirtualDropTests.cpp
     tests/PanelTests.cpp
     tests/AccentTests.cpp
+    tests/AppCoreTests.cpp
     tests/ThemeTests.cpp
     tests/TrayIconTests.cpp
     tests/TrayMenuTests.cpp
