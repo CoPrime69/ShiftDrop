@@ -80,7 +80,8 @@ folder:
 | `AppCore` | The app's logic that is the same on every platform, which `App` is built on: what goes on the wheel for the files in hand, what a drop runs, what a finished batch says and records |
 | `WheelTypes.h`, `TopPanel.h` | What is on the wheel, and what a job tells the top panel: plain types between `AppCore` and each platform's windows |
 | `MouseHook` | The `WH_MOUSE_LL` hook |
-| `Overlay`, `Canvas`, `Theme` | The wheel window and how it is drawn |
+| `Overlay`, `Canvas`, `Theme` | The wheel window, what it is drawn into, and the windows' colours |
+| `WheelDrawing`, `Painter`, `Palette` | How the wheel looks, on every platform: drawn from a plain state through `Painter`, which `platform/win/D2DPainter` is with Direct2D, in the brand's colours. Compared with recorded pictures in the tests |
 | `Accent` | The accent colour (Settings › Accent colour): the presets, their light and dark tones, and the one colour every window draws with (unit-tested) |
 | `DropTarget`, `DropDescription`, `VirtualDrop` | The OLE drop target, the drag picture and its badge, files dragged out of browsers and mail |
 | `Island`, `PanelLayout` | The top panel, and its size and layout (unit-tested) |
@@ -129,7 +130,8 @@ declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Proce
   the other, so shared files have no `#ifdef _WIN32`.
 - **Types only.** `platform/WinTypes.h` is `<windows.h>` on Windows. Elsewhere it has only the Win32
   types and error codes shared code names (`HRESULT`, `HWND`, `ERROR_ALREADY_EXISTS`...), with Windows'
-  values, and nothing that imitates a Win32 function. A failure on Linux is reported with the Win32 code
+  values, and nothing that imitates a Win32 function. `platform/DrawTypes.h` does the same for Direct2D's
+  colour, point, size and rectangle. A failure on Linux is reported with the Win32 code
   that means the same (`EEXIST` is `ERROR_ALREADY_EXISTS`), so shared checks hold on both.
 - **One contract.** [tests/PlatformTests.cpp](../tests/PlatformTests.cpp) runs on both platforms and says
   what every platform's side must do, the never-overwrite rename first.

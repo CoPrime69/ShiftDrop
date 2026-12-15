@@ -148,6 +148,7 @@ add_library(shiftdrop_core STATIC
   src/StagedOutput.cpp
   src/Startup.cpp
   src/Undo.cpp
+  src/WheelDrawing.cpp  # how the wheel looks, drawn through Painter.h on every platform
   src/VirtualDrop.cpp
   src/Wic.cpp       # the WIC factory, EXIF orientation and pixel copies every image area shares
   src/DropTarget.cpp       # the wheel's OLE drop target and the drag picture over it
@@ -341,6 +342,7 @@ add_executable(ShiftDrop WIN32
   src/Accessibility.cpp   # screen readers: the wheel and the top panel through UI Automation
   src/Canvas.cpp
   src/PanelWindow.cpp   # what the wheel, the top panel, the shelf and the preview card share
+  src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
   src/Theme.cpp
   src/Tray.cpp
   src/DialogWindow.cpp   # the frame of Settings, History, Rename and the inspector
@@ -478,6 +480,7 @@ if(SHIFTDROP_TESTS)
     src/Overlay.cpp
     src/PanelWindow.cpp
     src/Theme.cpp
+    src/platform/win/D2DPainter.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})
   # tests: TestUtil.h for the test files in tests/platform/win. tests/platform/win: TestUtil.h's

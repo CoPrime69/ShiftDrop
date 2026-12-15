@@ -75,6 +75,7 @@ add_library(shiftdrop_core STATIC
   src/TrayMenu.cpp
   src/Undo.cpp
   src/WheelContents.cpp
+  src/WheelDrawing.cpp
   src/archive/ArchiveFormats.cpp
   src/audiotools/AudioTools.cpp
   src/canvas/Geometry.cpp

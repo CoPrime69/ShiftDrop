@@ -40,6 +40,10 @@ namespace sd
             : wheel(nullptr, { { L"Convert", L"Shift", 0xE895, true }, { L"Tools", L"", 0xE90F }, { L"Reduce size", L"", 0xE73F }, { L"File actions", L"", 0xE8B7 } }, {}, {}, {})
         {
             ready = wheel.InitGraphics();
+            if (!ready)
+                return;
+            wheel.m_painter = std::make_unique<D2DPainter>(wheel.m_d2d.Get(), wheel.m_dwrite.Get(), wheel.m_textFamily, wheel.m_iconFamily);
+            wheel.m_painter->SetScale(scale);
             wheel.m_scale = scale;
             wheel.m_appearance.style = style;
             wheel.m_palette = theme::MakePalette(style, dark, accent::Preset(accent::Choice::Tide));
@@ -92,9 +96,9 @@ namespace sd
             const auto picture = wheel.PictureRect();
             if (!picture)
                 return;
-            const auto size = wheel.BadgeSize();
+            const auto size = wheel::BadgeSize(*wheel.m_painter, wheel.State());
             const float half = wheel.m_inner / wheel.m_scale - 4.f;
-            const auto plan = wheel::PlanCentre(wheel::Rect{ -half, -29.f, half, 35.f }, picture, size.width, size.height, true);
+            const auto plan = wheel::PlanCentre(wheel::Rect{ -half, wheel::kMainTopDip, half, wheel::kDetailBottomDip }, picture, size.width, size.height, true);
             wheel.m_badge = plan.badge;
             wheel.m_badgeAt = D2D1::Point2F(wheel.m_c.x + plan.x * wheel.m_scale, wheel.m_c.y + plan.y * wheel.m_scale);
             wheel.m_badgeT = badge;
@@ -120,7 +124,6 @@ namespace sd
                     wheel.m_backdropPx.px.push_back(0xFF000000u | (40 + x * 2) << 16 | (200 - y * 2) << 8 | (80 + (x + y) % 100));
             wheel.m_backdropStep = 6.f * wheel.m_scale;
             wheel.m_backdropOrigin = POINT{ -8, -8 };
-            wheel.m_backdropGeneration = wheel.m_canvas->DeviceGeneration() + 1;   // not made for this target yet
         }
 
         HRESULT Draw(Picture& out)
@@ -137,14 +140,13 @@ namespace sd
             ComPtr<ID2D1RenderTarget> target;
             RETURN_IF_FAILED(wheel.m_d2d->CreateWicBitmapRenderTarget(bitmap.Get(), props, &target));
             target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            RETURN_HR_IF(E_FAIL, !wheel.EnsureTextFormats());
             target->BeginDraw();
             target->SetTransform(D2D1::Matrix3x2F::Identity());
             target->Clear(D2D1::ColorF(0, 0.f));
             wheel.m_rt = target.Get();
-            wheel.DrawScene();
+            wheel.DrawWheel();
             wheel.m_rt = nullptr;
-            wheel.m_backdrop.Reset();   // it was this target's
+            wheel.m_painter->SetBackdrop(nullptr, 1.f, {});   // its bitmap was this target's
             RETURN_IF_FAILED(target->EndDraw());
             out.px.resize(static_cast<size_t>(out.w) * out.h * 4);
             return bitmap->CopyPixels(nullptr, out.w * 4, static_cast<UINT>(out.px.size()), out.px.data());

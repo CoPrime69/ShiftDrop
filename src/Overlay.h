@@ -4,10 +4,12 @@
 #include "PanelWindow.h"
 #include "Settings.h"
 #include "Theme.h"
+#include "WheelDrawing.h"
 #include "WheelTypes.h"
 #include "keyboard/KeyNav.h"
 #include "keyboard/WheelLabels.h"
 #include "keyboard/WheelLayout.h"
+#include "platform/win/D2DPainter.h"
 
 #include <windows.h>
 #include <d2d1.h>
@@ -15,9 +17,7 @@
 #include <wil/resource.h>
 #include <wrl/client.h>
 
-#include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -156,25 +156,13 @@ namespace sd
         int ViewHighlighted() const override;
         int ViewSliceAt(POINT screen) const override;
 
-        bool EnsureTextFormats();
-        // A centred, never-trimmed format of `dip` DIPs (the labels, the centre's lines), in the text
-        // font or the icon font.
-        IDWriteTextFormat* SizedFormat(DWRITE_FONT_WEIGHT weight, float dip, bool wrap = false, bool icon = false);
         std::vector<wheel::FittedLabel> FitShown(const std::vector<WheelSlice>& slices, const wheel::Layout& layout);
         std::optional<wheel::Rect> DragPicture() const;   // the drag picture, DIPs from the centre; none in click mode
         std::optional<wheel::Rect> PictureRect() const;   // the drag picture over the centre, DIPs from it
-        std::wstring BadgeDetail() const;                 // the highlighted slice's detail, or its reason
-        D2D1_SIZE_F BadgeSize();                          // DIPs
         void UpdateCentrePlan();
         void Render();
-        void DrawScene();
-        void DrawSlices(const std::vector<WheelSlice>& slices, const std::vector<wheel::FittedLabel>& fits, const wheel::Layout& layout,
-                        const std::vector<float>& hotT, float alpha, float rotation);
-        void DrawCentre();
-        void DrawCentreLine(const std::wstring& text, const D2D1_RECT_F& line, float alpha);
-        void DrawBadge();
-        D2D1_POINT_2F Polar(float radius, float degrees) const;   // 0° = 12 o'clock, clockwise
-        Microsoft::WRL::ComPtr<ID2D1Geometry> TileGeometry(size_t count, size_t index, float inner, float outer);
+        void DrawWheel();                  // between Canvas::Begin and End
+        wheel::WheelState State() const;   // this moment, for WheelDrawing
 
         HINSTANCE m_instance;
         std::vector<WheelRing> m_rings;
@@ -188,8 +176,8 @@ namespace sd
         bool m_registered = false;
         std::unique_ptr<a11y::WheelElement> m_a11y;   // the wheel as UI Automation sees it
 
-        Microsoft::WRL::ComPtr<IDWriteTextFormat> m_labelFont, m_iconFont, m_countFont, m_detailFont;
-        std::map<int, Microsoft::WRL::ComPtr<IDWriteTextFormat>> m_sizedFonts;   // SizedFormat's, for m_fontScale
+        std::unique_ptr<D2DPainter> m_painter;
+        wheel::WheelDrawing m_drawing;
 
         // Layout, in window pixels.
         HMONITOR m_monitor = nullptr;
@@ -203,7 +191,6 @@ namespace sd
         float m_inner = 0.f;          // centre dead zone: dropping here cancels
         float m_tileIn = 0.f, m_tileOut = 0.f;   // inner edge of the inner ring, outer edge of the outermost
         int m_windowRings = 1;                  // rings the window is sized for
-        std::map<uint64_t, Microsoft::WRL::ComPtr<ID2D1Geometry>> m_tileCache;
 
         // State.
         Mode m_mode = Mode::Hidden;
@@ -249,7 +236,5 @@ namespace sd
         theme::Pixels m_backdropPx;
         float m_backdropStep = 1.f;
         POINT m_backdropOrigin{};   // screen px of the snapshot's top-left (it covers the largest wheel)
-        Microsoft::WRL::ComPtr<ID2D1Bitmap> m_backdrop;
-        unsigned m_backdropGeneration = 0;
     };
 }
