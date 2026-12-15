@@ -128,6 +128,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Errors.cpp
   src/platform/linux/Ffmpeg.cpp
   src/platform/linux/FileIo.cpp
+  src/platform/linux/FileMove.cpp
   src/platform/linux/FormatHooks.cpp
   src/platform/linux/Frames.cpp
   src/platform/linux/Gif.cpp

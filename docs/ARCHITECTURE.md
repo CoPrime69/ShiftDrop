@@ -76,8 +76,8 @@ folder:
 
 | Path | What's there |
 |---|---|
-| `main.cpp` | `wWinMain`, single instance, the `App` class: gesture state, wheels, batches, tray, command line |
-| `AppCore` | The app's logic that is the same on every platform, which `App` is built on: what goes on the wheel for the files in hand |
+| `main.cpp` | `wWinMain`, single instance, the `App` class: gesture state, wheels, tray, command line, and the windows `AppCore` asks for |
+| `AppCore` | The app's logic that is the same on every platform, which `App` is built on: what goes on the wheel for the files in hand, what a drop runs, what a finished batch says and records |
 | `MouseHook` | The `WH_MOUSE_LL` hook |
 | `Overlay`, `Canvas`, `Theme` | The wheel window and how it is drawn |
 | `Accent` | The accent colour (Settings › Accent colour): the presets, their light and dark tones, and the one colour every window draws with (unit-tested) |
@@ -317,7 +317,7 @@ a named list of steps with parameters, and every slice on the wheel is a recipe,
 
 ## Running a job
 
-When a slice gets a drop, `main.cpp` makes a batch: one history run, one job per file (or one job
+When a slice gets a drop, `AppCore` makes a batch: one history run, one job per file (or one job
 for the whole drop when the engine is a batch engine), on the lane the recipe asks for.
 [PipelineRunner](../src/PipelineRunner.h) runs each job:
 

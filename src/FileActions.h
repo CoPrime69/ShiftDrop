@@ -1,4 +1,5 @@
 #pragma once
+#include "FileActionResult.h"
 #include "Settings.h"
 
 #include <windows.h>
@@ -14,13 +15,6 @@ namespace sd
     // The instant file actions of the File actions wheel. They run on the UI thread (the clipboard belongs to a
     // window) and write nothing to disk. file.duplicate, file.move and file.rename are not here: they
     // change files, so they run on workers and get a history entry and undo (PipelineRunner, FileMove).
-    //
-    // Returns a one-line message for the notification, or an error message with ok = false.
-    struct FileActionResult
-    {
-        bool ok = false;
-        std::wstring message;
-    };
     FileActionResult RunInstantFileAction(std::string_view actionId, const std::vector<std::wstring>& files, HWND owner);
 
     // A feature module's own instant file action (the Float shelf's "file.float"), run by
