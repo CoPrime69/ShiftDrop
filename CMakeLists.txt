@@ -131,6 +131,7 @@ add_library(shiftdrop_core STATIC
   src/Modules.cpp          # the list of feature modules (Windows)
   src/ModuleRegistry.cpp   # what the core does with that list
   src/OutputPath.cpp
+  src/PanelDrawing.cpp  # how the top panel looks, drawn through Painter.h on every platform
   src/PanelLayout.cpp   # the top panel's size and the switcher's layout
   src/PipelineRunner.cpp
   src/Recipe.cpp

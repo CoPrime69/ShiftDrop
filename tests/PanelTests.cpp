@@ -417,6 +417,20 @@ TEST(Panel, AutoIsReadableOn1440p)
     EXPECT_NEAR(panel::kTabFontDip * PanelScale(WheelSize::Auto, 1.f, 1080.f), 18.2f, 0.01f);
 }
 
+TEST(Panel, TheWindowHasRoomForTheShadowAndTheTallestPanel)
+{
+    const auto room = panel::RoomFor(1.4f, 1920.f);
+    EXPECT_EQ(room.pad, 34.f);            // 24 DIPs
+    EXPECT_EQ(room.maxContent, 1008.f);   // 720 DIPs
+    EXPECT_EQ(room.width, 1076.f);
+    EXPECT_EQ(room.height, 169.f);        // 72 DIPs, and the room above and below
+    // On a narrow screen the panel gives way, the room for its shadow doesn't.
+    const auto narrow = panel::RoomFor(1.4f, 640.f);
+    EXPECT_EQ(narrow.pad, room.pad);
+    EXPECT_LT(narrow.maxContent, 640.f);
+    EXPECT_EQ(narrow.width, narrow.maxContent + 2.f * narrow.pad);
+}
+
 TEST(Panel, FitsA1366PixelScreen)
 {
     // 1366x768 at 100%, every size: the whole switcher, hint and all, and the window fits on screen.

@@ -81,7 +81,7 @@ folder:
 | `WheelTypes.h`, `TopPanel.h` | What is on the wheel, and what a job tells the top panel: plain types between `AppCore` and each platform's windows |
 | `MouseHook` | The `WH_MOUSE_LL` hook |
 | `Overlay`, `Canvas`, `Theme` | The wheel window, what it is drawn into, and the windows' colours |
-| `WheelDrawing`, `Painter`, `Palette` | How the wheel looks, on every platform: drawn from a plain state through `Painter`, which `platform/win/D2DPainter` is with Direct2D, in the brand's colours. Compared with recorded pictures in the tests |
+| `WheelDrawing`, `PanelDrawing`, `Painter`, `Palette` | How the wheel and the top panel look, on every platform: drawn from a plain state through `Painter`, which `platform/win/D2DPainter` is with Direct2D, in the brand's colours. Compared with recorded pictures in the tests |
 | `Accent` | The accent colour (Settings › Accent colour): the presets, their light and dark tones, and the one colour every window draws with (unit-tested) |
 | `DropTarget`, `DropDescription`, `VirtualDrop` | The OLE drop target, the drag picture and its badge, files dragged out of browsers and mail |
 | `Island`, `PanelLayout` | The top panel, and its size and layout (unit-tested) |
@@ -267,7 +267,8 @@ estimate the output size, or reads ffmpeg's plan for a video and multiplies bitr
 also shows the output name `StagedOutput` will pick and what metadata is lost. Results are cached
 per file, size, modified time and recipe.
 
-**The top panel** ([Island.h](../src/Island.h)) hangs from the top centre of the monitor. It is drawn
+**The top panel** ([Island.h](../src/Island.h), its looks in [PanelDrawing.h](../src/PanelDrawing.h))
+hangs from the top centre of the monitor. It is drawn
 1.4 times the wheel's scale at the same Size setting ([PanelLayout.h](../src/PanelLayout.h)), so it can be
 read at a glance on large screens, and it never gets wider than the screen: on a narrow one the gaps
 shrink first, then the hint goes, and only then are the wheel names shortened. While the

@@ -24,12 +24,13 @@ namespace sd
             ready = panel.InitGraphics();
             if (!ready)
                 return;
+            panel.m_painter = std::make_unique<D2DPainter>(panel.m_d2d.Get(), panel.m_dwrite.Get(), panel.m_textFamily, panel.m_iconFamily);
+            panel.m_painter->SetScale(scale);
             panel.m_scale = scale;
             panel.m_appearance.style = style;
             panel.m_palette = theme::MakePalette(style, dark, accent::Preset(accent::Choice::Tide));
             panel.m_presence = panel.m_presenceT = panel.m_contentT = 1.f;   // all the way down
             panel.Measure(screen);
-            ready = panel.EnsureTextFormats();
         }
 
         void Switcher(float at)
@@ -64,7 +65,7 @@ namespace sd
             panel.m_subtitle = subtitle;
             if (carry)
                 panel.m_actions = { [] {}, [] {}, [] {}, [] { return std::wstring(); }, [] { return std::wstring(); }, files };
-            panel.m_buttons = Island::ButtonsFor(panel.m_actions);
+            panel.m_buttons = panel::ButtonsFor(panel.m_actions);
         }
         void NoDrag() { panel.m_actions.drag = nullptr; }
         void Over(int button)
@@ -88,19 +89,18 @@ namespace sd
                 for (UINT x = 0; x < w; ++x)
                     panel.m_backdropPx.px.push_back(0xFF000000u | (40 + x) << 16 | (200 - y * 4) << 8 | (80 + (x + y) % 100));
             panel.m_backdropStep = 8.f;
-            panel.m_backdropGeneration = panel.m_canvas->DeviceGeneration() + 1;   // not made for this target yet
         }
 
         // `growing`: how much of its width and height it has reached.
         HRESULT Draw(test::Picture& out, float growing = 1.f)
         {
-            panel.m_w = panel.ContentWidth() * growing;
-            panel.m_h = panel.ContentHeight() * growing;
+            panel.m_w = panel::ContentWidth(*panel.m_painter, panel.Now()) * growing;
+            panel.m_h = panel::ContentHeight(panel.Now()) * growing;
             return test::DrawPicture(panel.m_d2d.Get(), panel.m_size, out, [this](ID2D1RenderTarget* target) {
                 panel.m_rt = target;
                 panel.DrawPanel();
                 panel.m_rt = nullptr;
-                panel.m_backdrop.Reset();   // it was this target's
+                panel.m_painter->SetBackdrop(nullptr, 1.f, {});   // its bitmap was this target's
             });
         }
     };
