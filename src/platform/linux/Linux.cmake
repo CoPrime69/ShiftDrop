@@ -189,6 +189,7 @@ if(SHIFTDROP_TESTS)
     tests/AccentTests.cpp
     tests/AskTests.cpp
     tests/FormatsTests.cpp
+    tests/FramesTests.cpp
     tests/HelperTests.cpp
     tests/HistoryTests.cpp
     tests/OutputPathTests.cpp

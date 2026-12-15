@@ -85,6 +85,20 @@ namespace sd::test
         return WriteFileBytes(path, std::span<const uint8_t>(bytes), WriteMode::Any) ? S_OK : E_FAIL;
     }
 
+    // A TIFF with a page per picture, as a scanner writes one (Frames' tests).
+    inline HRESULT WriteTiffPages(const std::wstring& path, const std::vector<formats::Image>& pages)
+    {
+        formats::TiffPagesEncoder encoder;
+        std::wstring error;
+        for (const auto& page : pages)
+            if (const HRESULT hr = encoder.Add(page, error); FAILED(hr))
+                return hr;
+        std::vector<uint8_t> bytes;
+        if (const HRESULT hr = encoder.Finish(bytes, error); FAILED(hr))
+            return hr;
+        return WriteFileBytes(path, std::span<const uint8_t>(bytes), WriteMode::Any) ? S_OK : E_FAIL;
+    }
+
     // Any file the Linux pipeline reads, as straight BGRA, as it is stored (not turned upright), as
     // WIC gives a frame.
     inline bool ReadPixels(const std::wstring& path, formats::Image& out)

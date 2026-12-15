@@ -3,13 +3,11 @@
 #include "PipelineRunner.h"
 #include "TestUtil.h"
 #include "Utf.h"
-#include "Wic.h"
 #include "formats/Avif.h"
 #include "formats/Frames.h"
 
 #include <avif/avif.h>
 #include <avif/avif_cxx.h>
-#include <wil/result_macros.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -17,9 +15,9 @@
 
 using namespace sd;
 using namespace sd::test;
-using Microsoft::WRL::ComPtr;
 
-// Converting an animated GIF or a multi-page TIFF keeps every frame (src/formats/Frames.h).
+// Converting an animated GIF or a multi-page TIFF keeps every frame (src/formats/Frames.h), on every
+// platform; Images to PDF, which is Windows' only for now, is in tests/platform/win/WinFramesTests.cpp.
 namespace
 {
     // Answers the questions of src/Ask.h for one test.
@@ -147,30 +145,8 @@ namespace
         return image;
     }
 
-    HRESULT WriteTiff(const std::wstring& path, const std::vector<formats::Image>& pages)
-    {
-        auto factory = wic::Factory();
-        ComPtr<IWICStream> stream;
-        ComPtr<IWICBitmapEncoder> encoder;
-        RETURN_IF_FAILED(factory->CreateStream(&stream));
-        RETURN_IF_FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE));
-        RETURN_IF_FAILED(factory->CreateEncoder(GUID_ContainerFormatTiff, nullptr, &encoder));
-        RETURN_IF_FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache));
-        for (const auto& page : pages)
-        {
-            ComPtr<IWICBitmapFrameEncode> frame;
-            RETURN_IF_FAILED(encoder->CreateNewFrame(&frame, nullptr));
-            RETURN_IF_FAILED(frame->Initialize(nullptr));
-            RETURN_IF_FAILED(frame->SetSize(page.width, page.height));
-            WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
-            RETURN_IF_FAILED(frame->SetPixelFormat(&format));
-            ComPtr<IWICBitmapSource> pixels;
-            RETURN_IF_FAILED(formats::ToWicBitmap(factory.Get(), page, pixels));
-            RETURN_IF_FAILED(frame->WriteSource(pixels.Get(), nullptr));
-            RETURN_IF_FAILED(frame->Commit());
-        }
-        return encoder->Commit();
-    }
+    // A file in a folder a conversion made.
+    std::wstring In(const std::wstring& folder, const std::wstring& name) { return (std::filesystem::path(folder) / name).wstring(); }
 
     const uint8_t* Px(const formats::Image& image, uint32_t x, uint32_t y) { return image.Row(y) + static_cast<size_t>(x) * 4; }
     bool IsColour(const uint8_t* p, uint8_t b, uint8_t g, uint8_t r, int slack = 0)
@@ -196,13 +172,13 @@ TEST(Frames, GifFramesAreDrawnInTurnWithTheirDelays)
     std::vector<formats::Image> seen;
     std::vector<int> delays;
     std::wstring error;
-    ASSERT_HRESULT_SUCCEEDED(formats::ForEachFrame(gif, {}, [&](const formats::Image& frame, uint32_t index, uint32_t count, int delayMs) {
+    ASSERT_TRUE(SUCCEEDED(formats::ForEachFrame(gif, {}, [&](const formats::Image& frame, uint32_t index, uint32_t count, int delayMs) {
         EXPECT_EQ(index, seen.size());
         EXPECT_EQ(count, 4u);
         seen.push_back(frame);
         delays.push_back(delayMs);
         return true;
-    }, error)) << Narrow(error);
+    }, error))) << Narrow(error);
     ASSERT_EQ(seen.size(), 4u);
     EXPECT_EQ(delays, (std::vector<int>{ 100, 200, 100, 50 }));   // no delay shows for 100 ms, like browsers
     for (const auto& frame : seen)
@@ -222,7 +198,7 @@ TEST(Frames, GifFramesAreDrawnInTurnWithTheirDelays)
 
     // A plain picture has one frame and goes through the normal pipeline.
     const auto png = dir / L"still.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(png, 10, 10));
+    ASSERT_TRUE(SUCCEEDED(WritePng(png, 10, 10)));
     EXPECT_EQ(formats::FrameCount(png), 1u);
     Fixture f;
     const auto one = f.dir / L"one.gif";
@@ -289,7 +265,7 @@ TEST(Frames, AnimatedGifToPngGivesAFramesFolder)
     std::sort(names.begin(), names.end());
     EXPECT_EQ(names, (std::vector<std::wstring>{ L"anim frame 01.png", L"anim frame 02.png", L"anim frame 03.png", L"anim frame 04.png" }));
     formats::Image last;
-    ASSERT_TRUE(ReadPixels(result.output + L"\\anim frame 04.png", last));
+    ASSERT_TRUE(ReadPixels(In(result.output, L"anim frame 04.png"), last));
     EXPECT_TRUE(IsColour(Px(last, 7, 7), 0, 255, 0));
     EXPECT_EQ(Px(last, 3, 3)[3], 0);   // PNG keeps the see-through middle
     EXPECT_NE(result.message.find(L"4 frames saved as PNG"), std::wstring::npos) << Narrow(result.message);
@@ -299,11 +275,11 @@ TEST(Frames, AnimatedGifToPngGivesAFramesFolder)
     ASSERT_TRUE(jpg.ok) << Narrow(jpg.error);
     EXPECT_EQ(FileName(jpg.output), L"anim (frames 2)");
     formats::Image white;
-    ASSERT_TRUE(ReadPixels(jpg.output + L"\\anim frame 03.jpg", white));
+    ASSERT_TRUE(ReadPixels(In(jpg.output, L"anim frame 03.jpg"), white));
     // White, give or take JPEG's ringing next to red and blue in an 8 x 8 picture.
     EXPECT_TRUE(IsColour(Px(white, 3, 3), 255, 255, 255, 60))
         << int(Px(white, 3, 3)[0]) << "," << int(Px(white, 3, 3)[1]) << "," << int(Px(white, 3, 3)[2]);
-    EXPECT_TRUE(std::filesystem::exists(result.output + L"\\anim frame 01.png"));
+    EXPECT_TRUE(std::filesystem::exists(In(result.output, L"anim frame 01.png")));
 }
 
 TEST(Frames, StepForEveryNthFrame)
@@ -368,7 +344,7 @@ TEST(Frames, ALongGifAsksBeforeItBecomesAFolder)
     EXPECT_EQ(kept[1], L"long frame 004.png");
     EXPECT_EQ(kept.back(), L"long frame 250.png");
     formats::Image fourth;
-    ASSERT_TRUE(ReadPixels(some.output + L"\\long frame 004.png", fourth));
+    ASSERT_TRUE(ReadPixels(In(some.output, L"long frame 004.png"), fourth));
     EXPECT_TRUE(IsColour(Px(fourth, 1, 1), 0, 0, 255)) << "frame 4 is red";
     EXPECT_EQ(some.message, L"84 of 250 frames saved as PNG");
 
@@ -395,34 +371,51 @@ TEST(Frames, AnimatedGifToTiffGivesOneTiffWithEveryFrame)
     EXPECT_EQ(formats::FrameCount(result.output), 4u);
 }
 
-TEST(Frames, TiffPagesToPngGiveAFolderAndToPdfKeepEveryPage)
+TEST(Frames, TiffPagesToPngGiveAFolder)
 {
     Fixture f;
     const auto tiff = f.dir / L"scan.tiff";
-    ASSERT_HRESULT_SUCCEEDED(WriteTiff(tiff, { Solid(30, 20, 0, 0, 255), Solid(20, 30, 0, 255, 0), Solid(10, 10, 255, 0, 0) }));
+    ASSERT_TRUE(SUCCEEDED(WriteTiffPages(tiff, { Solid(30, 20, 0, 0, 255), Solid(20, 30, 0, 255, 0), Solid(10, 10, 255, 0, 0) })));
     ASSERT_EQ(formats::FrameCount(tiff), 3u);
 
     const auto png = f.Run("to-png", tiff);
     ASSERT_TRUE(png.ok) << Narrow(png.error);
     EXPECT_EQ(FileName(png.output), L"scan (frames)");
     formats::Image second;
-    ASSERT_TRUE(ReadPixels(png.output + L"\\scan page 02.png", second));
+    ASSERT_TRUE(ReadPixels(In(png.output, L"scan page 02.png"), second));
     EXPECT_EQ(second.width, 20u);   // each page keeps its own size
     EXPECT_EQ(second.height, 30u);
     EXPECT_TRUE(IsColour(Px(second, 5, 5), 0, 255, 0));
-    EXPECT_TRUE(std::filesystem::exists(png.output + L"\\scan page 03.png"));
+    EXPECT_TRUE(std::filesystem::exists(In(png.output, L"scan page 03.png")));
 
     // TIFF pages are not an animation: to WebP they are a WebP each.
     const auto webp = f.Run("to-webp", tiff);
     ASSERT_TRUE(webp.ok) << Narrow(webp.error);
-    EXPECT_TRUE(std::filesystem::exists(webp.output + L"\\scan page 01.webp"));
+    EXPECT_TRUE(std::filesystem::exists(In(webp.output, L"scan page 01.webp")));
+}
 
-    const auto& toPdf = f.recipes.Get("images-to-pdf");
-    const auto still = f.dir / L"cover.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(still, 40, 40));
-    const auto pdf = f.runner.RunBatch(toPdf, 0, { still, tiff }, {});
-    ASSERT_TRUE(pdf.ok) << Narrow(pdf.error);
-    const auto bytes = ReadAll(pdf.output);
-    EXPECT_EQ(Count(bytes, "/Type /Page /Parent"), 4u);   // the PNG and all three TIFF pages
-    EXPECT_NE(pdf.message.find(L"4 pages"), std::wstring::npos) << Narrow(pdf.message);
+// Stopping, and a file that holds no pictures, through the platform's reader: a stop between frames
+// is a cancel, false from the caller is success, and a file of text is an error with a reason.
+TEST(Frames, StoppingAndFilesWithNoPictures)
+{
+    TempDir dir;
+    const auto gif = WriteAnimatedGif(dir);
+    std::wstring error;
+    std::stop_source stop;
+    stop.request_stop();
+    int calls = 0;
+    EXPECT_EQ(formats::ForEachFrame(gif, stop.get_token(), [&](const formats::Image&, uint32_t, uint32_t, int) { return ++calls, true; }, error),
+              HRESULT_FROM_WIN32(ERROR_CANCELLED));
+    EXPECT_EQ(calls, 0);
+
+    calls = 0;
+    EXPECT_EQ(formats::ForEachFrame(gif, {}, [&](const formats::Image&, uint32_t, uint32_t, int) { return ++calls < 2; }, error), S_OK);
+    EXPECT_EQ(calls, 2);
+
+    const auto text = dir / L"notes.gif";
+    WriteText(text, "these are not the frames you are looking for");
+    EXPECT_EQ(formats::FrameCount(text), 1u);
+    error.clear();
+    EXPECT_TRUE(FAILED(formats::ForEachFrame(text, {}, [](const formats::Image&, uint32_t, uint32_t, int) { return true; }, error)));
+    EXPECT_FALSE(error.empty());
 }

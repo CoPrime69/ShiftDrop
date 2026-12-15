@@ -458,6 +458,7 @@ if(SHIFTDROP_TESTS)
     # has its own in tests/platform/linux
     tests/platform/win/WinAskTests.cpp
     tests/platform/win/WinFormatsTests.cpp
+    tests/platform/win/WinFramesTests.cpp
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
