@@ -63,6 +63,7 @@ add_library(shiftdrop_core STATIC
   src/ModuleRegistry.cpp
   src/OutputPath.cpp
   src/PipelineRunner.cpp
+  src/Palette.cpp
   src/PanelLayout.cpp
   src/Recipe.cpp
   src/RecipeStore.cpp

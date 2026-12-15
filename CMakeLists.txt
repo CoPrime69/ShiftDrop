@@ -139,7 +139,8 @@ add_library(shiftdrop_core STATIC
   src/TrayMenu.cpp     # what the tray menu holds, on every platform
   src/TrayPopupMenu.cpp   # ...as a Win32 popup menu
   src/Accent.cpp    # the accent colour: its presets, their tones and the one every window draws with
-  src/ThemeTokens.cpp   # the brand's colour tokens and every window's palette built from them
+  src/Palette.cpp       # the brand's colour tokens, the wheel's and the top panel's palette, and motion
+  src/ThemeTokens.cpp   # what the editors and the standard controls take from the tokens
   src/EditorChrome.cpp  # where an editor's tool bar, panel and footer go, and the kit's sizes
   src/Features.cpp
   src/SettingsPages.cpp   # the Settings window's pages: where every setting lives (unit-tested)
