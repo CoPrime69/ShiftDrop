@@ -1,8 +1,7 @@
 #include "rename/RenamePattern.h"
 #include "PathUtil.h"
 #include "Strings.h"
-
-#include <windows.h>
+#include "platform/FileNames.h"
 
 #include <cwctype>
 #include <filesystem>
@@ -42,15 +41,6 @@ namespace sd::rename
                 }
             }
             return text;
-        }
-
-        // NTFS compares names without case (by its upcase table; towupper is close enough here).
-        std::wstring Key(std::wstring_view path)
-        {
-            std::wstring key(path);
-            for (auto& c : key)
-                c = static_cast<wchar_t>(std::towupper(c));
-            return key;
         }
 
         bool DiskHas(const std::wstring& path)
@@ -156,26 +146,7 @@ namespace sd::rename
 
     std::wstring NameProblem(std::wstring_view name)
     {
-        if (name.empty() || name == L"." || name == L"..")
-            return L"the name is empty";
-        if (name.size() > 255)
-            return L"the name is too long";
-        for (const wchar_t c : name)
-            if (c < 32 || std::wstring_view(L"<>:\"/\\|?*").find(c) != std::wstring_view::npos)
-                return std::format(L"a name can't contain {}", c < 32 ? std::wstring(L"control characters") : std::format(L"“{}”", c));
-        if (name.back() == L'.' || name.back() == L' ')
-            return L"a name can't end with a dot or a space";
-        // Device names are reserved with any extension ("con.txt" too).
-        std::wstring base(name.substr(0, name.find(L'.')));
-        while (!base.empty() && base.back() == L' ')
-            base.pop_back();
-        static constexpr const wchar_t* kReserved[] = { L"CON", L"PRN", L"AUX", L"NUL", L"COM1", L"COM2", L"COM3", L"COM4", L"COM5", L"COM6",
-                                                        L"COM7", L"COM8", L"COM9", L"LPT1", L"LPT2", L"LPT3", L"LPT4", L"LPT5", L"LPT6",
-                                                        L"LPT7", L"LPT8", L"LPT9" };
-        for (const wchar_t* reserved : kReserved)
-            if (SameText(base, reserved, false))
-                return std::format(L"{} is a name Windows keeps for itself", reserved);
-        return {};
+        return platform::NameProblem(name);
     }
 
     Plan MakePlan(const Pattern& pattern, const std::vector<Item>& items, const Exists& exists)
@@ -203,7 +174,7 @@ namespace sd::rename
         // Two items given one name: both are marked, so it is clear which ones clash.
         std::map<std::wstring, std::vector<size_t>> targets;
         for (size_t i = 0; i < plan.items.size(); ++i)
-            targets[Key(plan.items[i].to)].push_back(i);
+            targets[platform::NameKey(plan.items[i].to)].push_back(i);
         for (auto& [key, indices] : targets)
             if (indices.size() > 1)
                 for (const size_t i : indices)
@@ -214,7 +185,7 @@ namespace sd::rename
         {
             // Taken by something else: never overwritten. The item itself (the same name, or only its
             // case changed) is not in the way.
-            if (p.problem.empty() && Key(p.to) != Key(p.from) && has(p.to))
+            if (p.problem.empty() && !platform::SameItem(p.from, p.to) && has(p.to))
                 p.problem = std::format(L"“{}” is already in this folder", FileName(p.to));
             if (!p.problem.empty())
                 ++plan.problems;

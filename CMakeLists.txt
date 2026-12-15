@@ -100,6 +100,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
   src/platform/win/Errors.cpp
+  src/platform/win/FileNames.cpp
   src/platform/win/Ini.cpp
   src/platform/win/Process.cpp
   src/platform/win/QuestionUi.cpp
@@ -462,6 +463,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinPipelineTests.cpp
     tests/platform/win/WinRecipeTests.cpp
+    tests/platform/win/WinRenameTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})

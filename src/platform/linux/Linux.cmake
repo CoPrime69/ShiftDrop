@@ -65,6 +65,7 @@ add_library(shiftdrop_core STATIC
   src/PanelLayout.cpp
   src/Recipe.cpp
   src/RecipeStore.cpp
+  src/rename/RenamePattern.cpp
   src/Settings.cpp
   src/SettingsPages.cpp
   src/StagedOutput.cpp
@@ -126,6 +127,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Errors.cpp
   src/platform/linux/Ffmpeg.cpp
   src/platform/linux/FileIo.cpp
+  src/platform/linux/FileNames.cpp
   src/platform/linux/FormatHooks.cpp
   src/platform/linux/Frames.cpp
   src/platform/linux/Gif.cpp
@@ -192,6 +194,7 @@ if(SHIFTDROP_TESTS)
     tests/OutputPathTests.cpp
     tests/PipelineTests.cpp
     tests/RecipeTests.cpp
+    tests/RenameTests.cpp
     tests/SettingsTests.cpp
     tests/ToastTests.cpp
     tests/TrayIconTests.cpp

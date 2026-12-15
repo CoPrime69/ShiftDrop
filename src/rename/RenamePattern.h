@@ -71,8 +71,8 @@ namespace sd::rename
     // The new file name of `item` as the `n`-th item (0-based), or empty with `error` set.
     std::wstring Expand(const Pattern& pattern, const Item& item, size_t n, std::wstring& error);
 
-    // Why `name` can't be a file name on Windows (empty, reserved, a character Windows refuses, too
-    // long), or empty when it is fine.
+    // Why `name` can't be a file name here (empty, too long, a character the system refuses, reserved on
+    // Windows), or empty when it is fine (platform/FileNames.h).
     std::wstring NameProblem(std::wstring_view name);
 
     // Every item's new name, with the names that can't be used marked: an invalid name, two items
