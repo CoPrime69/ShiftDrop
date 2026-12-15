@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <span>
 #include <string>
 #include <vector>
@@ -50,6 +51,55 @@ namespace sd::formats
     HRESULT DecodeTiff(std::span<const uint8_t> bytes, Decoded& out, std::wstring& error);   // the first page
     HRESULT DecodeGif(std::span<const uint8_t> bytes, Decoded& out, std::wstring& error);    // the first frame
     HRESULT DecodeBmp(std::span<const uint8_t> bytes, Decoded& out, std::wstring& error);
+
+    // Every frame of a GIF, one at a time, as the file stores it (formats/Frames.cpp draws them in
+    // turn): its pixels, at its own size with its transparent colour see-through, where it goes on the
+    // GIF's screen, what becomes of it before the next (2 cleared, 3 put back) and its delay in
+    // hundredths of a second. `each` may take the picture; false stops (S_OK).
+    struct GifScreen
+    {
+        uint32_t width = 0, height = 0;   // 0 when the file doesn't say
+    };
+    struct GifFrame
+    {
+        Image picture;
+        uint32_t left = 0, top = 0;
+        int disposal = 0;
+        int delay = 0;
+    };
+    using GifFrameFn = std::function<bool(const GifScreen& screen, GifFrame& frame, uint32_t index)>;
+    HRESULT ReadGifFrames(std::span<const uint8_t> bytes, const GifFrameFn& each, std::wstring& error);
+    // Can a file of `fileSize` bytes have the canvas its frames are drawn on: its screen, or what its
+    // first frame reaches if that is bigger? The limits of a single picture (PlausibleSize).
+    bool GifCanvasFits(const GifScreen& screen, const GifFrame& first, size_t fileSize);
+    // How many whole frames a GIF has, without decoding them; 0 when it can't be read. A file cut short,
+    // or without its end mark (many have none), has the frames before that.
+    uint32_t CountGifFrames(std::span<const uint8_t> bytes);
+
+    // Every page of a TIFF, in order, each as DecodeTiff gives the first. False from `each` stops
+    // (S_OK).
+    using TiffPageFn = std::function<bool(Decoded& page, uint32_t index, uint32_t count)>;
+    HRESULT ReadTiffPages(std::span<const uint8_t> bytes, const TiffPageFn& each, std::wstring& error);
+    // How many pages a TIFF has; 0 when it can't be read.
+    uint32_t CountTiffPages(std::span<const uint8_t> bytes);
+
+    // A multi-page TIFF in memory, a page at a time, each page as EncodeTiff writes one picture.
+    class TiffPagesEncoder
+    {
+    public:
+        TiffPagesEncoder();
+        ~TiffPagesEncoder();
+        TiffPagesEncoder(const TiffPagesEncoder&) = delete;
+        TiffPagesEncoder& operator=(const TiffPagesEncoder&) = delete;
+
+        HRESULT Add(const Image& page, std::wstring& error);
+        // The whole file, once every page is in.
+        HRESULT Finish(std::vector<uint8_t>& out, std::wstring& error);
+
+    private:
+        struct State;
+        std::unique_ptr<State> m;
+    };
 
     // `quality` is 1..100 for the lossy formats. A picture whose every pixel is opaque is written
     // without an alpha channel.

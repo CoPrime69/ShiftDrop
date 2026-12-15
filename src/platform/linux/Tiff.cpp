@@ -1,6 +1,7 @@
-// TIFF for the Linux image pipeline (ImageCodecs.h), through libtiff, in memory. Reads the first page
-// in any of libtiff's layouts (TIFFReadRGBAImage), with its orientation tag and resolution; writes 8-bit
-// RGB or RGBA, LZW-compressed, with the resolution.
+// TIFF for the Linux image pipeline (ImageCodecs.h), through libtiff, in memory. Reads a page in any of
+// libtiff's layouts (TIFFReadRGBAImage), with its orientation tag and resolution: the first for the
+// image pipeline, every one for a multi-page TIFF's pages; writes 8-bit RGB or RGBA, LZW-compressed,
+// with the resolution, as one picture or as many pages.
 #include "platform/linux/ImageCodecs.h"
 #include "Utf.h"
 
@@ -11,6 +12,8 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <exception>
+#include <utility>
 
 namespace sd::formats
 {
@@ -46,7 +49,17 @@ namespace sd::formats
                 return -1;
             const auto n = static_cast<size_t>(size);
             if (m.at + n > m.bytes->size())
-                m.bytes->resize(static_cast<size_t>(m.at + n));
+            {
+                // Out of memory is a write that failed: an exception can't go through libtiff's C code.
+                try
+                {
+                    m.bytes->resize(static_cast<size_t>(m.at + n));
+                }
+                catch (const std::exception&)
+                {
+                    return -1;
+                }
+            }
             std::memcpy(m.bytes->data() + m.at, buffer, n);
             m.at += n;
             return size;
@@ -87,6 +100,13 @@ namespace sd::formats
             TIFFOpenOptionsFree(options);
             return tiff;
         }
+
+        // Closes the file however its reader returns, an exception included.
+        struct Closer
+        {
+            TIFF* tiff;
+            ~Closer() { TIFFClose(tiff); }
+        };
 
         // 8-bit RGB or RGBA in strips (what cameras, scanners and EncodeTiff write), read row by row as
         // the file stores them: colours behind a partly transparent pixel come back exact, as WIC gives
@@ -151,6 +171,89 @@ namespace sd::formats
         double Dpi(float resolution, uint16_t unit) { return SaneDpi(std::round(unit == RESUNIT_CENTIMETER ? resolution * 2.54 : resolution)); }
     }
 
+    namespace
+    {
+        // The page `tiff` is on, as DecodeTiff gives the first. `fileSize` bounds what a page may claim.
+        HRESULT ReadPage(TIFF* tiff, size_t fileSize, Decoded& out, std::wstring& error)
+        {
+            uint32_t w = 0, h = 0;
+            uint16_t orientation = ORIENTATION_TOPLEFT, unit = RESUNIT_INCH;
+            float xres = 0, yres = 0;
+            TIFFGetField(tiff, TIFFTAG_IMAGEWIDTH, &w);
+            TIFFGetField(tiff, TIFFTAG_IMAGELENGTH, &h);
+            TIFFGetFieldDefaulted(tiff, TIFFTAG_ORIENTATION, &orientation);
+            TIFFGetFieldDefaulted(tiff, TIFFTAG_RESOLUTIONUNIT, &unit);
+            if (w == 0 || h == 0 || static_cast<uint64_t>(w) * h > kMaxPixels || !PlausibleSize(static_cast<uint64_t>(w) * h, fileSize))
+            {
+                error = L"TIFF: unsupported size";
+                return kBadImage;
+            }
+            if (unit != RESUNIT_NONE && TIFFGetField(tiff, TIFFTAG_XRESOLUTION, &xres) && TIFFGetField(tiff, TIFFTAG_YRESOLUTION, &yres))
+            {
+                out.dpiX = Dpi(xres, unit);
+                out.dpiY = Dpi(yres, unit);
+            }
+            out.orientation = orientation >= 1 && orientation <= 8 ? orientation : 1;
+            Image& image = out.image;
+            image.width = w;
+            image.height = h;
+            image.bgra.resize(static_cast<size_t>(w) * h * 4);
+            if (!ReadRows(tiff, image) && !ReadAnyLayout(tiff, image, orientation))
+            {
+                if (error.empty())
+                    error = L"TIFF: this kind of TIFF can't be read";
+                return kBadImage;
+            }
+            return S_OK;
+        }
+
+        // One page, 8-bit RGB (RGBA when it isn't all opaque), LZW with the horizontal predictor, written
+        // as the next directory of `tiff`.
+        bool WritePage(TIFF* tiff, const Image& image, double dpiX, double dpiY)
+        {
+            const bool alpha = !image.Opaque();
+            const uint16_t channels = alpha ? 4 : 3;
+            TIFFSetField(tiff, TIFFTAG_IMAGEWIDTH, image.width);
+            TIFFSetField(tiff, TIFFTAG_IMAGELENGTH, image.height);
+            TIFFSetField(tiff, TIFFTAG_BITSPERSAMPLE, 8);
+            TIFFSetField(tiff, TIFFTAG_SAMPLESPERPIXEL, channels);
+            TIFFSetField(tiff, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+            TIFFSetField(tiff, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+            TIFFSetField(tiff, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
+            TIFFSetField(tiff, TIFFTAG_COMPRESSION, COMPRESSION_LZW);
+            TIFFSetField(tiff, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
+            if (alpha)
+            {
+                const uint16_t extra[] = { EXTRASAMPLE_UNASSALPHA };
+                TIFFSetField(tiff, TIFFTAG_EXTRASAMPLES, 1, extra);
+            }
+            if (SaneDpi(dpiX) > 0 && SaneDpi(dpiY) > 0)
+            {
+                TIFFSetField(tiff, TIFFTAG_RESOLUTIONUNIT, RESUNIT_INCH);
+                TIFFSetField(tiff, TIFFTAG_XRESOLUTION, static_cast<float>(dpiX));
+                TIFFSetField(tiff, TIFFTAG_YRESOLUTION, static_cast<float>(dpiY));
+            }
+            TIFFSetField(tiff, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tiff, 0));
+            std::vector<uint8_t> row(static_cast<size_t>(image.width) * channels);
+            bool ok = true;
+            for (uint32_t y = 0; ok && y < image.height; ++y)
+            {
+                const uint8_t* p = image.Row(y);
+                for (uint32_t x = 0; x < image.width; ++x, p += 4)
+                {
+                    uint8_t* o = &row[static_cast<size_t>(x) * channels];
+                    o[0] = p[2];
+                    o[1] = p[1];
+                    o[2] = p[0];
+                    if (alpha)
+                        o[3] = p[3];
+                }
+                ok = TIFFWriteScanline(tiff, row.data(), y, 0) == 1;
+            }
+            return TIFFWriteDirectory(tiff) == 1 && ok;
+        }
+    }
+
     HRESULT DecodeTiff(std::span<const uint8_t> bytes, Decoded& out, std::wstring& error)
     {
         Memory memory{ bytes };
@@ -161,37 +264,94 @@ namespace sd::formats
                 error = L"TIFF: not a TIFF file";
             return kBadImage;
         }
-        uint32_t w = 0, h = 0;
-        uint16_t orientation = ORIENTATION_TOPLEFT, unit = RESUNIT_INCH;
-        float xres = 0, yres = 0;
-        TIFFGetField(tiff, TIFFTAG_IMAGEWIDTH, &w);
-        TIFFGetField(tiff, TIFFTAG_IMAGELENGTH, &h);
-        TIFFGetFieldDefaulted(tiff, TIFFTAG_ORIENTATION, &orientation);
-        TIFFGetFieldDefaulted(tiff, TIFFTAG_RESOLUTIONUNIT, &unit);
-        if (w == 0 || h == 0 || static_cast<uint64_t>(w) * h > kMaxPixels || !PlausibleSize(static_cast<uint64_t>(w) * h, bytes.size()))
-        {
-            TIFFClose(tiff);
-            error = L"TIFF: unsupported size";
-            return kBadImage;
-        }
-        if (unit != RESUNIT_NONE && TIFFGetField(tiff, TIFFTAG_XRESOLUTION, &xres) && TIFFGetField(tiff, TIFFTAG_YRESOLUTION, &yres))
-        {
-            out.dpiX = Dpi(xres, unit);
-            out.dpiY = Dpi(yres, unit);
-        }
-        out.orientation = orientation >= 1 && orientation <= 8 ? orientation : 1;
-        Image& image = out.image;
-        image.width = w;
-        image.height = h;
-        image.bgra.resize(static_cast<size_t>(w) * h * 4);
-        const bool ok = ReadRows(tiff, image) || ReadAnyLayout(tiff, image, orientation);
-        TIFFClose(tiff);
-        if (!ok)
+        const Closer closer{ tiff };
+        return ReadPage(tiff, bytes.size(), out, error);
+    }
+
+    HRESULT ReadTiffPages(std::span<const uint8_t> bytes, const TiffPageFn& each, std::wstring& error)
+    {
+        Memory memory{ bytes };
+        TIFF* tiff = Open(memory, "rm", error);
+        if (!tiff)
         {
             if (error.empty())
-                error = L"TIFF: this kind of TIFF can't be read";
+                error = L"TIFF: not a TIFF file";
             return kBadImage;
         }
+        const Closer closer{ tiff };
+        const uint32_t count = TIFFNumberOfDirectories(tiff);
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (i > 0 && !TIFFReadDirectory(tiff))
+            {
+                if (error.empty())
+                    error = L"TIFF: the page can't be read";
+                return kBadImage;
+            }
+            Decoded page;
+            if (const HRESULT hr = ReadPage(tiff, bytes.size(), page, error); FAILED(hr))
+                return hr;
+            if (!each(page, i, count))
+                break;
+        }
+        return S_OK;
+    }
+
+    uint32_t CountTiffPages(std::span<const uint8_t> bytes)
+    {
+        Memory memory{ bytes };
+        std::wstring error;
+        TIFF* tiff = Open(memory, "rm", error);
+        if (!tiff)
+            return 0;
+        const Closer closer{ tiff };
+        return TIFFNumberOfDirectories(tiff);
+    }
+
+    struct TiffPagesEncoder::State
+    {
+        std::vector<uint8_t> bytes;
+        Memory memory{ {}, &bytes };
+        std::wstring error;
+        TIFF* tiff = nullptr;
+        uint32_t pages = 0;
+
+        HRESULT Failed(const wchar_t* otherwise, std::wstring& why) const
+        {
+            why = error.empty() ? std::wstring(otherwise) : error;
+            return E_FAIL;
+        }
+    };
+
+    TiffPagesEncoder::TiffPagesEncoder() : m(std::make_unique<State>())
+    {
+        m->tiff = Open(m->memory, "w", m->error);
+    }
+
+    TiffPagesEncoder::~TiffPagesEncoder()
+    {
+        if (m->tiff)
+            TIFFClose(m->tiff);
+    }
+
+    HRESULT TiffPagesEncoder::Add(const Image& page, std::wstring& error)
+    {
+        if (page.Empty())
+            return m->Failed(L"TIFF: empty picture", error);
+        if (!m->tiff || !WritePage(m->tiff, page, 0, 0))
+            return m->Failed(L"TIFF: encoding failed", error);
+        ++m->pages;
+        return S_OK;
+    }
+
+    HRESULT TiffPagesEncoder::Finish(std::vector<uint8_t>& out, std::wstring& error)
+    {
+        if (!m->tiff || m->pages == 0)
+            return m->Failed(L"TIFF: no pages", error);
+        TIFFClose(std::exchange(m->tiff, nullptr));
+        if (!m->error.empty())   // closing writes what is left
+            return m->Failed(L"", error);
+        out = std::move(m->bytes);
         return S_OK;
     }
 
@@ -207,46 +367,7 @@ namespace sd::formats
         TIFF* tiff = Open(memory, "w", error);
         if (!tiff)
             return E_FAIL;
-        const bool alpha = !image.Opaque();
-        const uint16_t channels = alpha ? 4 : 3;
-        TIFFSetField(tiff, TIFFTAG_IMAGEWIDTH, image.width);
-        TIFFSetField(tiff, TIFFTAG_IMAGELENGTH, image.height);
-        TIFFSetField(tiff, TIFFTAG_BITSPERSAMPLE, 8);
-        TIFFSetField(tiff, TIFFTAG_SAMPLESPERPIXEL, channels);
-        TIFFSetField(tiff, TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
-        TIFFSetField(tiff, TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
-        TIFFSetField(tiff, TIFFTAG_ORIENTATION, ORIENTATION_TOPLEFT);
-        TIFFSetField(tiff, TIFFTAG_COMPRESSION, COMPRESSION_LZW);
-        TIFFSetField(tiff, TIFFTAG_PREDICTOR, PREDICTOR_HORIZONTAL);
-        if (alpha)
-        {
-            const uint16_t extra[] = { EXTRASAMPLE_UNASSALPHA };
-            TIFFSetField(tiff, TIFFTAG_EXTRASAMPLES, 1, extra);
-        }
-        if (SaneDpi(dpiX) > 0 && SaneDpi(dpiY) > 0)
-        {
-            TIFFSetField(tiff, TIFFTAG_RESOLUTIONUNIT, RESUNIT_INCH);
-            TIFFSetField(tiff, TIFFTAG_XRESOLUTION, static_cast<float>(dpiX));
-            TIFFSetField(tiff, TIFFTAG_YRESOLUTION, static_cast<float>(dpiY));
-        }
-        TIFFSetField(tiff, TIFFTAG_ROWSPERSTRIP, TIFFDefaultStripSize(tiff, 0));
-        std::vector<uint8_t> row(static_cast<size_t>(image.width) * channels);
-        bool ok = true;
-        for (uint32_t y = 0; ok && y < image.height; ++y)
-        {
-            const uint8_t* p = image.Row(y);
-            for (uint32_t x = 0; x < image.width; ++x, p += 4)
-            {
-                uint8_t* o = &row[static_cast<size_t>(x) * channels];
-                o[0] = p[2];
-                o[1] = p[1];
-                o[2] = p[0];
-                if (alpha)
-                    o[3] = p[3];
-            }
-            ok = TIFFWriteScanline(tiff, row.data(), y, 0) == 1;
-        }
-        ok = TIFFWriteDirectory(tiff) == 1 && ok;
+        const bool ok = WritePage(tiff, image, dpiX, dpiY);
         TIFFClose(tiff);
         if (!ok)
         {

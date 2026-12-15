@@ -84,6 +84,7 @@ add_library(shiftdrop_core STATIC
   src/docs/PlainText.cpp
   src/docs/Zip.cpp
   src/formats/Avif.cpp
+  src/formats/Frames.cpp
   src/formats/Pixels.cpp
   src/formats/Svg.cpp
   src/inspect/Metadata.cpp
@@ -127,7 +128,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Ffmpeg.cpp
   src/platform/linux/FileIo.cpp
   src/platform/linux/FormatHooks.cpp
-  src/platform/linux/Frames.cpp
+  src/platform/linux/FrameFiles.cpp
   src/platform/linux/Gif.cpp
   src/platform/linux/Hash.cpp
   src/platform/linux/ImageFiles.cpp
@@ -172,6 +173,7 @@ target_link_libraries(shiftdrop_core PUBLIC
   TIFF::TIFF
   GIF::GIF
   WebP::webp
+  WebP::libwebpmux   # animated WebP (a GIF converted to WebP stays animated)
   avif
   lunasvg::lunasvg
   Fontconfig::Fontconfig
