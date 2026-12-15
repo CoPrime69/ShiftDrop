@@ -184,14 +184,19 @@ namespace sd
             EnsureTextFormats();
         }
         m_fittedScale = fit;
+        Measure(static_cast<float>(mi.rcWork.right - mi.rcWork.left));
+        const LONG cx = (mi.rcWork.left + mi.rcWork.right) / 2;
+        m_origin = POINT{ cx - m_size.cx / 2, mi.rcWork.top + static_cast<LONG>(std::round(kTopGapDip * m_scale) - m_pad) };
+    }
+
+    void Island::Measure(float workWidth)
+    {
         m_pad = std::round(kPadDip * m_scale);
         // Never wider than the screen (a 1366 px laptop at Large): the switcher fits itself into this.
-        m_maxContent = std::floor(panel::MaxContentWidth(m_scale, static_cast<float>(mi.rcWork.right - mi.rcWork.left)));
+        m_maxContent = std::floor(panel::MaxContentWidth(m_scale, workWidth));
         const float w = m_maxContent + 2.f * m_pad;
         const float h = std::round(kMaxHeightDip * m_scale) + 2.f * m_pad;
         m_size = SIZE{ static_cast<LONG>(w), static_cast<LONG>(h) };
-        const LONG cx = (mi.rcWork.left + mi.rcWork.right) / 2;
-        m_origin = POINT{ cx - m_size.cx / 2, mi.rcWork.top + static_cast<LONG>(std::round(kTopGapDip * m_scale) - m_pad) };
     }
 
     void Island::SetClickThrough(bool through)
@@ -880,13 +885,8 @@ namespace sd
             Text(line, m_subFont.Get(), D2D1::RectF(tx, cy + 1.5f * s, textRight, cy + 13.f * s), m_palette.panelTextDim, alpha);
     }
 
-    void Island::Render()
+    void Island::DrawPanel()
     {
-        if (!m_hwnd || !m_canvas || !EnsureTextFormats())
-            return;
-        m_rt = m_canvas->Begin(m_size);
-        if (!m_rt)
-            return;
         const float s = m_scale;
         const float w = std::max(m_w, 1.f), h = std::max(m_h, 1.f);
         const float cx = static_cast<float>(m_size.cx) / 2.f;
@@ -953,7 +953,16 @@ namespace sd
         }
         if (clipped)
             m_rt->PopLayer();
+    }
 
+    void Island::Render()
+    {
+        if (!m_hwnd || !m_canvas || !EnsureTextFormats())
+            return;
+        m_rt = m_canvas->Begin(m_size);
+        if (!m_rt)
+            return;
+        DrawPanel();
         const float opacity = m_retracting ? std::min(1.f, m_presence * 1.5f) : std::min(1.f, 0.35f + m_presenceT * 4.f);
         m_canvas->End(m_hwnd.get(), m_origin, opacity);
         m_rt = nullptr;
