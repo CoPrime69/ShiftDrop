@@ -14,7 +14,11 @@
 #include <cerrno>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <sys/stat.h>
+#include <utility>
+#include <vector>
 
 using namespace sd;
 using namespace sd::test;
@@ -138,9 +142,25 @@ TEST(TempPath, NamesAndFolders)
 
 TEST(Log, FoldersFollowXdg)
 {
-    // Every test runs in its own process, so pointing the XDG variables at a test folder here changes
-    // no other test.
+    // The XDG variables point at a test folder here, and go back when the test ends (with the log, to
+    // the test program's own throwaway folders, LinuxTestMain.cpp) for the tests after it, when they
+    // all run in one process.
     TempDir dir;
+    struct PutBack
+    {
+        std::vector<std::pair<const char*, std::optional<std::string>>> was;
+        PutBack()
+        {
+            for (const char* name : { "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME" })
+                was.emplace_back(name, std::getenv(name) ? std::optional<std::string>(std::getenv(name)) : std::nullopt);
+        }
+        ~PutBack()
+        {
+            for (const auto& [name, value] : was)
+                value ? setenv(name, value->c_str(), 1) : unsetenv(name);
+            log::Init();
+        }
+    } putBack;
     const auto root = Narrow(dir.path().wstring());
     setenv("XDG_CONFIG_HOME", (root + "/config").c_str(), 1);
     setenv("XDG_DATA_HOME", (root + "/data").c_str(), 1);
