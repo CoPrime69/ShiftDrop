@@ -1,10 +1,12 @@
 #pragma once
 #include "Overlay.h"
+#include "PanelDrawing.h"
 #include "PanelLayout.h"
 #include "PanelWindow.h"
 #include "Settings.h"
 #include "Theme.h"
 #include "TopPanel.h"
+#include "platform/win/D2DPainter.h"
 
 #include <windows.h>
 #include <d2d1.h>
@@ -35,10 +37,6 @@ namespace sd
     class Island : private PanelWindow, public TopPanel
     {
     public:
-        // The result's buttons, in their order.
-        enum class Button { Open, Reveal, Float, Copy, Dismiss };
-        static std::vector<Button> ButtonsFor(const ResultActions& actions);
-
         Island(HINSTANCE instance, std::vector<WheelRing> rings, std::function<void()> onClick);
         ~Island();
         Island(const Island&) = delete;
@@ -66,7 +64,8 @@ namespace sd
 
     private:
         friend struct PanelPictures;   // the tests of how it looks set its state and draw it
-        enum class State { Hidden, Switcher, Progress, Result };
+        using State = panel::View;
+        using Button = panel::Button;
 
         static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
         void Present(State state, HMONITOR monitor);
@@ -76,24 +75,15 @@ namespace sd
         void SetClickThrough(bool through);
         void Animate();
         void OnFrame();
-        float ContentWidth() const;
-        float ContentHeight() const;
-        panel::Switcher FitSwitcher() const;          // the tabs measured and fitted to the screen
         void OnMouse(UINT msg, POINT pt);
         void OnResultMouse(UINT msg, POINT pt);
         int ActionAt(POINT pt) const;                 // index into m_buttons, or -1
         size_t ActionCount() const { return m_buttons.size(); }
         void Run(size_t button);                      // a result's button was clicked
-        std::wstring ResultLine() const;              // the subtitle, or a hint while hovered
-        bool TwoLines() const;                        // the result has a second line (or a hint for one)
-        std::wstring DragHint() const;
 
-        bool EnsureTextFormats();
+        panel::PanelState Now() const;                // this moment, for PanelDrawing
         void Render();
         void DrawPanel();                             // between Canvas::Begin and End
-        void DrawSwitcher(const D2D1_RECT_F& box, float alpha);
-        void DrawProgress(const D2D1_RECT_F& box, float alpha);
-        void DrawResult(const D2D1_RECT_F& box, float alpha);
 
         HINSTANCE m_instance;
         std::vector<WheelRing> m_rings;
@@ -103,8 +93,7 @@ namespace sd
 
         wil::unique_hwnd m_hwnd;
         std::unique_ptr<a11y::TextElement> m_a11y;   // after m_hwnd: goes first
-        Microsoft::WRL::ComPtr<IDWriteTextFormat> m_tabFont, m_tabIconFont, m_hintFont, m_titleFont, m_countFont, m_doneFont, m_subFont, m_statusIconFont,
-            m_cancelFont, m_actionFont;
+        std::unique_ptr<D2DPainter> m_painter;
 
         // Layout, window pixels.
         HMONITOR m_monitor = nullptr;
@@ -117,8 +106,6 @@ namespace sd
         theme::Pixels m_backdropPx;
         float m_backdropStep = 1.f;
         RECT m_backdropRect{};
-        Microsoft::WRL::ComPtr<ID2D1Bitmap> m_backdrop;
-        unsigned m_backdropGeneration = 0;
 
         // Content.
         State m_state = State::Hidden;
