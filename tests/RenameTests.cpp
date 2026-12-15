@@ -262,3 +262,41 @@ TEST(RenamePattern, ANewExtensionIsAllowedWithAWarning)
     EXPECT_TRUE(plan.items[0].warning.empty());
     EXPECT_EQ(plan.warnings, 0u);
 }
+
+TEST(RenamePattern, WhatTheWindowSays)
+{
+    const std::vector<Item> items{ { At(L"x.jpg") }, { At(L"y.jpg") }, { At(L"1.jpg") } };
+    const auto says = [&](const Pattern& p, size_t count) {
+        const std::vector<Item> some(items.begin(), items.begin() + static_cast<std::ptrdiff_t>(count));
+        return Summarise(MakePlan(p, some, Folder({ At(L"x.jpg"), At(L"y.jpg"), At(L"1.jpg") })), count);
+    };
+    EXPECT_EQ(says(Pattern{}, 2).status, L"No name changes yet");
+    EXPECT_EQ(says(Pattern{}, 2).count, L"2 files \u00B7 0 changing");
+    EXPECT_EQ(says(With(L"Trip"), 1).status, L"Ready to rename");
+    EXPECT_EQ(says(With(L"Trip"), 1).button, L"Rename");
+    const auto all = says(With(L"Trip {n}"), 3);
+    EXPECT_EQ(all.status, L"All 3 items get a new name");
+    EXPECT_EQ(all.button, L"Rename 3 files");
+    EXPECT_FALSE(all.attention);
+    Pattern some;
+    some.find = L"x";
+    some.replace = L"z";
+    EXPECT_EQ(says(some, 2).status, L"1 of 2 items get a new name");
+
+    // What is in the way comes first, then what to be careful with.
+    const auto clash = says(With(L"Trip"), 2);
+    EXPECT_TRUE(clash.attention);
+    EXPECT_EQ(clash.status, L"2 names can't be used, such as: another file gets the same name");
+    EXPECT_EQ(clash.count, L"2 files \u00B7 2 can\u2019t be used");
+    Pattern png = With(L"{name}.png");
+    png.change = Change::NameAndExtension;
+    EXPECT_EQ(says(png, 1).status, L"Careful: the extension changes from .jpg to .png, so it may not open the same way");
+    EXPECT_TRUE(says(png, 1).attention);
+    const auto wrong = says(With(L"{nmae}"), 2);
+    EXPECT_TRUE(wrong.attention);
+    EXPECT_FALSE(wrong.status.empty());
+
+    const auto plan = MakePlan(With(L"{n}"), { items[0], items[2] }, Folder({}));
+    EXPECT_EQ(Note(plan.items[0]), L"");
+    EXPECT_EQ(Note(MakePlan(Pattern{}, { items[0] }, Folder({})).items[0]), L"unchanged");
+}

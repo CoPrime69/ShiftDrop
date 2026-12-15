@@ -18,15 +18,10 @@ namespace sd
         constexpr int kIdPattern = 100, kIdFind = 101, kIdReplace = 102, kIdStart = 103, kIdMatchCase = 104, kIdList = 105;
         constexpr int kIdChangeName = 106, kIdChangeWhole = 107;
 
-        constexpr int kIdField = 120;   // + the field's place in kFields
+        constexpr int kIdField = 120;   // + the field's place in rename::Fields()
 
         // Sizes in DIPs (App Windows page), scaled by the window's DPI in Layout().
         constexpr int kMargin = 24, kGap = 8, kControlH = 32, kLabelH = 20, kRowH = 36, kStartW = 110;
-
-        // The fields a pattern can hold, as buttons that type them in.
-        constexpr const wchar_t* kFields[] = { L"{name}", L"{n}", L"{date}", L"{ext}", L"{folder}" };
-        constexpr const wchar_t* kFieldNames[] = { L"the name", L"a number, {n:000} for three digits", L"the modified date", L"the extension",
-                                                   L"the folder's name" };
 
         // {date}: the modified date, local time, as 2026-10-21 (sorts the same as it reads).
         rename::Item MakeItem(const std::wstring& path)
@@ -93,10 +88,11 @@ namespace sd
         m_pattern = TextField(kIdPattern, 0, L"{name}", false, Surface::Window);
         SendMessageW(m_pattern, EM_LIMITTEXT, 255, 0);
         Describe(m_pattern, L"New name", L"The pattern every new name is made from");
-        for (size_t i = 0; i < std::size(kFields); ++i)
+        for (size_t i = 0; i < rename::Fields().size(); ++i)
         {
-            const HWND b = KitButton(Look::Button, kFields[i], kIdField + static_cast<int>(i), Surface::Window, 0, i == 0);
-            Describe(b, std::format(L"Add {}", kFields[i]), std::format(L"Types {} into the new name: {}", kFields[i], kFieldNames[i]));
+            const auto& f = rename::Fields()[i];
+            const HWND b = KitButton(Look::Button, f.text, kIdField + static_cast<int>(i), Surface::Window, 0, i == 0);
+            Describe(b, std::format(L"Add {}", f.text), std::format(L"Types {} into the new name: {}", f.text, f.what));
             m_fields.push_back(b);
         }
         m_findLabel = Label(L"Find", TextRole::Strong, Surface::Window);
@@ -208,7 +204,7 @@ namespace sd
         // A wrong pattern plans nothing: the list still shows the names as they are.
         const auto& c = kit.Theme();
         const rename::Planned* p = static_cast<size_t>(row) < m_plan.items.size() ? &m_plan.items[static_cast<size_t>(row)] : nullptr;
-        const std::wstring note = !p ? L"" : !p->problem.empty() ? p->problem : !p->warning.empty() ? p->warning : p->to == p->from ? L"unchanged" : L"";
+        const std::wstring note = p ? rename::Note(*p) : L"";
         const bool problem = p && !p->problem.empty(), warning = p && p->problem.empty() && !p->warning.empty();
         const float pillW = note.empty() ? 0.f : std::min(kit.PillWidth(note), (r.right - r.left) / 3);
         const float right = r.right - 16 - (pillW ? pillW + 12 : 0.f);
@@ -258,36 +254,11 @@ namespace sd
         pattern.start = start.empty() ? 1 : std::clamp(_wtoi(start.c_str()), 0, 999999);
         m_plan = rename::MakePlan(pattern, m_items);
 
-        std::wstring status;
-        if (!m_plan.error.empty())
-            status = m_plan.error;
-        else if (m_plan.problems > 0)
-        {
-            const auto first = std::find_if(m_plan.items.begin(), m_plan.items.end(), [](const rename::Planned& p) { return !p.problem.empty(); });
-            status = m_plan.problems == 1 ? std::format(L"1 name can't be used: {}", first->problem)
-                                          : std::format(L"{} names can't be used, such as: {}", m_plan.problems, first->problem);
-        }
-        else if (m_plan.changes == 0)
-            status = L"No name changes yet";
-        else if (m_plan.warnings > 0)
-        {
-            const auto first = std::find_if(m_plan.items.begin(), m_plan.items.end(), [](const rename::Planned& p) { return !p.warning.empty(); });
-            status = m_plan.warnings == 1 ? std::format(L"Careful: {}, so it may not open the same way", first->warning)
-                                          : std::format(L"Careful: {} extensions change, so those files may not open the same way", m_plan.warnings);
-        }
-        else if (m_items.size() == 1)
-            status = L"Ready to rename";
-        else if (m_plan.changes == m_items.size())
-            status = std::format(L"All {} items get a new name", m_items.size());
-        else
-            status = std::format(L"{} of {} items get a new name", m_plan.changes, m_items.size());
-        SetWindowTextW(m_status, status.c_str());
-        SetRole(m_status, !m_plan.error.empty() || m_plan.problems > 0 || m_plan.warnings > 0 ? TextRole::Error : TextRole::Caption);
-        // "6 files · 1 conflict" over the list, and the button says what it does.
-        const auto files = m_items.size() == 1 ? std::wstring(L"1 file") : std::format(L"{} files", m_items.size());
-        SetWindowTextW(m_count, m_plan.problems > 0 ? std::format(L"{} \u00B7 {} can\u2019t be used", files, m_plan.problems).c_str()
-                                                    : std::format(L"{} \u00B7 {} changing", files, m_plan.changes).c_str());
-        SetWindowTextW(m_rename, m_items.size() == 1 ? L"Rename" : std::format(L"Rename {} files", m_items.size()).c_str());
+        const auto says = rename::Summarise(m_plan, m_items.size());
+        SetWindowTextW(m_status, says.status.c_str());
+        SetRole(m_status, says.attention ? TextRole::Error : TextRole::Caption);
+        SetWindowTextW(m_count, says.count.c_str());
+        SetWindowTextW(m_rename, says.button.c_str());
         Redraw(m_rename);
         EnableWindow(m_rename, m_plan.CanRun());
         ListView_SetItemCountEx(m_list, static_cast<int>(m_items.size()), LVSICF_NOSCROLL | LVSICF_NOINVALIDATEALL);
@@ -336,7 +307,7 @@ namespace sd
             {
             case 0: text = FileName(m_items[row].path); break;
             case 1: text = p ? FileName(p->to) : L""; break;
-            default: text = !p ? L"" : !p->problem.empty() ? p->problem : !p->warning.empty() ? p->warning : p->to == p->from ? L"unchanged" : L""; break;
+            default: text = p ? rename::Note(*p) : L""; break;
             }
             wcsncpy_s(info->item.pszText, static_cast<size_t>(info->item.cchTextMax), text.c_str(), _TRUNCATE);
             return 0;
@@ -370,8 +341,8 @@ namespace sd
                     SetChange(ChangeChosen());
                 break;
             default:
-                if (const int i = LOWORD(wParam) - kIdField; i >= 0 && i < static_cast<int>(std::size(kFields)) && HIWORD(wParam) == BN_CLICKED)
-                    InsertField(kFields[i]);
+                if (const int i = LOWORD(wParam) - kIdField; i >= 0 && i < static_cast<int>(rename::Fields().size()) && HIWORD(wParam) == BN_CLICKED)
+                    InsertField(rename::Fields()[static_cast<size_t>(i)].text);
                 break;
             }
             return 0;

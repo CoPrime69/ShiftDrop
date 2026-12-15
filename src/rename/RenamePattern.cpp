@@ -3,6 +3,7 @@
 #include "Strings.h"
 #include "platform/FileNames.h"
 
+#include <algorithm>
 #include <cwctype>
 #include <filesystem>
 #include <format>
@@ -12,7 +13,7 @@ namespace sd::rename
 {
     namespace
     {
-        constexpr wchar_t kFields[] = L"Use {name}, {n}, {n:000}, {date}, {ext} or {folder}.";
+        constexpr wchar_t kUse[] = L"Use {name}, {n}, {n:000}, {date}, {ext} or {folder}.";
 
         bool SameText(std::wstring_view a, std::wstring_view b, bool matchCase)
         {
@@ -104,7 +105,7 @@ namespace sd::rename
             const size_t close = text.find(L'}', i + 1);
             if (close == std::wstring_view::npos)
             {
-                error = std::format(L"A “{{” is not closed. {}", kFields);
+                error = std::format(L"A “{{” is not closed. {}", kUse);
                 return {};
             }
             const std::wstring_view field = text.substr(i + 1, close - i - 1);
@@ -129,7 +130,7 @@ namespace sd::rename
                 out += std::format(L"{:0{}}", number, field.size() - 2);
             else
             {
-                error = std::format(L"{{{}}} is not a field. {}", field, kFields);
+                error = std::format(L"{{{}}} is not a field. {}", field, kUse);
                 return {};
             }
         }
@@ -209,5 +210,60 @@ namespace sd::rename
             ++plan.warnings;
         }
         return plan;
+    }
+
+    std::span<const Field> Fields()
+    {
+        static constexpr Field kAll[] = {
+            { L"{name}", L"the name" },
+            { L"{n}", L"a number, {n:000} for three digits" },
+            { L"{date}", L"the modified date" },
+            { L"{ext}", L"the extension" },
+            { L"{folder}", L"the folder's name" },
+        };
+        return kAll;
+    }
+
+    std::wstring Note(const Planned& item)
+    {
+        if (!item.problem.empty())
+            return item.problem;
+        if (!item.warning.empty())
+            return item.warning;
+        return item.to == item.from ? L"unchanged" : L"";
+    }
+
+    Summary Summarise(const Plan& plan, size_t items)
+    {
+        Summary s;
+        s.attention = !plan.error.empty() || plan.problems > 0 || plan.warnings > 0;
+        if (!plan.error.empty())
+            s.status = plan.error;
+        else if (plan.problems > 0)
+        {
+            const auto first = std::find_if(plan.items.begin(), plan.items.end(), [](const Planned& p) { return !p.problem.empty(); });
+            s.status = plan.problems == 1 ? std::format(L"1 name can't be used: {}", first->problem)
+                                          : std::format(L"{} names can't be used, such as: {}", plan.problems, first->problem);
+        }
+        else if (plan.changes == 0)
+            s.status = L"No name changes yet";
+        else if (plan.warnings > 0)
+        {
+            const auto first = std::find_if(plan.items.begin(), plan.items.end(), [](const Planned& p) { return !p.warning.empty(); });
+            s.status = plan.warnings == 1 ? std::format(L"Careful: {}, so it may not open the same way", first->warning)
+                                          : std::format(L"Careful: {} extensions change, so those files may not open the same way", plan.warnings);
+        }
+        else if (items == 1)
+            s.status = L"Ready to rename";
+        else if (plan.changes == items)
+            s.status = std::format(L"All {} items get a new name", items);
+        else
+            s.status = std::format(L"{} of {} items get a new name", plan.changes, items);
+
+        const auto files = items == 1 ? std::wstring(L"1 file") : std::format(L"{} files", items);
+        s.count = plan.problems > 0 ? std::format(L"{} \u00B7 {} can\u2019t be used", files, plan.problems)
+                                    : std::format(L"{} \u00B7 {} changing", files, plan.changes);
+        s.button = items == 1 ? L"Rename" : std::format(L"Rename {} files", items);
+        return s;
     }
 }
