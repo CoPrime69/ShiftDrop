@@ -77,6 +77,7 @@ folder:
 | Path | What's there |
 |---|---|
 | `main.cpp` | `wWinMain`, single instance, the `App` class: gesture state, wheels, batches, tray, command line |
+| `AppCore` | The app's logic that is the same on every platform, which `App` is built on: what goes on the wheel for the files in hand |
 | `MouseHook` | The `WH_MOUSE_LL` hook |
 | `Overlay`, `Canvas`, `Theme` | The wheel window and how it is drawn |
 | `Accent` | The accent colour (Settings › Accent colour): the presets, their light and dark tones, and the one colour every window draws with (unit-tested) |
@@ -119,7 +120,7 @@ shared helpers. Cases that hold only on one platform are in `tests/platform/win/
 ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
 makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
 declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `StdioFile.h`,
-`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `QuestionUi.h`).
+`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `QuestionUi.h`, `DraggedFiles.h`).
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but

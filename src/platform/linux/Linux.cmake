@@ -48,6 +48,7 @@ set(SHIFTDROP_LINUX_OPTIONS -Wall -Wextra
 add_library(shiftdrop_core STATIC
   src/Accent.cpp
   src/Action.cpp
+  src/AppCore.cpp
   src/AppVersion.cpp
   src/Ask.cpp
   src/ErrorText.cpp
@@ -123,6 +124,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Bmp.cpp
   src/platform/linux/Clock.cpp
   src/platform/linux/DesktopSettings.cpp
+  src/platform/linux/DraggedFiles.cpp
   src/platform/linux/Errors.cpp
   src/platform/linux/Ffmpeg.cpp
   src/platform/linux/FileIo.cpp
