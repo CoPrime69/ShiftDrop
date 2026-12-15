@@ -11,7 +11,7 @@ namespace sd::platform
     {
         std::wstring from;    // full path, as the app was given it
         std::wstring name;    // RenameItems: its new file name
-        // What came of it: where it is now, or why it is still where it was.
+        // What came of it: where it is now (empty: it did not move), and why it is still where it was.
         std::wstring to = {};
         std::wstring error = {};
     };

@@ -55,7 +55,7 @@ namespace sd
                 for (size_t i = 0; i < moving.size(); ++i)
                 {
                     auto& out = outcomes[which[i]];
-                    out.ok = moving[i].error.empty() && !moving[i].to.empty();
+                    out.ok = !moving[i].to.empty();
                     out.destination = moving[i].to;
                     out.error = moving[i].error;
                 }

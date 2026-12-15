@@ -64,17 +64,22 @@ namespace sd::platform
         return S_OK;
     }
 
-    HRESULT PutItemsBack(const std::vector<PutBack>& items, bool, HWND)
+    HRESULT PutItemsBack(const std::vector<PutBack>& items, bool, HWND, std::vector<std::wstring>& alsoThere)
     {
         // A rename is a move into the same folder, under the old name: the same call does both.
+        ItemMover mover;
+        HRESULT hr = S_OK;
         for (const auto& item : items)
         {
+            const auto from = WithoutEndSlash(item.from), to = WithoutEndSlash(item.to);
             // The original folder may have been deleted since: make it again.
             std::error_code ec;
-            std::filesystem::create_directories(std::filesystem::path(Narrow(item.to)).parent_path(), ec);
-            if (const HRESULT hr = MoveWithoutReplacing(item.from, item.to); FAILED(hr))
-                return hr;
+            std::filesystem::create_directories(std::filesystem::path(Narrow(to)).parent_path(), ec);
+            if (hr = mover.Move(from, to).hr; FAILED(hr))
+                break;
         }
-        return S_OK;
+        for (const auto& stayed : mover.Finish())
+            alsoThere.push_back(stayed.from);
+        return hr;
     }
 }

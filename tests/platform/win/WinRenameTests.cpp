@@ -21,10 +21,14 @@ TEST(WinFileNames, InvalidNames)
 
 TEST(WinFileNames, ATakenNameIsTakenInAnyCase)
 {
+    test::TempDir dir;
+    test::WriteText(dir / L"one.txt", "one");
+    test::WriteText(dir / L"1.TXT", "someone else's");
     Pattern p;
     p.text = L"{n}";
-    auto plan = MakePlan(p, { { L"C:\\a\\one.txt" } }, [](const std::wstring& path) { return path == L"C:\\a\\1.txt"; });
+    auto plan = MakePlan(p, { { dir / L"one.txt" } });   // asks the disk
     EXPECT_FALSE(plan.CanRun());
+    EXPECT_EQ(plan.problems, 1u);
     // Two files that would differ only in case.
     p.text = L"{name}";
     p.find = L"one";

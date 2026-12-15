@@ -74,6 +74,31 @@ TEST(Move, SkipsItemsAlreadyThereAndRefusesFolderIntoItself)
     EXPECT_TRUE(std::filesystem::exists(folder));
 }
 
+// An item given twice, and one in a folder that is given too: each is moved once, and that is a move
+// that worked, with its undo.
+TEST(Move, AnItemGivenTwiceMovesOnce)
+{
+    Fixture f;
+    const auto target = f.dir / L"target", a = f.dir / L"a.txt", folder = f.dir / L"folder";
+    std::filesystem::create_directories(target);
+    std::filesystem::create_directories(folder);
+    WriteText(a, "mine");
+    WriteText(In(folder, "inside.txt"), "x");
+    int64_t runId = 0;
+    const auto outcomes = MoveToFolder(f.recipes.Get("move"), { a, a, folder, In(folder, "inside.txt") }, target, f.history.get(), runId);
+    ASSERT_EQ(outcomes.size(), 4u);
+    EXPECT_TRUE(outcomes[0].ok) << Narrow(outcomes[0].error);
+    EXPECT_TRUE(outcomes[2].ok) << Narrow(outcomes[2].error);
+    EXPECT_EQ(ReadAll(In(target, "a.txt")), "mine");
+    EXPECT_FALSE(std::filesystem::exists(a));
+    EXPECT_FALSE(std::filesystem::exists(folder));
+    EXPECT_FALSE(std::filesystem::exists(In(target, "a (2).txt")));
+    const auto items = f.history->Items(runId);
+    ASSERT_EQ(items.size(), 4u);
+    EXPECT_EQ(items[0].status, status::Done);
+    EXPECT_EQ(items[0].output, In(target, "a.txt"));
+}
+
 TEST(Move, UndoRefusedWhenOriginalPlaceIsTaken)
 {
     Fixture f;

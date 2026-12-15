@@ -9,8 +9,10 @@
 #include "rename/RenamePattern.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <fcntl.h>
 #include <filesystem>
+#include <set>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -173,8 +175,22 @@ TEST(LinuxMove, WhatCantBeMovedWholeStaysWhole)
     EXPECT_EQ(Read(pipes / "a.txt"), "a");
     EXPECT_EQ(Entries(pipes), 2u);
 
+}
+
+// The same for what its permissions keep in place.
+TEST(LinuxMove, WhatMayNotBeReadOrRemovedStaysWhole)
+{
+    Fixture f;
+    if (f.other.empty())
+        GTEST_SKIP() << "no second filesystem";
     if (geteuid() == 0)
         GTEST_SKIP() << "root may read and remove anything";
+    const auto expectWhole = [&](const fs::path& from) {
+        const auto out = f.Move(from, f.other);
+        EXPECT_FALSE(out.ok);
+        EXPECT_FALSE(out.error.empty());
+        EXPECT_EQ(Entries(f.other), 0u);
+    };
     const auto secret = f.dir.path() / "secret";
     Put(secret / "a.txt", "a");
     Put(secret / "z.txt", "unreadable");
@@ -293,4 +309,128 @@ TEST(LinuxMove, TheOutputNamingIsNotForMoves)
     ASSERT_TRUE(UndoRun(*f.history, f.history->RecentRuns(1)[0], nullptr).ok);
     EXPECT_EQ(Entries(a.parent_path()), 1u);
     EXPECT_EQ(Read(a), "a");
+}
+
+// Changed or added to after it was copied: that stays where it is, and the copy is there in full.
+TEST(LinuxMove, WhatChangedMeanwhileStaysToo)
+{
+    Fixture f;
+    if (f.other.empty())
+        GTEST_SKIP() << "no second filesystem";
+    const auto album = f.dir.path() / "album", quiet = f.dir.path() / "quiet.txt";
+    Put(album / "a.txt", "a");
+    Put(album / "b.txt", "b");
+    Put(album / "sub" / "c.txt", "c");
+    Put(quiet, "quiet");
+    platform::ItemMover mover;
+    ASSERT_EQ(mover.Move(album.wstring(), (f.other / "album").wstring()).hr, S_OK);
+    ASSERT_EQ(mover.Move(quiet.wstring(), (f.other / "quiet.txt").wstring()).hr, S_OK);
+    EXPECT_EQ(Read(album / "a.txt"), "a") << "the originals are there until it is all written out";
+    Put(album / "a.txt", "a, and a line more");
+    Put(album / "sub" / "new.txt", "new");
+
+    const auto stayed = mover.Finish();
+    ASSERT_EQ(stayed.size(), 1u);
+    EXPECT_EQ(stayed[0].from, album.wstring());
+    EXPECT_TRUE(stayed[0].error.ends_with(L"changed while it was moved")) << Narrow(stayed[0].error);
+    EXPECT_EQ(Read(album / "a.txt"), "a, and a line more");
+    EXPECT_EQ(Read(album / "sub" / "new.txt"), "new");
+    EXPECT_FALSE(fs::exists(album / "b.txt"));
+    EXPECT_FALSE(fs::exists(album / "sub" / "c.txt"));
+    for (const auto& [name, text] : { std::pair{ "a.txt", "a" }, { "b.txt", "b" }, { "sub/c.txt", "c" } })
+        EXPECT_EQ(Read(f.other / "album" / name), text);
+    EXPECT_FALSE(fs::exists(quiet));
+    EXPECT_EQ(Read(f.other / "quiet.txt"), "quiet");
+    EXPECT_TRUE(mover.Finish().empty());
+}
+
+// To another drive the originals go last, so the same item again would still be there to copy.
+TEST(LinuxMove, AnItemGivenTwiceIsCopiedOnce)
+{
+    Fixture f;
+    if (f.other.empty())
+        GTEST_SKIP() << "no second filesystem";
+    const auto a = f.dir.path() / "a.txt", album = f.dir.path() / "album", one = album / "one.txt";
+    Put(a, "a");
+    Put(one, "one");
+    Put(album / "two.txt", "two");
+    int64_t runId = 0;
+    const auto outcomes = MoveToFolder(f.recipes.Get("move"), { a.wstring(), a.wstring(), one.wstring(), album.wstring(), (album / "two.txt").wstring() },
+                                       f.other.wstring(), f.history.get(), runId);
+    std::string ok;
+    for (const auto& o : outcomes)
+        ok += o.ok ? '1' : '0';
+    EXPECT_EQ(ok, "10110");
+    EXPECT_EQ(Entries(f.other), 3u);
+    EXPECT_EQ(Read(f.other / "one.txt"), "one");
+    EXPECT_EQ(Entries(f.other / "album"), 1u);
+    EXPECT_FALSE(fs::exists(album));
+}
+
+TEST(LinuxMove, ASlashAtTheEndIsStillTheFolder)
+{
+    Fixture f;
+    const auto album = f.dir.path() / "album", target = f.dir.path() / "target";
+    Put(album / "a.txt", "a");
+    fs::create_directories(target);
+    int64_t runId = 0;
+    const auto out = MoveToFolder(f.recipes.Get("move"), { album.wstring() + L"/" }, target.wstring() + L"/", f.history.get(), runId).at(0);
+    ASSERT_TRUE(out.ok) << Narrow(out.error);
+    EXPECT_EQ(Read(target / "album" / "a.txt"), "a");
+    const auto report = UndoRun(*f.history, f.history->RecentRuns(1)[0], nullptr);
+    ASSERT_TRUE(report.ok) << Narrow(report.message);
+    EXPECT_EQ(Read(album / "a.txt"), "a");
+    EXPECT_EQ(Entries(target), 0u);
+}
+
+// On a drive that ignores case, as USB sticks do (FAT, exFAT). SHIFTDROP_CASEFOLD_DIR is a folder on one:
+// a tmpfs mounted with "casefold", and "chattr +F" on the folder, will do.
+TEST(LinuxMove, OnADriveThatIgnoresCase)
+{
+    const char* given = std::getenv("SHIFTDROP_CASEFOLD_DIR");
+    if (!given || !*given)
+        GTEST_SKIP() << "SHIFTDROP_CASEFOLD_DIR is not set";
+    Fixture f;
+    const auto drive = fs::path(given) / "test";
+    fs::remove_all(drive);
+    const auto names = [](const fs::path& folder) {
+        std::set<std::string> all;
+        for (const auto& e : fs::directory_iterator(folder))
+            all.insert(e.path().filename().string());
+        return all;
+    };
+    Put(drive / "img.png", "img");
+    Put(drive / "trip" / "a.txt", "a");
+    ASSERT_TRUE(fs::exists(drive / "IMG.PNG")) << "this drive tells case apart";
+
+    // Only the case changes: it really does.
+    rename::Pattern p;
+    p.find = L"img";
+    p.replace = L"IMG";
+    p.matchCase = true;
+    EXPECT_TRUE(rename::MakePlan(p, { { (drive / "img.png").wstring() } }).CanRun());
+    int64_t runId = 0;
+    const auto outcomes = RenameItems(f.recipes.Get("rename"), { { (drive / "img.png").wstring(), (drive / "IMG.png").wstring() }, { (drive / "trip").wstring(), (drive / "Trip").wstring() } },
+                                      f.history.get(), runId);
+    EXPECT_TRUE(outcomes[0].ok && outcomes[1].ok);
+    EXPECT_EQ(names(drive), (std::set<std::string>{ "IMG.png", "Trip" }));
+    EXPECT_EQ(Read(drive / "Trip" / "a.txt"), "a");
+    ASSERT_TRUE(UndoRun(*f.history, f.history->RecentRuns(1)[0], nullptr).ok);
+    EXPECT_EQ(names(drive), (std::set<std::string>{ "img.png", "trip" }));
+
+    // Two names that are one there: the folder can't go, and is copied once, not under name after name.
+    const auto source = f.dir.path() / "source";
+    Put(source / "Makefile", "1");
+    Put(source / "makefile", "2");
+    const auto out = f.Move(source, drive);
+    EXPECT_FALSE(out.ok);
+    EXPECT_EQ(Narrow(out.error), "two names in it are the same one on that drive");
+    EXPECT_EQ(names(drive), (std::set<std::string>{ "img.png", "trip" }));
+    EXPECT_EQ(Entries(source), 2u);
+    // A taken name is taken in any case.
+    const auto shout = f.dir.path() / "IMG.PNG";
+    Put(shout, "other");
+    EXPECT_EQ(Narrow(f.Move(shout, drive).destination), (drive / "IMG (2).PNG").string());
+    EXPECT_EQ(Read(drive / "img.png"), "img");
+    fs::remove_all(drive);
 }
