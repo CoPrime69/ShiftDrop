@@ -35,6 +35,11 @@ namespace sd::log
     void Init()
     {
         std::scoped_lock lock(g_mutex);
+        // Called again (the tests do), the next line opens a file in the folders read now.
+        if (g_file >= 0)
+            close(g_file);
+        g_file = -1;
+        g_fileDay = 0;
         g_appData = platform::XdgFolder(platform::XdgKind::Data);
         g_folder = platform::XdgFolder(platform::XdgKind::State);
         platform::MakeFolders(g_appData);
