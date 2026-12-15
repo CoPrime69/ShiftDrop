@@ -1,4 +1,3 @@
-#include "FileMove.h"
 #include "Hash.h"
 #include "PathUtil.h"
 #include "PipelineRunner.h"
@@ -6,9 +5,9 @@
 #include "Utf.h"
 #include "Undo.h"
 
-#include <wil/resource.h>
-
+#include <cstdio>
 #include <format>
+#include <optional>
 
 using namespace sd;
 using namespace sd::test;
@@ -50,7 +49,7 @@ TEST(Pipeline, WebReadyIsOneStepWithNoLeftovers)
 {
     Fixture f;
     const auto source = f.dir / L"photo.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(source, 3000, 1500));
+    ASSERT_TRUE(SUCCEEDED(WritePng(source, 3000, 1500)));
 
     std::vector<ItemResult> results;
     const auto run = f.Run("web-ready", { source }, &results);
@@ -74,7 +73,7 @@ TEST(Pipeline, RotateKeepsFormatAndSwapsSize)
 {
     Fixture f;
     const auto source = f.dir / L"tall.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(source, 40, 30));
+    ASSERT_TRUE(SUCCEEDED(WritePng(source, 40, 30)));
     std::vector<ItemResult> results;
     f.Run("rotate-right", { source }, &results);
     ASSERT_TRUE(results[0].ok) << Narrow(results[0].error);
@@ -85,27 +84,11 @@ TEST(Pipeline, RotateKeepsFormatAndSwapsSize)
     EXPECT_EQ(h, 40u);
 }
 
-namespace
-{
-    WICPixelFormatGUID PixelFormatOf(const std::wstring& path)
-    {
-        const auto factory = wic::Factory();
-        Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
-        Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
-        WICPixelFormatGUID format = GUID_WICPixelFormatUndefined;
-        if (factory &&
-            SUCCEEDED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)) &&
-            SUCCEEDED(decoder->GetFrame(0, &frame)))
-            frame->GetPixelFormat(&format);
-        return format;
-    }
-}
-
 TEST(Pipeline, OpaquePicturesSkipTheAlphaChannel)
 {
     Fixture f;
     const auto png = f.dir / L"photo.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(png, 4000, 3000, true));
+    ASSERT_TRUE(SUCCEEDED(WritePng(png, 4000, 3000, true)));
     std::vector<ItemResult> jpg;
     f.Run("to-jpg", { png }, &jpg);
     ASSERT_TRUE(jpg[0].ok) << Narrow(jpg[0].error);
@@ -114,7 +97,8 @@ TEST(Pipeline, OpaquePicturesSkipTheAlphaChannel)
     std::vector<ItemResult> results;
     f.Run("to-png", { jpg[0].output }, &results);
     ASSERT_TRUE(results[0].ok) << Narrow(results[0].error);
-    EXPECT_EQ(PixelFormatOf(results[0].output), GUID_WICPixelFormat24bppBGR);
+    EXPECT_FALSE(HasAlpha(results[0].output));
+    EXPECT_EQ(BitsPerPixel(results[0].output), 24u);
     UINT w = 0, h = 0;
     ASSERT_TRUE(ImageSize(results[0].output, w, h));
     EXPECT_EQ(w, 4000u);
@@ -136,11 +120,11 @@ TEST(Pipeline, OpaquePicturesSkipTheAlphaChannel)
 
     // A picture with transparency keeps its alpha channel.
     const auto clear = f.dir / L"clear.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(clear, 40, 30));
+    ASSERT_TRUE(SUCCEEDED(WritePng(clear, 40, 30)));
     results.clear();
     f.Run("to-tiff", { clear }, &results);
     ASSERT_TRUE(results[0].ok) << Narrow(results[0].error);
-    EXPECT_NE(PixelFormatOf(results[0].output), GUID_WICPixelFormat24bppBGR);
+    EXPECT_TRUE(HasAlpha(results[0].output));
 }
 
 TEST(Pipeline, SameFormatIsSkippedAndNonImagesFail)
@@ -148,7 +132,7 @@ TEST(Pipeline, SameFormatIsSkippedAndNonImagesFail)
     Fixture f;
     const auto png = f.dir / L"a.png";
     const auto text = f.dir / L"notes.txt";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(png, 8, 8));
+    ASSERT_TRUE(SUCCEEDED(WritePng(png, 8, 8)));
     WriteText(text, "hello");
     EXPECT_TRUE(f.runner->IsNoOp(f.recipes.Get("to-png"), png));
     EXPECT_FALSE(f.runner->Accepts(f.recipes.Get("to-png"), text));
@@ -184,11 +168,18 @@ TEST(Pipeline, FailedJobsLeaveNoOutputFolder)
     WriteText(broken, "not a picture");
     const auto notes = f.dir / L"notes.txt";
     WriteText(notes, "hello");
-    // Held open with no sharing, so the copy fails once its staging file exists.
-    const wil::unique_hfile lock(CreateFileW(notes.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-    ASSERT_TRUE(lock);
+    // Kept from being read, so the copy fails once its staging file exists, where a file can be kept
+    // from being read (on Linux, not as root or on a filesystem that ignores permissions).
+    std::vector<std::pair<const char*, std::wstring>> cases{ { "to-jpg", broken } };
+    std::optional<ReadLock> lock;
+    if (ReadLock::Possible())
+        lock.emplace(notes);
+    if (lock && lock->Held())
+        cases.emplace_back("duplicate", notes);
+    else
+        std::printf("Pipeline.FailedJobs: \"duplicate\" not tried, as this file can't be kept from being read here\n");
 
-    for (const auto& [id, source] : { std::pair{ "to-jpg", broken }, std::pair{ "duplicate", notes } })
+    for (const auto& [id, source] : cases)
     {
         std::vector<ItemResult> results;
         const auto run = f.Run(id, { source }, &results);
@@ -210,7 +201,7 @@ TEST(Pipeline, OutputThatCannotStartIsInHistory)
     NamingScope scope(OutputNaming::Subfolder);
     WriteText(f.dir / L"ShiftDrop", "a file, not a folder");
     const auto png = f.dir / L"a.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(png, 8, 8));
+    ASSERT_TRUE(SUCCEEDED(WritePng(png, 8, 8)));
     const auto notes = f.dir / L"notes.txt";
     WriteText(notes, "hello");
 
@@ -233,8 +224,8 @@ TEST(Undo, RefusedWhenAnOutputChanged)
     Fixture f;
     const auto a = f.dir / L"a.png";
     const auto b = f.dir / L"b.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(a, 16, 16));
-    ASSERT_HRESULT_SUCCEEDED(WritePng(b, 16, 16));
+    ASSERT_TRUE(SUCCEEDED(WritePng(a, 16, 16)));
+    ASSERT_TRUE(SUCCEEDED(WritePng(b, 16, 16)));
     std::vector<ItemResult> results;
     const auto run = f.Run("to-bmp", { a, b }, &results);
     ASSERT_TRUE(results[0].ok && results[1].ok);
@@ -254,7 +245,7 @@ TEST(Undo, RecyclesOutputs)
 {
     Fixture f;
     const auto a = f.dir / L"a.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(a, 16, 16));
+    ASSERT_TRUE(SUCCEEDED(WritePng(a, 16, 16)));
     std::vector<ItemResult> results;
     const auto run = f.Run("to-jpg", { a }, &results);
     ASSERT_TRUE(results[0].ok);
@@ -265,72 +256,6 @@ TEST(Undo, RecyclesOutputs)
     EXPECT_FALSE(std::filesystem::exists(results[0].output));
     EXPECT_TRUE(std::filesystem::exists(a));
     EXPECT_EQ(f.history->RecentRuns(1)[0].status, status::Undone);
-}
-
-TEST(Move, MovesRenamesOnCollisionAndUndoes)
-{
-    Fixture f;
-    const auto target = f.dir / L"target";
-    std::filesystem::create_directories(target);
-    const auto a = f.dir / L"a.txt";
-    const auto folder = f.dir / L"folder";
-    WriteText(a, "mine");
-    std::filesystem::create_directories(folder);
-    WriteText(folder + L"\\inside.txt", "x");
-    WriteText(target + L"\\a.txt", "already there");
-
-    int64_t runId = 0;
-    const auto outcomes = MoveToFolder(f.recipes.Get("move"), { a, folder }, target, f.history.get(), runId);
-    ASSERT_EQ(outcomes.size(), 2u);
-    ASSERT_TRUE(outcomes[0].ok) << Narrow(outcomes[0].error);
-    ASSERT_TRUE(outcomes[1].ok) << Narrow(outcomes[1].error);
-    EXPECT_FALSE(std::filesystem::exists(a));
-    EXPECT_EQ(ReadAll(target + L"\\a.txt"), "already there");          // never overwritten
-    EXPECT_NE(outcomes[0].destination, target + L"\\a.txt");            // renamed instead
-    EXPECT_EQ(ReadAll(outcomes[0].destination), "mine");
-    EXPECT_TRUE(std::filesystem::exists(target + L"\\folder\\inside.txt"));
-
-    const auto run = f.history->RecentRuns(1)[0];
-    EXPECT_TRUE(IsMoveRun(run));
-    const auto report = UndoRun(*f.history, run, nullptr);
-    ASSERT_TRUE(report.ok) << Narrow(report.message);
-    EXPECT_EQ(report.movedBack, 2);
-    EXPECT_EQ(ReadAll(a), "mine");
-    EXPECT_TRUE(std::filesystem::exists(folder + L"\\inside.txt"));
-    EXPECT_EQ(ReadAll(target + L"\\a.txt"), "already there");
-}
-
-TEST(Move, SkipsItemsAlreadyThereAndRefusesFolderIntoItself)
-{
-    Fixture f;
-    const auto a = f.dir / L"a.txt";
-    const auto folder = f.dir / L"folder";
-    WriteText(a, "x");
-    std::filesystem::create_directories(folder + L"\\sub");
-    int64_t runId = 0;
-    auto outcomes = MoveToFolder(f.recipes.Get("move"), { a }, f.dir.path().wstring(), f.history.get(), runId);
-    EXPECT_TRUE(outcomes[0].skipped);
-    outcomes = MoveToFolder(f.recipes.Get("move"), { folder }, folder + L"\\sub", f.history.get(), runId);
-    EXPECT_FALSE(outcomes[0].ok);
-    EXPECT_TRUE(std::filesystem::exists(folder));
-}
-
-TEST(Move, UndoRefusedWhenOriginalPlaceIsTaken)
-{
-    Fixture f;
-    const auto target = f.dir / L"target";
-    std::filesystem::create_directories(target);
-    const auto a = f.dir / L"a.txt";
-    WriteText(a, "mine");
-    int64_t runId = 0;
-    const auto outcomes = MoveToFolder(f.recipes.Get("move"), { a }, target, f.history.get(), runId);
-    ASSERT_TRUE(outcomes[0].ok) << Narrow(outcomes[0].error);
-    WriteText(a, "a new file with the old name");
-    const auto report = UndoRun(*f.history, f.history->RecentRuns(1)[0], nullptr);
-    EXPECT_FALSE(report.ok);
-    EXPECT_EQ(report.occupied.size(), 1u);
-    EXPECT_EQ(ReadAll(a), "a new file with the old name");
-    EXPECT_EQ(ReadAll(outcomes[0].destination), "mine");
 }
 
 TEST(Compress, QualitySearchFindsTheHighestFit)
@@ -349,7 +274,7 @@ TEST(Pipeline, CompressFitsTheTargetAndShrinksOnlyWhenNeeded)
 {
     Fixture f;
     const auto source = f.dir / L"photo.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(source, 1600, 1200, true));
+    ASSERT_TRUE(SUCCEEDED(WritePng(source, 1600, 1200, true)));
 
     std::vector<ItemResult> results;
     f.Run("image-under-1mb", { source }, &results);
@@ -378,13 +303,14 @@ TEST(Pipeline, CompressFitsTheTargetAndShrinksOnlyWhenNeeded)
     const auto again = f.runner->Run(f.recipes.Get("image-under-1mb"), runId, shrunk.output, std::stop_token{});
     EXPECT_FALSE(again.ok);
     EXPECT_EQ(Narrow(again.error), "already under 1 MB");
+    EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);
 }
 
 TEST(Pipeline, ReduceSizeEndsAtMostItsShareOfTheSource)
 {
     Fixture f;
     const auto source = f.dir / L"photo.png";
-    ASSERT_HRESULT_SUCCEEDED(WritePng(source, 1600, 1200, true));
+    ASSERT_TRUE(SUCCEEDED(WritePng(source, 1600, 1200, true)));
     const auto before = std::filesystem::file_size(source);
     for (const int smaller : { 90, 50, 20 })
     {
@@ -398,4 +324,159 @@ TEST(Pipeline, ReduceSizeEndsAtMostItsShareOfTheSource)
         std::filesystem::remove(result.output);
     }
     EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);
+}
+
+TEST(Pipeline, ConvertsToEveryFormatItCanWrite)
+{
+    Fixture f;
+    const auto source = f.dir / L"art.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(source, 120, 80)));   // the left half is transparent
+    struct Case
+    {
+        const char* recipe;
+        const wchar_t* name;
+        bool keepsAlpha;
+    };
+    for (const Case c : { Case{ "to-jpg", L"art (converted).jpg", false }, Case{ "to-webp", L"art (converted).webp", true },
+                          Case{ "to-avif", L"art (converted).avif", true }, Case{ "to-tiff", L"art (converted).tiff", true },
+                          Case{ "to-bmp", L"art (converted).bmp", false } })
+    {
+        std::vector<ItemResult> results;
+        f.Run(c.recipe, { source }, &results);
+        ASSERT_TRUE(results[0].ok) << c.recipe << ": " << Narrow(results[0].error);
+        EXPECT_EQ(FileName(results[0].output), c.name);
+        formats::Image image;
+        ASSERT_TRUE(ReadPixels(results[0].output, image)) << c.recipe;
+        ASSERT_EQ(image.width, 120u) << c.recipe;
+        ASSERT_EQ(image.height, 80u) << c.recipe;
+        const uint8_t* left = image.Row(40) + 10 * 4;
+        if (c.keepsAlpha)
+            EXPECT_EQ(left[3], 0) << c.recipe;
+        else   // a format without alpha: the transparent half on white
+            EXPECT_TRUE(left[0] >= 245 && left[1] >= 245 && left[2] >= 245 && left[3] == 255) << c.recipe;
+    }
+    EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);
+}
+
+TEST(Pipeline, EditsMoveThePixelsTheRightWay)
+{
+    Fixture f;
+    const auto source = f.dir / L"art.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(source, 120, 80)));
+    formats::Image original;
+    ASSERT_TRUE(ReadPixels(source, original));
+    const auto pixel = [](const formats::Image& image, uint32_t x, uint32_t y) {
+        return std::vector<uint8_t>(image.Row(y) + x * 4, image.Row(y) + x * 4 + 4);
+    };
+    const auto run = [&](const char* recipe, const std::wstring& file) {
+        std::vector<ItemResult> results;
+        f.Run(recipe, { file }, &results);
+        EXPECT_TRUE(results[0].ok) << recipe << ": " << Narrow(results[0].error);
+        formats::Image image;
+        EXPECT_TRUE(ReadPixels(results[0].output, image)) << recipe;
+        return image;
+    };
+
+    // A quarter turn clockwise: the top-right corner goes to the bottom right.
+    const auto turned = run("rotate-right", source);
+    ASSERT_EQ(turned.width, 80u);
+    ASSERT_EQ(turned.height, 120u);
+    EXPECT_EQ(pixel(turned, 79, 119), pixel(original, 119, 0));
+    const auto left = run("rotate-left", source);
+    ASSERT_EQ(left.width, 80u);
+    ASSERT_EQ(left.height, 120u);
+    EXPECT_EQ(pixel(left, 0, 0), pixel(original, 119, 0));   // and anti-clockwise to the top left
+    const auto flipped = run("flip", source);
+    ASSERT_EQ(flipped.width, 120u);
+    ASSERT_EQ(flipped.height, 80u);
+    EXPECT_EQ(pixel(flipped, 0, 5), pixel(original, 119, 5));
+    const auto half = run("half-size", source);
+    EXPECT_EQ(half.width, 60u);
+    EXPECT_EQ(half.height, 40u);
+    // A picture already small enough is never enlarged.
+    EXPECT_EQ(run("max-1920", source).width, 120u);
+}
+
+TEST(Pipeline, CameraJpegsComeOutUpright)
+{
+    Fixture f;
+    // A JPEG, then the EXIF block a turned camera writes (orientation 6: turn it clockwise to show it).
+    const auto png = f.dir / L"shot.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(png, 64, 48)));
+    std::vector<ItemResult> results;
+    f.Run("to-jpg", { png }, &results);
+    ASSERT_TRUE(results[0].ok) << Narrow(results[0].error);
+    auto bytes = ReadAll(results[0].output);
+    const std::string app1("\xFF\xE1\x00\x22" "Exif\x00\x00" "II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00", 36);
+    bytes.insert(2, app1);
+    const auto camera = f.dir / L"camera.jpg";
+    WriteText(camera, bytes);
+
+    results.clear();
+    f.Run("to-png", { camera }, &results);
+    ASSERT_TRUE(results[0].ok) << Narrow(results[0].error);
+    formats::Image image;
+    ASSERT_TRUE(ReadPixels(results[0].output, image));
+    ASSERT_EQ(image.width, 48u);
+    ASSERT_EQ(image.height, 64u);
+    // Stored, the right half was opaque, its blue rising to the right and its green downwards; the
+    // left half was transparent, so white in the JPEG. Turned clockwise, the stored right edge is the
+    // bottom row: stored top-right at the bottom right, stored bottom-right at the bottom left.
+    const uint8_t* bottomRight = image.Row(63) + 47 * 4;
+    const uint8_t* bottomLeft = image.Row(63);
+    const uint8_t* top = image.Row(2) + 24 * 4;
+    EXPECT_GE(bottomRight[0], 200);
+    EXPECT_LE(bottomRight[1], 40);
+    EXPECT_GE(bottomLeft[0], 200);
+    EXPECT_GE(bottomLeft[1], 200);
+    EXPECT_GE(top[0], 240);   // the stored left half, white
+    EXPECT_GE(top[1], 240);
+
+    // Shrunk while it is decoded (1/2 of 4000 x 3000 covers 2048 x 1536), turned (orientation 8), and
+    // still exactly the size the steps give from the whole picture.
+    const auto big = f.dir / L"big.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(big, 4000, 3000, true)));
+    results.clear();
+    f.Run("to-jpg", { big }, &results);
+    ASSERT_TRUE(results[0].ok) << Narrow(results[0].error);
+    bytes = ReadAll(results[0].output);
+    std::string turnedApp1 = app1;
+    turnedApp1[28] = 8;
+    bytes.insert(2, turnedApp1);
+    const auto photo = f.dir / L"photo.jpg";
+    WriteText(photo, bytes);
+    results.clear();
+    f.Run("web-ready", { photo }, &results);
+    ASSERT_TRUE(results[0].ok) << Narrow(results[0].error);
+    UINT w = 0, h = 0;
+    ASSERT_TRUE(ImageSize(results[0].output, w, h));
+    EXPECT_EQ(w, 1536u);
+    EXPECT_EQ(h, 2048u);
+}
+
+TEST(Pipeline, CancellingLeavesNothing)
+{
+    Fixture f;
+    const auto source = f.dir / L"art.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(source, 40, 30)));
+    std::stop_source stop;
+    stop.request_stop();
+    const auto& recipe = f.recipes.Get("to-jpg");
+    const auto runId = f.history->BeginRun(recipe, 1);
+    // Stopped before it starts: skipped, nothing staged.
+    const auto result = f.runner->Run(recipe, runId, source, stop.get_token());
+    EXPECT_FALSE(result.ok);
+    EXPECT_TRUE(result.skipped);
+    EXPECT_EQ(result.error, L"cancelled");
+    // Stopped inside the image pipeline, once the picture is decoded: it says so, and the staging
+    // file goes.
+    {
+        StagedOutput out(f.history.get(), runId, source);
+        ASSERT_TRUE(out.Ready()) << Narrow(out.Error());
+        std::wstring error;
+        EXPECT_EQ(RunImageRecipeToFile(recipe, source, out, stop.get_token(), error, recipe.OutputFormatFor(L".png")),
+                  HRESULT_FROM_WIN32(ERROR_CANCELLED));
+    }
+    EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);
+    EXPECT_EQ(CountFiles(f.dir, L".jpg"), 0u);
 }

@@ -41,11 +41,21 @@ namespace
     // container whose first process doesn't reap orphans it stays one: that counts as gone.
     bool Running(pid_t pid)
     {
-        const std::string stat = ReadAll(Widen("/proc/" + std::to_string(pid) + "/stat"));
-        const auto close = stat.rfind(')');   // the name, in parentheses, may hold spaces
-        if (close == std::string::npos || close + 2 >= stat.size())
+        // read(2), not a stream: a process that goes between the open and the read makes the read
+        // fail (ESRCH), which a stream throws for, and which means it isn't running.
+        const int fd = open(("/proc/" + std::to_string(pid) + "/stat").c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0)
             return false;
-        const char state = stat[close + 2];
+        char buffer[1024];
+        const ssize_t n = read(fd, buffer, sizeof(buffer));
+        close(fd);
+        if (n <= 0)
+            return false;
+        const std::string stat(buffer, static_cast<size_t>(n));
+        const auto end = stat.rfind(')');   // the name, in parentheses, may hold spaces
+        if (end == std::string::npos || end + 2 >= stat.size())
+            return false;
+        const char state = stat[end + 2];
         return state != 'Z' && state != 'X';
     }
 }
@@ -121,13 +131,16 @@ TEST(LinuxFfmpeg, CancellingKillsItAndWhatItStarted)
     // ffmpeg's stand-in starts a child of its own, then both wait far longer than the test.
     const FfmpegEngine engine(Script(dir, L"ffmpeg", "sleep 60 & echo $$ $! > '" + pids + "'\nwait\n"));
     std::stop_source stop;
+    // Cancelled once both are running (the stand-in has written their ids), however long a busy
+    // machine takes to start them: a fixed delay could stop it before it had.
     std::jthread canceller([&] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        for (int i = 0; i < 1000 && ReadAll(dir / L"pids").find(' ') == std::string::npos; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         stop.request_stop();
     });
     const auto started = std::chrono::steady_clock::now();
     const auto r = engine.Run({}, nullptr, stop.get_token());
-    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(5));
+    EXPECT_LT(std::chrono::steady_clock::now() - started, std::chrono::seconds(15));
     EXPECT_TRUE(r.cancelled);
     EXPECT_FALSE(r.ok);
     EXPECT_EQ(r.error, L"cancelled");
