@@ -182,12 +182,12 @@ tests in [tests/](../tests), one file per module, and they run without a person 
 skip themselves when the PC lacks what they need: the media tests without `ffmpeg.exe`, the OCR tests
 when Windows OCR is not usable, the PDF rendering tests without Windows' PDF renderer.
 
-The wheel's look is compared with recorded pictures ([tests/platform/win/wheel](../tests/platform/win/wheel)).
-They are of CI's Windows Server 2022, whose fonts are not Windows 11's, so on your PC that test skips
-itself; CI always runs it. When it fails there, the run has the pictures that came out different
-(`wheel-different`). For a change of look that is meant, record them again on that Windows: set
-`SHIFTDROP_RECORD_WHEEL` to a folder, run `shiftdrop_tests --gtest_filter=WheelDrawing.*`, and commit
-what it writes.
+The looks of the wheel and the top panel are compared with recorded pictures
+([tests/platform/win/pictures](../tests/platform/win/pictures)). They are of CI's Windows Server 2022,
+whose fonts are not Windows 11's, so on your PC those tests skip themselves; CI always runs them. When
+one fails there, the run has the pictures that came out different (`different-pictures`). For a change
+of look that is meant, record them again on that Windows: set `SHIFTDROP_RECORD_PICTURES` to a folder,
+run `shiftdrop_tests --gtest_filter=*Drawing.*`, and commit what it writes.
 
 When `build\engines\ffmpeg.exe` existed at configure time, CTest hands it to the tests through
 `SHIFTDROP_FFMPEG`. If you fetched ffmpeg after configuring, configure again.

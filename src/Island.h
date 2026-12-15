@@ -65,12 +65,14 @@ namespace sd
         void ShowResult(Outcome outcome, const std::wstring& title, const std::wstring& subtitle, ResultActions actions = {}) override;
 
     private:
+        friend struct PanelPictures;   // the tests of how it looks set its state and draw it
         enum class State { Hidden, Switcher, Progress, Result };
 
         static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
         void Present(State state, HMONITOR monitor);
         void Retract();
         void Layout(HMONITOR monitor);
+        void Measure(float workWidth);                // the window's size at m_scale on a screen this wide
         void SetClickThrough(bool through);
         void Animate();
         void OnFrame();
@@ -88,6 +90,7 @@ namespace sd
 
         bool EnsureTextFormats();
         void Render();
+        void DrawPanel();                             // between Canvas::Begin and End
         void DrawSwitcher(const D2D1_RECT_F& box, float alpha);
         void DrawProgress(const D2D1_RECT_F& box, float alpha);
         void DrawResult(const D2D1_RECT_F& box, float alpha);
