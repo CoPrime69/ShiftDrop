@@ -49,7 +49,7 @@ namespace sd
         std::vector<std::jthread> m_threads;   // last member: destroyed (stopped + joined) first
     };
 
-    // The app's queues, one per JobLane (main.cpp routes every job through this). The pool and the
+    // The app's queues, one per JobLane (AppCore routes every job through this). The pool and the
     // audio lane get PoolThreads() workers; media, shell and office one each. Shell and office are
     // STA. Office exports have a lane of their own, so a slow Word or PowerPoint export never holds
     // up Move to... or Rename... on the shell lane.

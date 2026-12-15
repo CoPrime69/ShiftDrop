@@ -78,6 +78,7 @@ folder:
 |---|---|
 | `main.cpp` | `wWinMain`, single instance, the `App` class: gesture state, wheels, tray, command line, and the windows `AppCore` asks for |
 | `AppCore` | The app's logic that is the same on every platform, which `App` is built on: what goes on the wheel for the files in hand, what a drop runs, what a finished batch says and records |
+| `WheelTypes.h`, `TopPanel.h` | What is on the wheel, and what a job tells the top panel: plain types between `AppCore` and each platform's windows |
 | `MouseHook` | The `WH_MOUSE_LL` hook |
 | `Overlay`, `Canvas`, `Theme` | The wheel window and how it is drawn |
 | `Accent` | The accent colour (Settings › Accent colour): the presets, their light and dark tones, and the one colour every window draws with (unit-tested) |
@@ -124,7 +125,7 @@ declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Proce
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
-  OS calls (`PathUtil`, `FileIo`, `TempPath`, `Log`, `Hash`, `Ffmpeg`), named after them. CMake builds one side or
+  OS calls (`PathUtil`, `FileIo`, `FileMove`, `TempPath`, `Log`, `Hash`, `Ffmpeg`), named after them. CMake builds one side or
   the other, so shared files have no `#ifdef _WIN32`.
 - **Types only.** `platform/WinTypes.h` is `<windows.h>` on Windows. Elsewhere it has only the Win32
   types and error codes shared code names (`HRESULT`, `HWND`, `ERROR_ALREADY_EXISTS`...), with Windows'

@@ -65,7 +65,7 @@ namespace sd
     // How a job reaches the UI thread. Called on worker threads, until the job queues are joined.
     struct BatchPosts
     {
-        std::function<void(uint64_t token, int permille)> progress;   // thousandths of a file, for the top panel
+        std::function<void(uint64_t token, int64_t permille)> progress;   // thousandths of a file, for the top panel
         std::function<void(std::unique_ptr<BatchResult> done)> done;   // for OnBatchDone
     };
 

@@ -86,7 +86,7 @@ add_link_options($<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 # actions. The app and the tests both link it.
 add_library(shiftdrop_core STATIC
   src/Action.cpp
-  src/AppCore.cpp       # the app's logic, shared with the Linux app: what goes on the wheel (unit-tested)
+  src/AppCore.cpp       # the app's logic, shared with the Linux app: the wheel's contents, drops and batches (unit-tested)
   src/AppVersion.cpp   # the version the app shows (the only core file that includes Version.h)
   src/Ask.cpp       # questions a running job asks (a password, print every row?) on the UI thread
   src/Clipboard.cpp

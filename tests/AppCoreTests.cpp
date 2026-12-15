@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <condition_variable>
+#include <future>
 #include <mutex>
 
 using namespace sd;
@@ -30,7 +31,7 @@ namespace
             progress.push_back(title);
             cancel = std::move(onCancel);
         }
-        void SetProgress(double) override {}
+        void SetProgress(double) override {}   // the app's own handler calls it, with what BatchPosts posted
         void ShowResult(Outcome outcome, const std::wstring& title, const std::wstring& subtitle, ResultActions actions) override
         {
             results.push_back({ outcome, title, subtitle, actions.files });
@@ -52,7 +53,10 @@ namespace
             m_media = std::make_shared<const FfmpegEngine>(std::wstring());
             m_runner = std::make_unique<PipelineRunner>(m_codecs, m_history.get(), m_media);
             m_lanes = std::make_unique<JobLanes>(2);
-            m_posts.progress = [](uint64_t, int) {};
+            m_posts.progress = [posted = posted](uint64_t token, int64_t permille) {
+                std::scoped_lock lock(posted->mutex);
+                posted->progress.emplace_back(token, permille);
+            };
             m_posts.done = [posted = posted](std::unique_ptr<BatchResult> done) {
                 std::scoped_lock lock(posted->mutex);
                 posted->done.push_back(std::move(done));
@@ -81,7 +85,12 @@ namespace
         void PostRunDrop() override { ++runDrops; }
         void SetTip(const std::wstring& tip) override { tips.push_back(tip); }
         std::wstring IdleTip() const override { return L"idle"; }
-        void Notify(const toast::Content& content, const std::wstring&, const std::wstring&, bool) override { toasts.push_back(content); }
+        void Notify(const toast::Content& content, const std::wstring&, const std::wstring& details, bool warning) override
+        {
+            toasts.push_back(content);
+            balloon = details;
+            warned = warning;
+        }
         void HistoryChanged() override { ++historyChanges; }
         TopPanel::ResultActions CarryActions(const std::vector<std::wstring>& outputs) override
         {
@@ -99,27 +108,48 @@ namespace
         {
             return { true, L"did " + Widen(std::string(action)) };
         }
-        void AskNewNames(std::vector<std::wstring> files, std::function<void(std::vector<Rename>)>) override { toRename = std::move(files); }
+        void AskNewNames(std::vector<std::wstring> files, std::function<void(std::vector<Rename>)> done) override
+        {
+            toRename = std::move(files);
+            rename = std::move(done);
+        }
+        void TakeDragged(PendingDrop& drop) override
+        {
+            if (dragged)   // never looked into: only that there is one
+                drop.virtualDrop = std::shared_ptr<VirtualDrop>(std::shared_ptr<void>(), reinterpret_cast<VirtualDrop*>(this));
+        }
+        bool PrepareDragged(PendingDrop&, const Recipe&) override
+        {
+            ++prepared;
+            return false;   // the user picked no folder for them
+        }
 
         struct Posted
         {
             std::mutex mutex;
             std::condition_variable more;
             std::deque<std::unique_ptr<BatchResult>> done;
+            std::vector<std::pair<uint64_t, int64_t>> progress;
         };
         std::shared_ptr<Posted> posted = std::make_shared<Posted>();
         FakePanel panel;
-        int runDrops = 0, historyChanges = 0, folderAsked = 0;
+        int runDrops = 0, historyChanges = 0, folderAsked = 0, prepared = 0;
         std::vector<std::wstring> tips, toRename;
+        std::function<void(std::vector<Rename>)> rename;
         std::vector<toast::Content> toasts;
+        std::wstring balloon;      // the last notification's details, for where there are no toasts
+        bool warned = false, dragged = false;
         std::wstring pick;   // the folder the user picks; empty: cancels
 
         using AppCore::HandleDrop;
         using AppCore::m_history;
+        using AppCore::m_lanes;
         using AppCore::m_lastOutputs;
         using AppCore::m_preferences;
         using AppCore::OnBatchDone;
         using AppCore::RunPendingDrop;
+        using AppCore::StartBatch;
+        using AppCore::m_recipes;
         using AppCore::BuildRings;
         using AppCore::ContentFor;
         using AppCore::m_features;
@@ -260,16 +290,19 @@ TEST(AppCore, FilesNothingOnTheWheelIsFor)
     WriteText(a, "x");
     WriteText(b, "x");
     ASSERT_TRUE(SUCCEEDED(WritePng(photo, 8, 8)));
-    // Every slice, dimmed, so the wheel still says what it does.
-    const auto one = core.ContentFor({ a }, Ring::Convert);
-    EXPECT_NE(Find(one, L"to-jpg"), nullptr);
+    // Every slice, dimmed, so the wheel still says what it does. (On Reduce size: Convert has slices on
+    // Windows that would take any file, to pack it.)
+    const auto one = core.ContentFor({ a }, Ring::Reduce);
+    EXPECT_NE(Find(one, L"reduce-image-50"), nullptr);
+    EXPECT_NE(Find(one, L"reduce-media-50"), nullptr);
     EXPECT_FALSE(AnyEnabled(one));
     EXPECT_FALSE(one.explains);
     EXPECT_EQ(one.centerText, L"Not an image");
-    EXPECT_EQ(core.ContentFor({ a, b }, Ring::Convert).centerText, L"Not all images");
-    // One of them is a photo: the photo's slices, dimmed, as they can't take both.
-    const auto mixed = core.ContentFor({ photo, a }, Ring::Convert);
-    EXPECT_NE(Find(mixed, L"to-jpg"), nullptr);
+    EXPECT_EQ(core.ContentFor({ a, b }, Ring::Reduce).centerText, L"Not all images");
+    // One of them is a photo: the photo's slices alone, dimmed, as they can't take both.
+    const auto mixed = core.ContentFor({ photo, a }, Ring::Reduce);
+    EXPECT_NE(Find(mixed, L"reduce-image-50"), nullptr);
+    EXPECT_EQ(Find(mixed, L"reduce-media-50"), nullptr);
     EXPECT_FALSE(AnyEnabled(mixed));
     EXPECT_EQ(mixed.centerText, L"Not all images");
 }
@@ -356,9 +389,19 @@ TEST(AppCore, ADropIsConvertedAndRecorded)
     EXPECT_EQ(core.panel.progress, (std::vector<std::wstring>{ L"Converting 2 files to JPG" }));
     EXPECT_TRUE(core.panel.cancel) << "its \u00d7 stops it";
 
+    EXPECT_EQ(core.tips, (std::vector<std::wstring>{ L"ShiftDrop: JPG on 2 file(s)..." }));
+
     auto done = core.NextDone();
     ASSERT_TRUE(done);
     const auto runId = done->runId;
+    {
+        // The first file to finish moved the bar, for this batch.
+        std::scoped_lock lock(core.posted->mutex);
+        ASSERT_FALSE(core.posted->progress.empty());
+        for (const auto& [token, permille] : core.posted->progress)
+            EXPECT_EQ(token, done->token);
+        EXPECT_EQ(core.posted->progress.back().second, 1000);
+    }
     core.OnBatchDone(std::move(done));
     ASSERT_EQ(core.panel.results.size(), 1u);
     const auto& result = core.panel.results[0];
@@ -474,6 +517,72 @@ TEST(AppCore, HowEachKindOfBatchIsCalled)
     core.m_preferences.naming = OutputNaming::Subfolder;
     title(Finished(BatchKind::Convert, L"JPG", { Ok(a, b) }));
     EXPECT_EQ(core.panel.results.back().subtitle.substr(0, 10), L"Saved in a") << Narrow(core.panel.results.back().subtitle);
+
+    // Files dragged out of an app have their outputs in a folder of the user's.
+    core.m_preferences.naming = OutputNaming::Parentheses;
+    auto saved = Finished(BatchKind::Convert, L"JPG", { Ok(a, b) });
+    saved->savedTo = dir / L"Pictures";
+    title(std::move(saved));
+    EXPECT_EQ(core.panel.results.back().subtitle, L"Saved to Pictures \u00b7 Undo from History");
+}
+
+// The panel's \u00d7, before the workers get to it: every file is skipped and nothing is made.
+TEST(AppCore, TheCrossStopsTheBatch)
+{
+    TempDir dir;
+    Core core(dir);
+    const auto a = dir / L"a.png", b = dir / L"b.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(a, 8, 8)));
+    ASSERT_TRUE(SUCCEEDED(WritePng(b, 8, 8)));
+    std::promise<void> go;
+    const auto wait = go.get_future().share();
+    for (int i = 0; i < 2; ++i)   // both workers are busy
+        core.m_lanes->For(JobLane::Pool).Submit([wait](std::stop_token) { wait.wait(); });
+    core.Drop({ a, b }, L"to-jpg");
+    ASSERT_TRUE(core.panel.cancel);
+    core.panel.cancel();
+    go.set_value();
+    auto done = core.NextDone();
+    ASSERT_TRUE(done);
+    EXPECT_TRUE(done->cancelled);
+    core.OnBatchDone(std::move(done));
+    ASSERT_EQ(core.panel.results.size(), 1u);
+    EXPECT_EQ(core.panel.results[0].title, L"Cancelled");
+    EXPECT_TRUE(core.m_lastOutputs.empty());
+    EXPECT_EQ(CountFiles(dir, L".jpg"), 0u);
+}
+
+// What an editor opens on is made by a batch first (its pages laid out): the editor gets it, the panel
+// says it is ready, and History doesn't keep it.
+TEST(AppCore, ABatchForAnEditor)
+{
+    TempDir dir;
+    Core core(dir);
+    const auto a = dir / L"a.png", bad = dir / L"bad.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(a, 8, 8)));
+    WriteText(bad, "not a picture");
+    const auto* recipe = core.m_recipes.Find("to-jpg");
+    ASSERT_NE(recipe, nullptr);
+    int opened = 0;
+    const auto then = [&](const BatchResult& batch) { opened += static_cast<int>(batch.files.size()); };
+    core.StartBatch(*recipe, { a }, nullptr, then);
+    auto done = core.NextDone();
+    ASSERT_TRUE(done);
+    EXPECT_EQ(done->runId, 0);
+    core.OnBatchDone(std::move(done));
+    EXPECT_EQ(opened, 1);
+    ASSERT_EQ(core.panel.results.size(), 1u);
+    EXPECT_EQ(core.panel.results[0].title, L"a.png is ready to edit");
+    EXPECT_EQ(core.m_lastOutputs, (std::vector<std::wstring>{ a })) << "a click shows the document";
+
+    // One that failed is also reported as any run's is.
+    core.StartBatch(*recipe, { bad }, nullptr, then);
+    done = core.NextDone();
+    ASSERT_TRUE(done);
+    core.OnBatchDone(std::move(done));
+    EXPECT_EQ(opened, 2);
+    EXPECT_EQ(core.panel.results.back().outcome, TopPanel::Outcome::Failure);
+    EXPECT_TRUE(core.m_history->RecentRuns(10).empty());
 }
 
 TEST(AppCore, CancelledIsNotAFailure)
@@ -504,6 +613,18 @@ TEST(AppCore, ALongJobAlsoNotifies)
     ASSERT_EQ(core.toasts.size(), 1u);
     EXPECT_TRUE(core.toasts[0].failed);
     EXPECT_EQ(core.toasts[0].text, L"the disk is full");
+    EXPECT_TRUE(core.warned);
+
+    // Several outputs are summed up; without toasts, the details say how to undo.
+    const std::vector<FileOutcome> made = { Ok(dir / L"a.png", dir / L"a.jpg"), Ok(dir / L"b.png", dir / L"b.jpg"), Ok(dir / L"c.png", dir / L"c.jpg") };
+    batch = Finished(BatchKind::Convert, L"JPG", made);
+    batch->started -= std::chrono::minutes(2);
+    core.OnBatchDone(std::move(batch));
+    ASSERT_EQ(core.toasts.size(), 2u);
+    EXPECT_FALSE(core.toasts[1].failed);
+    EXPECT_FALSE(core.warned);
+    EXPECT_EQ(core.toasts[1].text, toast::Summary({ L"a.jpg", L"b.jpg", L"c.jpg" }, L"next to the originals"));
+    EXPECT_EQ(core.balloon, L"a.jpg\nb.jpg\nc.jpg\nUndo: tray menu > History");
 }
 
 TEST(AppCore, FileActionsGoToTheirWindows)
@@ -520,13 +641,65 @@ TEST(AppCore, FileActionsGoToTheirWindows)
     core.Drop({ a }, L"move");
     EXPECT_EQ(core.folderAsked, 1);
     EXPECT_TRUE(core.panel.progress.empty());
-    // Rename asks for the names.
+    // Rename asks for the names; until they come, nothing happens.
     core.Drop({ a }, L"rename");
     EXPECT_EQ(core.toRename, (std::vector<std::wstring>{ a }));
+    EXPECT_TRUE(core.panel.progress.empty());
     EXPECT_EQ(core.panel.hidden, 2) << "the panel makes way for both windows";
     // A slice that is gone: the panel goes too.
     core.Drop({ a }, L"no-such-slice");
     EXPECT_EQ(core.panel.hidden, 3);
     EXPECT_TRUE(core.m_history->RecentRuns(10).empty());
     EXPECT_TRUE(PathExists(a));
+}
+
+// Once the folder or the names are there, the work is a batch like any other. (What it does to the
+// files is FileMove's, and is tested there.)
+TEST(AppCore, MoveRenameAndDuplicateAreBatches)
+{
+    TempDir dir;
+    Core core(dir);
+    const auto a = dir / L"a.txt", b = dir / L"b.txt", c = dir / L"c.txt";
+    for (const auto& path : { a, b, c })
+        WriteText(path, "x");
+    core.pick = dir / L"Pictures";
+    std::filesystem::create_directories(std::filesystem::path(core.pick));
+    core.Drop({ a }, L"move");
+    EXPECT_EQ(core.panel.progress.back(), L"Moving 1 item to Pictures");
+    auto done = core.NextDone();
+    ASSERT_TRUE(done);
+    EXPECT_EQ(done->kind, BatchKind::Move);
+    EXPECT_EQ(done->label, L"Pictures");
+    ASSERT_EQ(done->files.size(), 1u);
+    EXPECT_EQ(done->files[0].source, a);
+
+    core.Drop({ b }, L"rename");
+    ASSERT_TRUE(core.rename);
+    core.rename({ Rename{ b, dir / L"renamed.txt" } });
+    EXPECT_EQ(core.panel.progress.back(), L"Renaming 1 item");
+    done = core.NextDone();
+    ASSERT_TRUE(done);
+    EXPECT_EQ(done->kind, BatchKind::Rename);
+    ASSERT_EQ(done->files.size(), 1u);
+    EXPECT_EQ(done->files[0].source, b);
+
+    core.Drop({ c }, L"duplicate");
+    EXPECT_EQ(core.panel.progress.back(), L"Duplicating 1 file");
+    done = core.NextDone();
+    ASSERT_TRUE(done);
+    EXPECT_EQ(done->kind, BatchKind::Duplicate);
+    EXPECT_TRUE(done->files[0].result.ok) << Narrow(done->files[0].result.error);
+}
+
+TEST(AppCore, DraggedFilesThatWereNotTakenRunNothing)
+{
+    TempDir dir;
+    Core core(dir);
+    const auto a = dir / L"a.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(a, 8, 8)));
+    core.dragged = true;
+    core.Drop({ a }, L"to-jpg");
+    EXPECT_EQ(core.prepared, 1);
+    EXPECT_TRUE(core.panel.progress.empty());
+    EXPECT_TRUE(core.m_history->RecentRuns(10).empty());
 }

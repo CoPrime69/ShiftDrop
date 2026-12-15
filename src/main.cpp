@@ -81,7 +81,7 @@ namespace sd
         // File actions that hand the files themselves to something else (the clipboard, the Float
         // shelf, the share sheet, a terminal): for files dragged out of an app they get a copy kept in
         // the output folder, since the drop folder is deleted when the job ends.
-        [[maybe_unused]] bool HandsFilesOn(const Recipe& recipe)   // unused in the placeholder build
+        bool HandsFilesOn(const Recipe& recipe)
         {
             if (recipe.steps.size() != 1)
                 return false;
@@ -175,7 +175,7 @@ namespace sd
             if (!m_hwnd)
                 return false;
             m_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
-            m_posts.progress = [hwnd = m_hwnd.get()](uint64_t token, int permille) {
+            m_posts.progress = [hwnd = m_hwnd.get()](uint64_t token, int64_t permille) {
                 PostMessageW(hwnd, msg::BatchProgress, static_cast<WPARAM>(token), static_cast<LPARAM>(permille));
             };
             m_posts.done = [hwnd = m_hwnd.get()](std::unique_ptr<BatchResult> done) { PostBatch(hwnd, std::move(done)); };

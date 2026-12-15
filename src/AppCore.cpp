@@ -416,7 +416,7 @@ namespace sd
                 const double batchDone = state->Progress(i, 1.0);
                 const size_t left = state->remaining.fetch_sub(1) - 1;
                 if (left > 0)
-                    state->notify.progress(token, static_cast<int>(batchDone * 1000));
+                    state->notify.progress(token, static_cast<int64_t>(batchDone * 1000));
                 else   // last file of the batch
                 {
                     if (history)
