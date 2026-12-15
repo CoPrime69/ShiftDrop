@@ -11,9 +11,10 @@
 // Questions a running job asks the user: the password of an archive, whether to print all of a
 // very long spreadsheet, whether to save every frame of a long GIF. The job runs on a worker; the
 // question is shown on the UI thread while the worker waits for the answer: in the app's own question
-// window (AskWindow.h, given to InstallUi), or else a TaskDialog with command links and Cancel and a
-// small masked box for a password. A question asked on the UI thread itself
-// (Normalize's "how loud?") goes through ChooseNow and is shown at once.
+// window (AskWindow.h on Windows, given to InstallUi), or else the platform's own (on Windows a
+// TaskDialog with command links and Cancel and a small masked box for a password: QuestionUi.h). A
+// question asked on the UI thread itself (Normalize's "how loud?") goes through ChooseNow and is
+// shown at once.
 //
 // It cannot deadlock: the UI thread never waits for a worker, questions are shown one at a time, and
 // the job's stop token (the × in the top panel, or quitting) closes an open question as Cancel and
@@ -88,6 +89,11 @@ namespace sd::ask
         std::function<int(HWND owner, const Question&, const std::function<void(HWND)>& shown)> choose;
         // IDOK with what was typed put straight into `password` (no other copy), or kCancel.
         std::function<int(const PasswordRequest&, Secret& password, const std::function<void(HWND)>& shown)> password;
+        // Closes a window it showed as Cancel, on the UI thread, when the job stops. Without it, the
+        // window gets WM_COMMAND IDCANCEL, as Windows' do; another platform's windows need this. It
+        // may come for a window that has just been answered and is gone, and twice for one window
+        // (the job's stop, then UninstallUi): both are no-ops.
+        std::function<void(HWND window)> close;
     };
 
     // The app calls this once on its UI thread: questions are then shown on that thread, through
@@ -103,4 +109,14 @@ namespace sd::ask
 
     // 1 -> "1st", 2 -> "2nd", 11 -> "11th", 23 -> "23rd".
     std::wstring Ordinal(uint64_t n);
+
+    // What the app's question window says when it asks for a password, the same on every platform:
+    // its heading, the line under it ("a.zip is protected. Enter its password to open it."), a
+    // retry's warning, the hint under the field, the field's name and the button that opens.
+    inline constexpr wchar_t kPasswordHeading[] = L"Password needed";
+    std::wstring PasswordText(const PasswordRequest& request);
+    inline constexpr wchar_t kPasswordWrong[] = L"That password didn\u2019t work. Try again.";
+    inline constexpr wchar_t kPasswordNote[] = L"It is used for this file only and never saved.";
+    inline constexpr wchar_t kPasswordField[] = L"Password";
+    inline constexpr wchar_t kPasswordOpen[] = L"Open";
 }

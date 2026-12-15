@@ -1,8 +1,9 @@
 #pragma once
-// The test helpers that need the platform's image codecs, Linux's side: pictures written and read
-// through the Linux image pipeline's codecs (src/platform/linux/ImageCodecs.h), where Windows uses WIC
-// (tests/platform/win/PlatformTestUtil.h). The sandbox worker isn't on Linux yet. Only TestUtil.h
-// includes this, at its end, after the helpers these use (TempDir, ReadAll).
+// The test helpers that need the platform, Linux's side: pictures written and read through the Linux
+// image pipeline's codecs (src/platform/linux/ImageCodecs.h), where Windows uses WIC
+// (tests/platform/win/PlatformTestUtil.h), and the UI thread's loop for questions (Ask.h). The sandbox
+// worker isn't on Linux yet. Only TestUtil.h includes this, at its end, after the helpers these use
+// (TempDir, ReadAll).
 #include "FileIo.h"
 #include "formats/Pixels.h"
 #include "platform/linux/ImageCodecs.h"
@@ -14,11 +15,38 @@
 #include <unistd.h>
 #include <webp/decode.h>
 
+#include <glib.h>
+
+#include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 namespace sd::test
 {
+    // A window a test's own question window can hand Ask (Presenter's `shown`): on Linux a handle
+    // nothing looks into.
+    inline HWND TestQuestionWindow()
+    {
+        static int window = 0;
+        return reinterpret_cast<HWND>(&window);
+    }
+
+    // Turns the UI thread's GLib main context (the default one, which GTK runs) until `done` (or `ms`
+    // pass): what the app's UI thread does while a worker waits on it (Ask.h).
+    inline void PumpUiUntil(const std::atomic<bool>& done, int ms = 15000)
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        while (!done && std::chrono::steady_clock::now() < until)
+        {
+            while (g_main_context_iteration(nullptr, FALSE))
+            {
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
+
     // Writes a width x height 32bpp PNG with a gradient and a transparent left half. `noise` adds
     // per-pixel noise (opaque), so lossy encodes come out large, like a real photo. The same pixels
     // as on Windows.

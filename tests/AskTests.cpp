@@ -3,18 +3,17 @@
 #include "TestUtil.h"
 #include "Utf.h"
 
-#include <windows.h>
-
-#include <commctrl.h>
-
 #include <atomic>
 #include <chrono>
 #include <functional>
 #include <thread>
 
 using namespace sd;
+using namespace sd::test;
 
-// Questions a running job asks the user (src/Ask.h): a worker asks, the UI thread answers.
+// Questions a running job asks the user (src/Ask.h): a worker asks, the UI thread answers. The same on
+// every platform, through the app's own question window (ask::Presenter); the platform's own dialogs
+// are tested in tests/platform/win/WinAskTests.cpp.
 namespace
 {
     ask::Question Sample()
@@ -25,39 +24,6 @@ namespace
         q.choices = { { 1, L"One", {} }, { 2, L"Two", L"the second" } };
         q.unattended = 2;
         return q;
-    }
-
-    // Plays the user from another thread: waits for the window titled `title` (a dialog) and hands
-    // it to `act`. Gives up after 5 s.
-    std::jthread User(const wchar_t* title, std::function<void(HWND)> act)
-    {
-        return std::jthread([title, act = std::move(act)](std::stop_token own) {
-            for (int i = 0; i < 250 && !own.stop_requested(); ++i)
-            {
-                std::this_thread::sleep_for(std::chrono::milliseconds(20));
-                if (const HWND box = FindWindowW(nullptr, title))
-                {
-                    act(box);
-                    return;
-                }
-            }
-        });
-    }
-
-    // Runs the UI thread's message loop until `done` (or `ms` pass).
-    void PumpUntil(const std::atomic<bool>& done, int ms = 15000)
-    {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
-        while (!done && std::chrono::steady_clock::now() < until)
-        {
-            MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
-            MSG m;
-            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE))
-            {
-                TranslateMessage(&m);
-                DispatchMessageW(&m);
-            }
-        }
     }
 }
 
@@ -101,109 +67,6 @@ TEST(Ask, WithNoOneToAskTheJobDoesWhatItDidBefore)
     std::stop_source stop;
     stop.request_stop();
     EXPECT_EQ(ask::Choose(Sample(), stop.get_token()), ask::kCancel) << "a stopped job asks nothing";
-}
-
-TEST(Ask, AnswersComeFromTheUiThread)
-{
-    ask::InstallUi();
-    // On Windows the test runner has no Common Controls 6 (no manifest), so the TaskDialog can't
-    // open and the question comes back as Cancel; Wine's has one, and the "user" picks Two. Either
-    // way the question went from the worker to this thread and back.
-    std::atomic<bool> done{ false };
-    int answer = -1;
-    DWORD askedOn = 0;
-    auto user = User(L"Ask test", [](HWND box) { PostMessageW(box, TDM_CLICK_BUTTON, 2, 0); });
-    std::jthread worker([&] {
-        askedOn = GetCurrentThreadId();
-        answer = ask::Choose(Sample(), {});
-        done = true;
-    });
-    PumpUntil(done);
-    worker.join();
-    user.request_stop();
-    EXPECT_TRUE(done);
-    EXPECT_NE(askedOn, GetCurrentThreadId());
-    EXPECT_TRUE(answer == ask::kCancel || answer == 2) << answer;
-
-    // A stop lets the worker go at once, without waiting for the UI thread.
-    std::stop_source stop;
-    done = false;
-    std::jthread stopped([&] {
-        answer = ask::Choose(Sample(), stop.get_token());
-        done = true;
-    });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    stop.request_stop();
-    stopped.join();
-    EXPECT_EQ(answer, ask::kCancel);
-    const std::atomic<bool> never{ false };
-    PumpUntil(never, 200);   // the question still queued is skipped, not shown
-
-    // After UninstallUi there is no one to ask again.
-    ask::UninstallUi();
-    EXPECT_EQ(ask::Choose(Sample(), {}), 2);
-}
-
-TEST(Ask, ChooseNowAsksOnTheCallingThread)
-{
-    // No one to ask, then the tests' answers: the same routes as Choose.
-    EXPECT_EQ(ask::ChooseNow(nullptr, Sample()), 2);
-    DWORD answeredOn = 0;
-    ask::SetAnswers([&](const ask::Question& q) {
-        answeredOn = GetCurrentThreadId();
-        return q.choices.front().id;
-    }, {});
-    EXPECT_EQ(ask::ChooseNow(nullptr, Sample()), 1);
-    EXPECT_EQ(answeredOn, GetCurrentThreadId());
-    ask::SetAnswers({}, {});
-
-    // With the UI: the TaskDialog opens on this thread at once (no worker, no queue). Without Common
-    // Controls 6 (the Windows test runner) it can't open and the answer is Cancel; under Wine the
-    // "user" picks Two.
-    ask::InstallUi();
-    auto user = User(L"Ask test", [](HWND box) { PostMessageW(box, TDM_CLICK_BUTTON, 2, 0); });
-    const int answer = ask::ChooseNow(nullptr, Sample());
-    user.request_stop();
-    ask::UninstallUi();
-    EXPECT_TRUE(answer == ask::kCancel || answer == 2) << answer;
-}
-
-TEST(Ask, ThePasswordBoxHandsOverWhatWasTyped)
-{
-    ask::InstallUi();
-    std::atomic<bool> done{ false };
-    bool ok = false;
-    std::wstring got, shown;
-    std::stop_source watchdog;   // never hang a test run: Cancel after 10 s
-    std::jthread worker([&] {
-        Secret password;
-        ok = ask::Password({ L"Ask test password", L"locked.zip", true }, password, watchdog.get_token());
-        got = password.View();
-        done = true;
-    });
-    // The user reads what the box says, types and presses OK.
-    auto user = User(L"Ask test password", [&](HWND box) {
-        wchar_t text[256]{};
-        GetWindowTextW(FindWindowExW(box, nullptr, L"Static", nullptr), text, 256);
-        shown = text;
-        SetWindowTextW(FindWindowExW(box, nullptr, L"Edit", nullptr), L"hunter2");
-        PostMessageW(box, WM_COMMAND, IDOK, 0);
-    });
-    std::jthread timeout([&](std::stop_token own) {
-        for (int i = 0; i < 1000 && !own.stop_requested() && !done; ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        if (!done)
-            watchdog.request_stop();
-    });
-    PumpUntil(done);
-    worker.join();
-    user.request_stop();
-    user.join();
-    ask::UninstallUi();
-    ASSERT_TRUE(ok) << "the box did not appear or did not answer";
-    EXPECT_EQ(got, L"hunter2");
-    EXPECT_NE(shown.find(L"locked.zip"), std::wstring::npos) << Narrow(shown);
-    EXPECT_NE(shown.find(L"didn't work"), std::wstring::npos) << Narrow(shown);
 }
 
 // The question window's buttons: the choices, the first of them primary, and Cancel; one confirm
@@ -268,7 +131,7 @@ TEST(Ask, TheAppsQuestionWindowAnswers)
         got = password.View();
         done = true;
     });
-    PumpUntil(done);
+    PumpUiUntil(done);
     worker.join();
     auto wrong = Sample();
     wrong.heading = L"Wrong";
@@ -279,4 +142,119 @@ TEST(Ask, TheAppsQuestionWindowAnswers)
     EXPECT_TRUE(ok);
     EXPECT_EQ(got, L"hunter2");
     EXPECT_EQ(asked, 4);
+}
+
+// A job that stops while its question is on screen closes the app's window as Cancel, through the
+// presenter (Presenter::close), on the UI thread, and the worker goes at once.
+TEST(Ask, AStopClosesTheAppsQuestionWindow)
+{
+    std::atomic<bool> closed{ false }, onScreen{ false };
+    HWND closedWindow = nullptr;
+    const HWND window = TestQuestionWindow();
+    ask::Presenter presenter;
+    presenter.choose = [&](HWND, const ask::Question&, const std::function<void(HWND)>& shown) {
+        shown(window);
+        onScreen = true;
+        PumpUiUntil(closed, 5000);   // the window's own loop, until it is closed
+        return closed ? ask::kCancel : 1;
+    };
+    presenter.close = [&](HWND w) {
+        closedWindow = w;
+        closed = true;
+    };
+    ask::InstallUi(presenter);
+    std::stop_source stop;
+    std::atomic<bool> done{ false };
+    int answer = -5;
+    std::jthread worker([&] {
+        answer = ask::Choose(Sample(), stop.get_token());
+        done = true;
+    });
+    // Once the question is on screen, the job stops.
+    std::jthread stopper([&] {
+        for (int i = 0; i < 500 && !onScreen; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        stop.request_stop();
+    });
+    PumpUiUntil(done);
+    worker.join();
+    std::atomic<bool> settled{ false };
+    PumpUiUntil(settled, 100);
+    ask::UninstallUi();
+    EXPECT_TRUE(done);
+    EXPECT_EQ(answer, ask::kCancel);
+    EXPECT_TRUE(closed);
+    EXPECT_EQ(closedWindow, window);
+}
+
+// A question the UI thread gets to only after its job has stopped: the window is closed as soon as it
+// is shown, from the UI thread, and the worker had already gone.
+TEST(Ask, AQuestionShownAfterItsJobStoppedClosesAtOnce)
+{
+    std::atomic<bool> closed{ false }, workerDone{ false };
+    std::thread::id closedOn;
+    const HWND window = TestQuestionWindow();
+    std::stop_source stop;
+    ask::Presenter presenter;
+    presenter.choose = [&](HWND, const ask::Question&, const std::function<void(HWND)>& shown) {
+        stop.request_stop();   // the job stops just before its window appears
+        for (int i = 0; i < 500 && !workerDone; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        shown(window);
+        PumpUiUntil(closed, 5000);
+        return closed ? ask::kCancel : 1;
+    };
+    presenter.close = [&](HWND w) {
+        closedOn = std::this_thread::get_id();
+        if (w == window)
+            closed = true;
+    };
+    ask::InstallUi(presenter);
+    int answer = -5;
+    std::jthread worker([&] {
+        answer = ask::Choose(Sample(), stop.get_token());
+        workerDone = true;
+    });
+    PumpUiUntil(closed);
+    worker.join();
+    ask::UninstallUi();
+    EXPECT_EQ(answer, ask::kCancel);
+    EXPECT_TRUE(closed);
+    EXPECT_EQ(closedOn, std::this_thread::get_id()) << "closed on the UI thread";
+}
+
+// Quitting (UninstallUi, on the UI thread) while a question is open closes its window as Cancel, and
+// the worker gets Cancel.
+TEST(Ask, QuittingClosesAnOpenQuestion)
+{
+    std::atomic<bool> closed{ false }, done{ false };
+    const HWND window = TestQuestionWindow();
+    ask::Presenter presenter;
+    presenter.choose = [&](HWND, const ask::Question&, const std::function<void(HWND)>& shown) {
+        shown(window);
+        ask::UninstallUi();   // Quit, chosen while the question is on screen
+        PumpUiUntil(closed, 5000);
+        return closed ? ask::kCancel : 1;
+    };
+    presenter.close = [&](HWND w) { closed = closed || w == window; };
+    ask::InstallUi(presenter);
+    int answer = -5;
+    std::jthread worker([&] {
+        answer = ask::Choose(Sample(), {});
+        done = true;
+    });
+    PumpUiUntil(done);
+    worker.join();
+    EXPECT_TRUE(closed);
+    EXPECT_EQ(answer, ask::kCancel);
+    EXPECT_EQ(ask::Choose(Sample(), {}), 2) << "no one to ask any more";
+}
+
+// What the question window says for a password, the same in every platform's window.
+TEST(Ask, ThePasswordWindowsWords)
+{
+    EXPECT_EQ(ask::PasswordText({ L"Archive", L"holiday photos.zip", false }), L"holiday photos.zip is protected. Enter its password to open it.");
+    EXPECT_EQ(std::wstring(ask::kPasswordHeading), L"Password needed");
+    EXPECT_EQ(std::wstring(ask::kPasswordWrong), L"That password didn’t work. Try again.");
+    EXPECT_EQ(std::wstring(ask::kPasswordOpen), L"Open");
 }

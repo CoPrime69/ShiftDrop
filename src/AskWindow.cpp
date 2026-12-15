@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 
 namespace sd
 {
@@ -80,17 +79,17 @@ namespace sd
         private:
             void CreateChildren() override
             {
-                const std::wstring heading = m_password ? std::wstring(L"Password needed") : m_question->heading;
+                const std::wstring heading = m_password ? std::wstring(ask::kPasswordHeading) : m_question->heading;
                 m_heading = Label(heading.c_str(), TextRole::Question);
-                std::wstring text = m_password ? std::format(L"{} is protected. Enter its password to open it.", m_password->file) : m_question->text;
+                std::wstring text = m_password ? ask::PasswordText(*m_password) : m_question->text;
                 m_text = Label(text.c_str(), TextRole::Body);
                 if (m_password)
                 {
-                    m_field = TextField(kIdPassword, ES_PASSWORD, L"Password");
+                    m_field = TextField(kIdPassword, ES_PASSWORD, ask::kPasswordField);
                     SendMessageW(m_field, EM_LIMITTEXT, Secret::kCapacity, 0);
-                    Describe(m_field, L"Password", text);
-                    m_error = Label(m_password->wrong ? L"That password didn\u2019t work. Try again." : L"", TextRole::Error);
-                    m_note = Label(L"It is used for this file only and never saved.", TextRole::Hint);
+                    Describe(m_field, ask::kPasswordField, text);
+                    m_error = Label(m_password->wrong ? ask::kPasswordWrong : L"", TextRole::Error);
+                    m_note = Label(ask::kPasswordNote, TextRole::Hint);
                 }
                 else if (m_question->pickOne)
                     for (size_t i = 0; i < m_question->choices.size(); ++i)
@@ -129,7 +128,7 @@ namespace sd
                 static const ask::Question kPassword = [] {
                     ask::Question q;
                     q.pickOne = true;
-                    q.confirm = L"Open";
+                    q.confirm = ask::kPasswordOpen;
                     return q;
                 }();
                 return m_password ? &kPassword : m_question;

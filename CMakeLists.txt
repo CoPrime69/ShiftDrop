@@ -102,6 +102,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/Errors.cpp
   src/platform/win/Ini.cpp
   src/platform/win/Process.cpp
+  src/platform/win/QuestionUi.cpp
   src/platform/win/RecycleBin.cpp
   src/platform/win/SecureWipe.cpp
   src/platform/win/SettingsPath.cpp
@@ -454,6 +455,7 @@ if(SHIFTDROP_TESTS)
     tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Linux
     # Cases that need Windows (Win32 calls, COM streams, Windows paths, every feature module); Linux
     # has its own in tests/platform/linux
+    tests/platform/win/WinAskTests.cpp
     tests/platform/win/WinFormatsTests.cpp
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp

@@ -49,6 +49,7 @@ add_library(shiftdrop_core STATIC
   src/Accent.cpp
   src/Action.cpp
   src/AppVersion.cpp
+  src/Ask.cpp
   src/ErrorText.cpp
   src/Features.cpp
   src/FileMoveRuns.cpp
@@ -135,6 +136,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/PathUtil.cpp
   src/platform/linux/Png.cpp
   src/platform/linux/Process.cpp
+  src/platform/linux/QuestionUi.cpp
   src/platform/linux/RecycleBin.cpp
   src/platform/linux/Resize.cpp
   src/platform/linux/SecureWipe.cpp
@@ -178,6 +180,7 @@ if(SHIFTDROP_TESTS)
   add_executable(shiftdrop_tests
     tests/TestMain.cpp
     tests/AccentTests.cpp
+    tests/AskTests.cpp
     tests/FormatsTests.cpp
     tests/HelperTests.cpp
     tests/HistoryTests.cpp
