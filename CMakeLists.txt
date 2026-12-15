@@ -102,6 +102,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/Errors.cpp
   src/platform/win/FileNames.cpp
   src/platform/win/Ini.cpp
+  src/platform/win/MoveItems.cpp   # Move and Rename, through the shell
   src/platform/win/Process.cpp
   src/platform/win/QuestionUi.cpp
   src/platform/win/RecycleBin.cpp
@@ -116,7 +117,6 @@ add_library(shiftdrop_core STATIC
   src/Ffmpeg.cpp
   src/FileActions.cpp
   src/FileMove.cpp
-  src/FileMoveRuns.cpp
   src/Hash.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp   # what the History window shows: search, filters, row states
@@ -446,6 +446,7 @@ if(SHIFTDROP_TESTS)
     tests/FillSignTests.cpp
     tests/BenchTests.cpp
     tests/FileActionsTests.cpp
+    tests/FileMoveTests.cpp
     tests/RenameTests.cpp
     tests/ToastTests.cpp
     tests/FfmpegComponentsTests.cpp
@@ -461,7 +462,6 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
-    tests/platform/win/WinPipelineTests.cpp
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp

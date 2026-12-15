@@ -52,7 +52,7 @@ add_library(shiftdrop_core STATIC
   src/Ask.cpp
   src/ErrorText.cpp
   src/Features.cpp
-  src/FileMoveRuns.cpp
+  src/FileMove.cpp
   src/FormatText.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp
@@ -135,6 +135,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/ImageFiles.cpp
   src/platform/linux/ImagePipeline.cpp
   src/platform/linux/Ini.cpp
+  src/platform/linux/MoveItems.cpp
   src/platform/linux/Jpeg.cpp
   src/platform/linux/Log.cpp
   src/platform/linux/Modules.cpp
@@ -194,6 +195,7 @@ if(SHIFTDROP_TESTS)
     tests/OutputPathTests.cpp
     tests/PipelineTests.cpp
     tests/RecipeTests.cpp
+    tests/FileMoveTests.cpp
     tests/RenameTests.cpp
     tests/SettingsTests.cpp
     tests/ToastTests.cpp
@@ -209,6 +211,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/linux/LinuxHelperTests.cpp
     tests/platform/linux/LinuxHistoryTests.cpp
     tests/platform/linux/LinuxImageTests.cpp
+    tests/platform/linux/LinuxMoveTests.cpp
     tests/platform/linux/LinuxOutputPathTests.cpp
     tests/platform/linux/LinuxPipelineTests.cpp
     tests/platform/linux/LinuxPlatformTests.cpp
