@@ -115,6 +115,7 @@ namespace sd
         void OnDragPicture(const RECT* aroundCursor) override;
 
     private:
+        friend struct WheelPictures;   // the tests of how it looks set its state and draw it
         enum class Mode { Hidden, Probe, Wheel, Closing };
         static constexpr int kOutside = wheel::kOutside;
         static constexpr int kCenter = wheel::kCentre;
@@ -122,6 +123,7 @@ namespace sd
         static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
         void SetMode(Mode mode);
         void Layout(POINT screenPt, int rings);
+        float Measure(int rings);          // the window's and the rings' sizes at m_scale; returns the tiles' outer edge, px
         void EnsureRings(int rings);       // grows the window (around the same centre) for two rings
         void Arrange(int page);            // m_layout and m_shown for m_content
         int HitTest(POINT screenPt) const;

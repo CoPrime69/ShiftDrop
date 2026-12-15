@@ -209,14 +209,8 @@ namespace sd
         EnsureTextFormats();
         m_tileCache.clear();
 
-        const float s = m_scale;
-        m_windowRings = std::clamp(rings, 1, 2);
-        m_tileIn = std::round(wheel::kInnerInDip * s);
-        m_inner = std::round(wheel::kCentreDip * s);
-        const float extent = std::round(wheel::RingBand(m_windowRings - 1).outer * s);
-        const int half = static_cast<int>(std::ceil(extent + kMarginDip * s));
-        m_size = SIZE{ 2 * half, 2 * half };
-        m_c = D2D1::Point2F(static_cast<float>(half), static_cast<float>(half));
+        const float extent = Measure(rings), s = m_scale;
+        const int half = m_size.cx / 2;
         // Near a screen edge the wheel moves in so every tile stays on screen (the window's shadow
         // margin may still hang over the edge). The cursor is then no longer on the centre, so
         // PointerSlot treats the opening spot as the centre until the cursor moves: dropping without
@@ -225,6 +219,19 @@ namespace sd
         m_shifted = centre.x != m_openPt.x || centre.y != m_openPt.y;
         m_edgeGuard = m_edgeGuard || m_shifted;
         m_origin = POINT{ centre.x - half, centre.y - half };
+    }
+
+    float Overlay::Measure(int rings)
+    {
+        const float s = m_scale;
+        m_windowRings = std::clamp(rings, 1, 2);
+        m_tileIn = std::round(wheel::kInnerInDip * s);
+        m_inner = std::round(wheel::kCentreDip * s);
+        const float extent = std::round(wheel::RingBand(m_windowRings - 1).outer * s);
+        const int half = static_cast<int>(std::ceil(extent + kMarginDip * s));
+        m_size = SIZE{ 2 * half, 2 * half };
+        m_c = D2D1::Point2F(static_cast<float>(half), static_cast<float>(half));
+        return extent;
     }
 
     POINT Overlay::ClampCentre(POINT pt, float extentPx) const

@@ -323,6 +323,9 @@ jobs:
             if ($LASTEXITCODE) { throw "ctest -N failed: $out" }
             [int](($out | Select-String 'Total Tests: (\d+)').Matches[0].Groups[1].Value)
           }
+          # The wheel's pictures that came out different from the recorded ones (WinWheelDrawingTests.cpp).
+          $env:SHIFTDROP_WHEEL_DIFFERENT = "$env:GITHUB_WORKSPACE\wheel-different"
+          New-Item -ItemType Directory -Force $env:SHIFTDROP_WHEEL_DIFFERENT | Out-Null
           $total = Count @()
           $counts = 1..3 | ForEach-Object { Count @('-I', "$_,$total,3") }
           if (($counts | Measure-Object -Sum).Sum -ne $total) { throw "The shards cover $($counts -join ' + ') tests, not all $total" }
@@ -331,6 +334,13 @@ jobs:
           $result = if ($code) { 'FAILED' } else { 'passed' }
           "Shard ${{ matrix.shard }} of 3: $($counts[${{ matrix.shard }} - 1]) of the $total tests, $result" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           exit $code
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ failure() }}
+        with:
+          name: wheel-different-${{ matrix.shard }}
+          path: wheel-different
+          if-no-files-found: ignore
 
   # Builds the installer from the build job's exes (as soon as they are uploaded) with the same
   # ffmpeg.exe, runs the installer smoke test and uploads the installer and the exe.

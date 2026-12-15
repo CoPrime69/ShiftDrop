@@ -470,6 +470,13 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
+    tests/platform/win/WinWheelDrawingTests.cpp
+    # The wheel itself, which is the app's: how it looks is compared with recorded pictures.
+    src/Accessibility.cpp
+    src/Canvas.cpp
+    src/Overlay.cpp
+    src/PanelWindow.cpp
+    src/Theme.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})
   # tests: TestUtil.h for the test files in tests/platform/win. tests/platform/win: TestUtil.h's
@@ -477,9 +484,10 @@ if(SHIFTDROP_TESTS)
   target_include_directories(shiftdrop_tests PRIVATE tests tests/platform/win)
   # What the bundled ffmpeg.exe is built with; FfmpegComponentsTests checks it covers every argument builder.
   target_compile_definitions(shiftdrop_tests PRIVATE SHIFTDROP_FFMPEG_COMPONENTS="${CMAKE_SOURCE_DIR}/scripts/ffmpeg-components.txt"
-    SHIFTDROP_VERSION_FILE="${CMAKE_SOURCE_DIR}/VERSION")   # VersionTests reads it
+    SHIFTDROP_VERSION_FILE="${CMAKE_SOURCE_DIR}/VERSION"   # VersionTests reads it
+    SHIFTDROP_WHEEL_PICTURES="${CMAKE_SOURCE_DIR}/tests/platform/win/wheel")
   # ws2_32: only the sandbox test's probe (a socket that must fail inside the AppContainer).
-  target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core shiftdrop_winrt GTest::gtest ws2_32)
+  target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core shiftdrop_winrt GTest::gtest ws2_32 d2d1 dwrite dwmapi shcore gdi32 uiautomationcore oleacc)
   include(GoogleTest)
   # The MediaEngine tests run the real ffmpeg.exe when there is one; they are skipped otherwise.
   if(EXISTS "${SHIFTDROP_ENGINES_DIR}/ffmpeg.exe")
