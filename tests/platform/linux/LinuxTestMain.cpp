@@ -39,11 +39,14 @@ namespace
             setenv("XDG_CACHE_HOME", (path / ".cache").c_str(), 1);
             // Nor the user's running desktop: GIO uses only the local filesystem (not the gvfs daemons,
             // which it reaches over the session bus), GSettings keeps its values in memory, and a session
-            // bus is looked for at a socket that isn't there. (Left unset, GLib would find the real one
-            // in $XDG_RUNTIME_DIR.)
+            // bus is looked for at a socket that isn't there. $XDG_RUNTIME_DIR, where GLib would find
+            // the real one when the address is unset, is a folder of the test's own as well.
             setenv("GIO_USE_VFS", "local", 1);
             setenv("GSETTINGS_BACKEND", "memory", 1);
             setenv("DBUS_SESSION_BUS_ADDRESS", ("unix:path=" + (path / "no-session-bus").string()).c_str(), 1);
+            std::filesystem::create_directories(path / "runtime", ec);
+            std::filesystem::permissions(path / "runtime", std::filesystem::perms::owner_all, ec);
+            setenv("XDG_RUNTIME_DIR", (path / "runtime").c_str(), 1);
         }
         ~ThrowawayHome()
         {

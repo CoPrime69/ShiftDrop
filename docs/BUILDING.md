@@ -454,11 +454,14 @@ or Clang 17 or later. On Fedora:
 sudo dnf install gcc-c++ clang cmake ninja-build git \
   sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel \
   turbojpeg-devel libpng-devel libtiff-devel giflib-devel libwebp-devel libavif-devel lunasvg-devel fontconfig-devel \
-  glib2-devel
+  glib2-devel dbus-daemon
 cmake --preset linux-gcc      # or linux-clang
 cmake --build --preset linux-gcc
 ctest --preset linux-gcc
 ```
+
+The tray, shortcut and desktop-settings tests start a D-Bus of their own with `dbus-daemon`, and skip
+without it.
 
 The Linux presets show only on Linux; `linux-ci` is CI's (Release, every compile through sccache).
 [src/platform/linux/Linux.cmake](../src/platform/linux/Linux.cmake) lists what the Linux build compiles:

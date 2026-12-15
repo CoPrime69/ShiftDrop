@@ -114,10 +114,15 @@ add_library(shiftdrop_core STATIC
   src/subtitles/Subtitles.cpp
   src/toast/ToastXml.cpp
   src/videotools/VideoTools.cpp
+  # The Linux app's ties to the desktop over D-Bus: the tray, global shortcuts, the portals
+  src/platform/linux/app/GlobalShortcuts.cpp
+  src/platform/linux/app/Portal.cpp
+  src/platform/linux/app/StatusNotifier.cpp
   # The Linux versions of Windows files (named after them) and of src/platform/win/
   src/platform/linux/AccentColour.cpp
   src/platform/linux/Bmp.cpp
   src/platform/linux/Clock.cpp
+  src/platform/linux/DesktopSettings.cpp
   src/platform/linux/Errors.cpp
   src/platform/linux/Ffmpeg.cpp
   src/platform/linux/FileIo.cpp
@@ -196,6 +201,7 @@ if(SHIFTDROP_TESTS)
     # Linux's own cases where the rules differ (POSIX paths, the XDG folders, no feature modules yet);
     # Windows' are in tests/platform/win
     tests/platform/linux/LinuxCodecTests.cpp
+    tests/platform/linux/LinuxDesktopTests.cpp
     tests/platform/linux/LinuxFfmpegTests.cpp
     tests/platform/linux/LinuxHelperTests.cpp
     tests/platform/linux/LinuxHistoryTests.cpp
@@ -204,6 +210,8 @@ if(SHIFTDROP_TESTS)
     tests/platform/linux/LinuxPipelineTests.cpp
     tests/platform/linux/LinuxPlatformTests.cpp
     tests/platform/linux/LinuxRecipeTests.cpp
+    tests/platform/linux/LinuxShortcutTests.cpp
+    tests/platform/linux/LinuxTrayTests.cpp
     tests/platform/linux/LinuxUndoTests.cpp
     tests/platform/linux/LinuxTestMain.cpp   # what TestMain.cpp needs from Windows' SandboxTests.cpp
   )

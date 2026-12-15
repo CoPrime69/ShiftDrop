@@ -138,6 +138,10 @@ declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Proce
   of picture on both; the pixels differ a little, as the resamplers and encoders do.
 - **Undo on Linux** sends outputs to the freedesktop.org Trash through GIO, as the file manager does, so
   they can be restored from Files.
+- **The desktop on Linux** is reached over D-Bus with GDBus, which comes with GLib. The tray icon is a
+  StatusNotifierItem whose menu (dbusmenu) is the shared `TrayMenu.h` model; global shortcuts and the
+  accent colour come from the desktop's portals (GlobalShortcuts, Settings). Their tests run against
+  stand-ins on a private bus of their own, never the desktop's.
 - **Linux's folders** follow XDG: settings in `~/.config/ShiftDrop`, history and recipes in
   `~/.local/share/ShiftDrop`, logs in `~/.local/state/ShiftDrop`, scratch files in
   `~/.cache/ShiftDrop/tmp` (on disk: Fedora's `/tmp` is in memory).
