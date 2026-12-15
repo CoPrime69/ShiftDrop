@@ -96,7 +96,8 @@ TEST(Move, AnItemGivenTwiceMovesOnce)
     const auto items = f.history->Items(runId);
     ASSERT_EQ(items.size(), 4u);
     EXPECT_EQ(items[0].status, status::Done);
-    EXPECT_EQ(items[0].output, In(target, "a.txt"));
+    EXPECT_EQ(items[0].output, outcomes[0].destination);
+    EXPECT_EQ(FileName(items[0].output), L"a.txt");   // not the whole path: Windows gives it without 8.3 names
 }
 
 TEST(Move, UndoRefusedWhenOriginalPlaceIsTaken)
