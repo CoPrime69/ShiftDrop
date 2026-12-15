@@ -100,6 +100,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
   src/platform/win/Errors.cpp
+  src/platform/win/FrameFiles.cpp
   src/platform/win/Ini.cpp
   src/platform/win/Process.cpp
   src/platform/win/QuestionUi.cpp

@@ -2,15 +2,12 @@
 #include "Ask.h"
 #include "ErrorText.h"
 #include "FormatText.h"
-#include "ImagePipeline.h"
-#include "Wic.h"
 #include "Log.h"
 #include "OutputPath.h"
 #include "PathUtil.h"
 #include "formats/Avif.h"
+#include "platform/FrameFiles.h"
 
-#include <shlwapi.h>
-#include <wil/resource.h>
 #include <webp/encode.h>
 #include <webp/mux.h>
 
@@ -18,8 +15,6 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
-
-using Microsoft::WRL::ComPtr;
 
 namespace sd::formats
 {
@@ -29,47 +24,6 @@ namespace sd::formats
 
         bool IsGif(const std::wstring& ext) { return ext == L".gif"; }
         bool IsTiff(const std::wstring& ext) { return ext == L".tif" || ext == L".tiff"; }
-
-        HRESULT OpenDecoder(IWICImagingFactory* factory, const std::wstring& path, ComPtr<IWICBitmapDecoder>& decoder)
-        {
-            return factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder);
-        }
-
-        // A small unsigned number from a metadata query ("/imgdesc/Left"), or `fallback`.
-        uint32_t Number(IWICMetadataQueryReader* reader, const wchar_t* name, uint32_t fallback)
-        {
-            if (!reader)
-                return fallback;
-            PROPVARIANT value;
-            PropVariantInit(&value);
-            if (FAILED(reader->GetMetadataByName(name, &value)))
-                return fallback;
-            uint32_t n = fallback;
-            switch (value.vt)
-            {
-            case VT_UI1: n = value.bVal; break;
-            case VT_UI2: n = value.uiVal; break;
-            case VT_UI4: n = value.ulVal; break;
-            case VT_BOOL: n = value.boolVal ? 1 : 0; break;
-            default: break;
-            }
-            PropVariantClear(&value);
-            return n;
-        }
-
-        ComPtr<IWICMetadataQueryReader> Metadata(IWICBitmapDecoder* decoder)
-        {
-            ComPtr<IWICMetadataQueryReader> reader;
-            decoder->GetMetadataQueryReader(&reader);
-            return reader;
-        }
-
-        ComPtr<IWICMetadataQueryReader> Metadata(IWICBitmapFrameDecode* frame)
-        {
-            ComPtr<IWICMetadataQueryReader> reader;
-            frame->GetMetadataQueryReader(&reader);
-            return reader;
-        }
 
         // Browsers show a GIF frame with no delay, or 10 ms, for 100 ms; so do we.
         int GifDelayMs(uint32_t hundredths) { return hundredths <= 1 ? 100 : static_cast<int>(hundredths) * 10; }
@@ -98,16 +52,6 @@ namespace sd::formats
                 const uint32_t x0 = std::min(left, canvas.width), x1 = std::min(canvas.width, left + width);
                 std::fill(row + static_cast<size_t>(x0) * 4, row + static_cast<size_t>(x1) * 4, uint8_t{ 0 });
             }
-        }
-
-        HRESULT WriteBytes(const std::wstring& path, const uint8_t* data, size_t size, DWORD create)
-        {
-            ComPtr<IStream> stream;
-            RETURN_IF_FAILED(SHCreateStreamOnFileEx(path.c_str(), STGM_WRITE | STGM_SHARE_DENY_WRITE | create, FILE_ATTRIBUTE_NORMAL, TRUE,
-                                                    nullptr, &stream));
-            ULONG written = 0;
-            RETURN_IF_FAILED(stream->Write(data, static_cast<ULONG>(size), &written));
-            return written == size ? stream->Commit(STGC_DEFAULT) : HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
         }
 
         // Animated WebP through libwebp's WebPAnimEncoder (which also trims each frame to what changed).
@@ -175,53 +119,6 @@ namespace sd::formats
             WebPConfig m_config{};
             int m_timestamp = 0;
         };
-
-        // A multi-page TIFF through WIC, one page at a time.
-        class TiffPages
-        {
-        public:
-            HRESULT Open(IWICImagingFactory* factory, const std::wstring& path)
-            {
-                m_factory = factory;
-                RETURN_IF_FAILED(SHCreateStreamOnFileEx(path.c_str(), STGM_WRITE | STGM_SHARE_DENY_WRITE | STGM_CREATE, FILE_ATTRIBUTE_NORMAL,
-                                                        TRUE, nullptr, &m_stream));
-                RETURN_IF_FAILED(factory->CreateEncoder(GUID_ContainerFormatTiff, nullptr, &m_encoder));
-                return m_encoder->Initialize(m_stream.Get(), WICBitmapEncoderNoCache);
-            }
-
-            HRESULT Add(const Image& page)
-            {
-                ComPtr<IWICBitmapFrameEncode> frame;
-                ComPtr<IPropertyBag2> options;
-                RETURN_IF_FAILED(m_encoder->CreateNewFrame(&frame, &options));
-                RETURN_IF_FAILED(frame->Initialize(options.Get()));
-                RETURN_IF_FAILED(frame->SetSize(page.width, page.height));
-                WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
-                RETURN_IF_FAILED(frame->SetPixelFormat(&format));
-                ComPtr<IWICBitmapSource> pixels;
-                RETURN_IF_FAILED(ToWicBitmap(m_factory, page, pixels));
-                if (format != GUID_WICPixelFormat32bppBGRA)
-                {
-                    ComPtr<IWICFormatConverter> fit;
-                    RETURN_IF_FAILED(m_factory->CreateFormatConverter(&fit));
-                    RETURN_IF_FAILED(fit->Initialize(pixels.Get(), format, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeMedianCut));
-                    pixels = fit;
-                }
-                RETURN_IF_FAILED(frame->WriteSource(pixels.Get(), nullptr));
-                return frame->Commit();
-            }
-
-            HRESULT Finish()
-            {
-                RETURN_IF_FAILED(m_encoder->Commit());
-                return m_stream->Commit(STGC_DEFAULT);
-            }
-
-        private:
-            IWICImagingFactory* m_factory = nullptr;
-            ComPtr<IStream> m_stream;
-            ComPtr<IWICBitmapEncoder> m_encoder;
-        };
     }
 
     uint32_t FrameCount(const std::wstring& path)
@@ -229,86 +126,40 @@ namespace sd::formats
         const auto ext = LowerExtension(path);
         if (!IsGif(ext) && !IsTiff(ext))
             return 1;
-        auto factory = wic::Factory();
-        ComPtr<IWICBitmapDecoder> decoder;
-        UINT count = 0;
-        if (!factory || FAILED(OpenDecoder(factory.Get(), path, decoder)) || FAILED(decoder->GetFrameCount(&count)))
-            return 1;
-        return std::max<UINT>(count, 1);
+        return std::max<uint32_t>(platform::CountStoredFrames(path), 1);
     }
 
     HRESULT ForEachFrame(const std::wstring& path, std::stop_token stop, const FrameFn& each, std::wstring& error)
     {
-        auto factory = wic::Factory();
-        if (!factory)
-        {
-            error = L"WIC unavailable";
-            return REGDB_E_CLASSNOTREG;
-        }
-        ComPtr<IWICBitmapDecoder> decoder;
-        UINT count = 0;
-        HRESULT hr = OpenDecoder(factory.Get(), path, decoder);
-        if (SUCCEEDED(hr))
-            hr = decoder->GetFrameCount(&count);
-        if (FAILED(hr) || count == 0)
-        {
-            error = std::format(L"decode: {}", HResultText(FAILED(hr) ? hr : WINCODEC_ERR_BADIMAGE));
-            return FAILED(hr) ? hr : WINCODEC_ERR_BADIMAGE;
-        }
-        GUID container{};
-        decoder->GetContainerFormat(&container);
-        const bool gif = container == GUID_ContainerFormatGif;
-
+        // A TIFF's pages are pictures of their own; a GIF's frames are drawn onto its canvas in turn.
         Image canvas, saved;
-        if (gif)
-        {
-            const auto screen = Metadata(decoder.Get());
-            canvas.width = Number(screen.Get(), L"/logscrdesc/Width", 0);
-            canvas.height = Number(screen.Get(), L"/logscrdesc/Height", 0);
-        }
-        for (UINT i = 0; i < count; ++i)
-        {
-            if (stop.stop_requested())
-                return HRESULT_FROM_WIN32(ERROR_CANCELLED);
-            ComPtr<IWICBitmapFrameDecode> frame;
-            Image picture;
-            hr = decoder->GetFrame(i, &frame);
-            if (SUCCEEDED(hr))
-                hr = wic::CopyBgra(factory.Get(), frame.Get(), picture.width, picture.height, picture.bgra);
-            if (FAILED(hr))
-            {
-                error = std::format(L"frame {}: {}", i + 1, HResultText(hr));
-                return hr;
-            }
-            if (!gif)
-            {
-                if (!each(picture, i, count, 0))
-                    return S_OK;
-                continue;
-            }
-
-            const auto meta = Metadata(frame.Get());
-            const uint32_t left = Number(meta.Get(), L"/imgdesc/Left", 0), top = Number(meta.Get(), L"/imgdesc/Top", 0);
-            const uint32_t disposal = Number(meta.Get(), L"/grctlext/Disposal", 0);
-            const int delay = GifDelayMs(Number(meta.Get(), L"/grctlext/Delay", 0));
-            if (canvas.bgra.empty())
-            {
-                // A screen with no stated size is as big as what is drawn on it.
-                canvas.width = std::max(canvas.width, left + picture.width);
-                canvas.height = std::max(canvas.height, top + picture.height);
-                canvas.bgra.assign(static_cast<size_t>(canvas.width) * canvas.height * 4, 0);   // starts see-through
-            }
-            if (disposal == 3)
-                saved = canvas;
-            Draw(canvas, picture, left, top);
-            if (!each(canvas, i, count, delay))
-                return S_OK;
-            if (disposal == 2)
-                Clear(canvas, left, top, picture.width, picture.height);
-            else if (disposal == 3)
-                canvas = saved;
-        }
-        return S_OK;
+        return platform::ReadStoredFrames(
+            path, stop,
+            [&](const platform::StoredFrames& file, const platform::StoredFrame& stored, uint32_t i) {
+                const Image& picture = stored.picture;
+                if (!file.gif)
+                    return each(picture, i, file.count, 0);
+                const uint32_t left = stored.left, top = stored.top, disposal = stored.disposal;
+                const int delay = GifDelayMs(stored.delay);
+                if (canvas.bgra.empty())
+                {
+                    // A screen with no stated size is as big as what is drawn on it.
+                    canvas.width = std::max(file.screenWidth, left + picture.width);
+                    canvas.height = std::max(file.screenHeight, top + picture.height);
+                    canvas.bgra.assign(static_cast<size_t>(canvas.width) * canvas.height * 4, 0);   // starts see-through
+                }
+                if (disposal == 3)
+                    saved = canvas;
+                Draw(canvas, picture, left, top);
+                if (!each(canvas, i, file.count, delay))
+                    return false;
+                if (disposal == 2)
+                    Clear(canvas, left, top, picture.width, picture.height);
+                else if (disposal == 3)
+                    canvas = saved;
+                return true;
+            },
+            error);
     }
 
     uint32_t FrameStep(uint32_t count)
@@ -379,9 +230,9 @@ namespace sd::formats
                 progress(static_cast<double>(index + 1) / count);
         };
 
-        auto factory = wic::Factory();
-        if (!factory)
-            return out.Fail(L"WIC unavailable");
+        platform::FramePictureWriter writer;
+        if (const auto missing = writer.Missing(); !missing.empty())
+            return out.Fail(missing);
         std::wstring error;
         uint32_t frames = 0;
         HRESULT failed = S_OK;
@@ -411,25 +262,30 @@ namespace sd::formats
                 std::vector<uint8_t> bytes;
                 if (webp ? !webpAnim.Finish(bytes) : FAILED(avif.Finish(bytes, error)))
                     stopWith(E_FAIL, webp ? webpAnim.Error() : error);
-                else if (const HRESULT w = WriteBytes(out.Path(), bytes.data(), bytes.size(), STGM_CREATE); FAILED(w))
-                    stopWith(w, std::format(L"write: {}", HResultText(w)));
+                else
+                {
+                    std::wstring why;
+                    if (const HRESULT w = platform::WriteWholeFile(out.Path(), bytes, why); FAILED(w))
+                        stopWith(w, std::format(L"write: {}", why.empty() ? HResultText(w) : why));
+                }
             }
         }
         else if (kind == FramesOutput::Pages)
         {
-            TiffPages tiff;
-            if (const HRESULT o = tiff.Open(factory.Get(), out.Path()); FAILED(o))
-                return out.Fail(std::format(L"encode: {}", HResultText(o)));
+            platform::TiffPagesWriter tiff(writer);   // closes the file here, before it is renamed or deleted
+            std::wstring why;
+            if (const HRESULT o = tiff.Open(out.Path(), why); FAILED(o))
+                return out.Fail(std::format(L"encode: {}", why.empty() ? HResultText(o) : why));
             hr = ForEachFrame(source, stop, [&](const Image& frame, uint32_t index, uint32_t count, int) {
-                if (const HRESULT a = tiff.Add(frame); FAILED(a))
-                    return stopWith(a, std::format(L"{} {}: {}", word, index + 1, HResultText(a)));
+                if (const HRESULT a = tiff.Add(frame, why); FAILED(a))
+                    return stopWith(a, std::format(L"{} {}: {}", word, index + 1, why.empty() ? HResultText(a) : why));
                 ++frames;
                 report(index, count);
                 return !stop.stop_requested();
             }, error);
             if (SUCCEEDED(hr) && SUCCEEDED(failed) && !stop.stop_requested())
-                if (const HRESULT f = tiff.Finish(); FAILED(f))
-                    stopWith(f, std::format(L"encode: {}", HResultText(f)));
+                if (const HRESULT f = tiff.Finish(why); FAILED(f))
+                    stopWith(f, std::format(L"encode: {}", why.empty() ? HResultText(f) : why));
         }
         else
         {
@@ -441,16 +297,10 @@ namespace sd::formats
                     return !stop.stop_requested();
                 }
                 const int digits = std::max(2, static_cast<int>(std::to_wstring(count).size()));
-                const auto path = std::format(L"{}\\{} {} {:0{}}{}", out.Path(), stem, word, index + 1, digits, format.extension);
-                ComPtr<IWICBitmapSource> pixels;
-                ComPtr<IStream> file;
-                HRESULT h = ToWicBitmap(factory.Get(), frame, pixels);
-                if (SUCCEEDED(h))   // a new file in our own new staging folder: never replaces anything
-                    h = SHCreateStreamOnFileEx(path.c_str(), STGM_WRITE | STGM_SHARE_DENY_WRITE | STGM_FAILIFTHERE, FILE_ATTRIBUTE_NORMAL, TRUE,
-                                               nullptr, &file);
+                const auto path = (std::filesystem::path(out.Path()) / std::format(L"{} {} {:0{}}{}", stem, word, index + 1, digits, format.extension)).wstring();
                 std::wstring why;
-                if (SUCCEEDED(h))
-                    h = EncodePicture(pixels.Get(), format, quality, file.Get(), why);
+                // A new file in our own new staging folder: never replaces anything.
+                const HRESULT h = writer.WriteNew(frame, format, quality, path, why);
                 if (FAILED(h))
                     return stopWith(h, std::format(L"{} {}: {}", word, index + 1, why.empty() ? HResultText(h) : why));
                 ++frames;
