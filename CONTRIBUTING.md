@@ -66,8 +66,8 @@ to shared files small so work in parallel merges cleanly:
 - `docs/TESTING.md`: a section for the hand checks, with the next free letter.
 - `README.md`: the new slices in the feature list.
 
-Changes to core files (`main.cpp`, `Overlay`, `Island`, `PipelineRunner`) should be limited to what
-the module can't do without, and explained in the pull request.
+Changes to core files (`main.cpp`, `AppCore`, `Overlay`, `Island`, `PipelineRunner`) should be limited
+to what the module can't do without, and explained in the pull request.
 
 ### A new dependency
 

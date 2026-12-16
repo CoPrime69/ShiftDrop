@@ -76,7 +76,9 @@ folder:
 
 | Path | What's there |
 |---|---|
-| `main.cpp` | `wWinMain`, single instance, the `App` class: gesture state, wheels, batches, tray, command line |
+| `main.cpp` | `wWinMain`, single instance, the `App` class: gesture state, wheels, tray, command line, and the windows `AppCore` asks for |
+| `AppCore` | The app's logic that is the same on every platform, which `App` is built on: what goes on the wheel for the files in hand, what a drop runs, what a finished batch says and records |
+| `WheelTypes.h`, `TopPanel.h` | What is on the wheel, and what a job tells the top panel: plain types between `AppCore` and each platform's windows |
 | `MouseHook` | The `WH_MOUSE_LL` hook |
 | `Overlay`, `Canvas`, `Theme` | The wheel window and how it is drawn |
 | `Accent` | The accent colour (Settings › Accent colour): the presets, their light and dark tones, and the one colour every window draws with (unit-tested) |
@@ -119,11 +121,11 @@ shared helpers. Cases that hold only on one platform are in `tests/platform/win/
 ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
 makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
 declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `StdioFile.h`,
-`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `QuestionUi.h`, `FrameFiles.h`).
+`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `QuestionUi.h`, `FrameFiles.h`, `DraggedFiles.h`).
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
-  OS calls (`PathUtil`, `FileIo`, `TempPath`, `Log`, `Hash`, `Ffmpeg`), named after them. CMake builds one side or
+  OS calls (`PathUtil`, `FileIo`, `FileMove`, `TempPath`, `Log`, `Hash`, `Ffmpeg`), named after them. CMake builds one side or
   the other, so shared files have no `#ifdef _WIN32`.
 - **Types only.** `platform/WinTypes.h` is `<windows.h>` on Windows. Elsewhere it has only the Win32
   types and error codes shared code names (`HRESULT`, `HWND`, `ERROR_ALREADY_EXISTS`...), with Windows'
@@ -318,7 +320,7 @@ a named list of steps with parameters, and every slice on the wheel is a recipe,
 
 ## Running a job
 
-When a slice gets a drop, `main.cpp` makes a batch: one history run, one job per file (or one job
+When a slice gets a drop, `AppCore` makes a batch: one history run, one job per file (or one job
 for the whole drop when the engine is a batch engine), on the lane the recipe asks for.
 [PipelineRunner](../src/PipelineRunner.h) runs each job:
 

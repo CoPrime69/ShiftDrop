@@ -129,11 +129,19 @@ namespace sd::formats
         return std::max<uint32_t>(platform::CountStoredFrames(path), 1);
     }
 
+    namespace
+    {
+        // The most pixels a GIF's screen may have (268 MP, 1 GB as BGRA), as the Linux decoders allow.
+        constexpr uint64_t kMaxCanvasPixels = 1ull << 28;
+    }
+
     HRESULT ForEachFrame(const std::wstring& path, std::stop_token stop, const FrameFn& each, std::wstring& error)
     {
         // A TIFF's pages are pictures of their own; a GIF's frames are drawn onto its canvas in turn.
         Image canvas, saved;
-        return platform::ReadStoredFrames(
+        HRESULT refused = S_OK;
+        std::wstring why;
+        const HRESULT hr = platform::ReadStoredFrames(
             path, stop,
             [&](const platform::StoredFrames& file, const platform::StoredFrame& stored, uint32_t i) {
                 const Image& picture = stored.picture;
@@ -146,6 +154,13 @@ namespace sd::formats
                     // A screen with no stated size is as big as what is drawn on it.
                     canvas.width = std::max(file.screenWidth, left + picture.width);
                     canvas.height = std::max(file.screenHeight, top + picture.height);
+                    // The screen's size comes from the file: a few bytes can claim 65535 x 65535 (17 GB).
+                    if (static_cast<uint64_t>(canvas.width) * canvas.height > kMaxCanvasPixels)
+                    {
+                        why = std::format(L"GIF: a {} x {} screen is too big", canvas.width, canvas.height);
+                        refused = WINCODEC_ERR_BADIMAGE;
+                        return false;
+                    }
                     canvas.bgra.assign(static_cast<size_t>(canvas.width) * canvas.height * 4, 0);   // starts see-through
                 }
                 if (disposal == 3)
@@ -160,6 +175,12 @@ namespace sd::formats
                 return true;
             },
             error);
+        if (FAILED(refused))
+        {
+            error = why;
+            return refused;
+        }
+        return hr;
     }
 
     uint32_t FrameStep(uint32_t count)
