@@ -1,9 +1,9 @@
 #include "rename/RenamePattern.h"
 #include "PathUtil.h"
 #include "Strings.h"
+#include "platform/FileNames.h"
 
-#include <windows.h>
-
+#include <algorithm>
 #include <cwctype>
 #include <filesystem>
 #include <format>
@@ -13,7 +13,7 @@ namespace sd::rename
 {
     namespace
     {
-        constexpr wchar_t kFields[] = L"Use {name}, {n}, {n:000}, {date}, {ext} or {folder}.";
+        constexpr wchar_t kUse[] = L"Use {name}, {n}, {n:000}, {date}, {ext} or {folder}.";
 
         bool SameText(std::wstring_view a, std::wstring_view b, bool matchCase)
         {
@@ -42,15 +42,6 @@ namespace sd::rename
                 }
             }
             return text;
-        }
-
-        // NTFS compares names without case (by its upcase table; towupper is close enough here).
-        std::wstring Key(std::wstring_view path)
-        {
-            std::wstring key(path);
-            for (auto& c : key)
-                c = static_cast<wchar_t>(std::towupper(c));
-            return key;
         }
 
         bool DiskHas(const std::wstring& path)
@@ -114,7 +105,7 @@ namespace sd::rename
             const size_t close = text.find(L'}', i + 1);
             if (close == std::wstring_view::npos)
             {
-                error = std::format(L"A “{{” is not closed. {}", kFields);
+                error = std::format(L"A “{{” is not closed. {}", kUse);
                 return {};
             }
             const std::wstring_view field = text.substr(i + 1, close - i - 1);
@@ -139,7 +130,7 @@ namespace sd::rename
                 out += std::format(L"{:0{}}", number, field.size() - 2);
             else
             {
-                error = std::format(L"{{{}}} is not a field. {}", field, kFields);
+                error = std::format(L"{{{}}} is not a field. {}", field, kUse);
                 return {};
             }
         }
@@ -156,26 +147,7 @@ namespace sd::rename
 
     std::wstring NameProblem(std::wstring_view name)
     {
-        if (name.empty() || name == L"." || name == L"..")
-            return L"the name is empty";
-        if (name.size() > 255)
-            return L"the name is too long";
-        for (const wchar_t c : name)
-            if (c < 32 || std::wstring_view(L"<>:\"/\\|?*").find(c) != std::wstring_view::npos)
-                return std::format(L"a name can't contain {}", c < 32 ? std::wstring(L"control characters") : std::format(L"“{}”", c));
-        if (name.back() == L'.' || name.back() == L' ')
-            return L"a name can't end with a dot or a space";
-        // Device names are reserved with any extension ("con.txt" too).
-        std::wstring base(name.substr(0, name.find(L'.')));
-        while (!base.empty() && base.back() == L' ')
-            base.pop_back();
-        static constexpr const wchar_t* kReserved[] = { L"CON", L"PRN", L"AUX", L"NUL", L"COM1", L"COM2", L"COM3", L"COM4", L"COM5", L"COM6",
-                                                        L"COM7", L"COM8", L"COM9", L"LPT1", L"LPT2", L"LPT3", L"LPT4", L"LPT5", L"LPT6",
-                                                        L"LPT7", L"LPT8", L"LPT9" };
-        for (const wchar_t* reserved : kReserved)
-            if (SameText(base, reserved, false))
-                return std::format(L"{} is a name Windows keeps for itself", reserved);
-        return {};
+        return platform::NameProblem(name);
     }
 
     Plan MakePlan(const Pattern& pattern, const std::vector<Item>& items, const Exists& exists)
@@ -203,7 +175,7 @@ namespace sd::rename
         // Two items given one name: both are marked, so it is clear which ones clash.
         std::map<std::wstring, std::vector<size_t>> targets;
         for (size_t i = 0; i < plan.items.size(); ++i)
-            targets[Key(plan.items[i].to)].push_back(i);
+            targets[platform::NameKey(plan.items[i].to)].push_back(i);
         for (auto& [key, indices] : targets)
             if (indices.size() > 1)
                 for (const size_t i : indices)
@@ -214,7 +186,7 @@ namespace sd::rename
         {
             // Taken by something else: never overwritten. The item itself (the same name, or only its
             // case changed) is not in the way.
-            if (p.problem.empty() && Key(p.to) != Key(p.from) && has(p.to))
+            if (p.problem.empty() && !platform::SameItem(p.from, p.to) && has(p.to))
                 p.problem = std::format(L"“{}” is already in this folder", FileName(p.to));
             if (!p.problem.empty())
                 ++plan.problems;
@@ -238,5 +210,60 @@ namespace sd::rename
             ++plan.warnings;
         }
         return plan;
+    }
+
+    std::span<const Field> Fields()
+    {
+        static constexpr Field kAll[] = {
+            { L"{name}", L"the name" },
+            { L"{n}", L"a number, {n:000} for three digits" },
+            { L"{date}", L"the modified date" },
+            { L"{ext}", L"the extension" },
+            { L"{folder}", L"the folder's name" },
+        };
+        return kAll;
+    }
+
+    std::wstring Note(const Planned& item)
+    {
+        if (!item.problem.empty())
+            return item.problem;
+        if (!item.warning.empty())
+            return item.warning;
+        return item.to == item.from ? L"unchanged" : L"";
+    }
+
+    Summary Summarise(const Plan& plan, size_t items)
+    {
+        Summary s;
+        s.attention = !plan.error.empty() || plan.problems > 0 || plan.warnings > 0;
+        if (!plan.error.empty())
+            s.status = plan.error;
+        else if (plan.problems > 0)
+        {
+            const auto first = std::find_if(plan.items.begin(), plan.items.end(), [](const Planned& p) { return !p.problem.empty(); });
+            s.status = plan.problems == 1 ? std::format(L"1 name can't be used: {}", first->problem)
+                                          : std::format(L"{} names can't be used, such as: {}", plan.problems, first->problem);
+        }
+        else if (plan.changes == 0)
+            s.status = L"No name changes yet";
+        else if (plan.warnings > 0)
+        {
+            const auto first = std::find_if(plan.items.begin(), plan.items.end(), [](const Planned& p) { return !p.warning.empty(); });
+            s.status = plan.warnings == 1 ? std::format(L"Careful: {}, so it may not open the same way", first->warning)
+                                          : std::format(L"Careful: {} extensions change, so those files may not open the same way", plan.warnings);
+        }
+        else if (items == 1)
+            s.status = L"Ready to rename";
+        else if (plan.changes == items)
+            s.status = std::format(L"All {} items get a new name", items);
+        else
+            s.status = std::format(L"{} of {} items get a new name", plan.changes, items);
+
+        const auto files = items == 1 ? std::wstring(L"1 file") : std::format(L"{} files", items);
+        s.count = plan.problems > 0 ? std::format(L"{} \u00B7 {} can\u2019t be used", files, plan.problems)
+                                    : std::format(L"{} \u00B7 {} changing", files, plan.changes);
+        s.button = items == 1 ? L"Rename" : std::format(L"Rename {} files", items);
+        return s;
     }
 }

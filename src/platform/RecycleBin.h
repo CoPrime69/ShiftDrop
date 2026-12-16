@@ -23,6 +23,7 @@ namespace sd::platform
     };
     // Moves each item back to `to` (or, with `rename`, renames it in its own folder to `to`'s name),
     // making `to`'s folder again if it is gone. Never replaces anything already at `to` (Windows'
-    // shell asks the user instead).
-    HRESULT PutItemsBack(const std::vector<PutBack>& items, bool rename, HWND owner);
+    // shell asks the user instead). `alsoThere`: the items that are back, but could not be taken away
+    // from where they were as well, or not all of them (from another drive, on Linux).
+    HRESULT PutItemsBack(const std::vector<PutBack>& items, bool rename, HWND owner, std::vector<std::wstring>& alsoThere);
 }

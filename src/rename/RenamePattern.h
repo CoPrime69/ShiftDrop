@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,8 +72,8 @@ namespace sd::rename
     // The new file name of `item` as the `n`-th item (0-based), or empty with `error` set.
     std::wstring Expand(const Pattern& pattern, const Item& item, size_t n, std::wstring& error);
 
-    // Why `name` can't be a file name on Windows (empty, reserved, a character Windows refuses, too
-    // long), or empty when it is fine.
+    // Why `name` can't be a file name here (empty, too long, a character the system refuses, reserved on
+    // Windows), or empty when it is fine (platform/FileNames.h).
     std::wstring NameProblem(std::wstring_view name);
 
     // Every item's new name, with the names that can't be used marked: an invalid name, two items
@@ -81,4 +82,26 @@ namespace sd::rename
     // possible with Change::NameAndExtension) gets a warning. `exists` defaults to the disk.
     using Exists = std::function<bool(const std::wstring& path)>;
     Plan MakePlan(const Pattern& pattern, const std::vector<Item>& items, const Exists& exists = {});
+
+    // ---- What the Rename window says, on every platform ----
+
+    // The fields a pattern can hold, as the buttons that type them in.
+    struct Field
+    {
+        const wchar_t* text;   // "{n}"
+        const wchar_t* what;   // "a number, {n:000} for three digits"
+    };
+    std::span<const Field> Fields();
+
+    // The note at the end of an item's line: its problem, its warning or "unchanged"; empty for none.
+    std::wstring Note(const Planned& item);
+
+    struct Summary
+    {
+        std::wstring status;      // "All 6 items get a new name", or what is in the way
+        bool attention = false;   // `status` is an error, a problem or a warning
+        std::wstring count;       // over the list: "6 files · 1 can’t be used"
+        std::wstring button;      // "Rename 6 files"
+    };
+    Summary Summarise(const Plan& plan, size_t items);
 }

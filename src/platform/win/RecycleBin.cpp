@@ -61,7 +61,7 @@ namespace sd::platform
         return hr;
     }
 
-    HRESULT PutItemsBack(const std::vector<PutBack>& items, bool rename, HWND owner)
+    HRESULT PutItemsBack(const std::vector<PutBack>& items, bool rename, HWND owner, std::vector<std::wstring>&)
     {
         // No FOF_NOCONFIRMATION and no RENAMEONCOLLISION: if a name appears between our check and
         // the move, the shell asks instead of overwriting or putting the item back under a new name.
