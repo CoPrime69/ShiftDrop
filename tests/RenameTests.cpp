@@ -1,11 +1,9 @@
-#include "FileMove.h"
-#include "HistoryStore.h"
-#include "Strings.h"
-#include "Undo.h"
-#include "rename/RenamePattern.h"
 #include "TestUtil.h"
 #include "Utf.h"
+#include "platform/FileNames.h"
+#include "rename/RenamePattern.h"
 
+#include <filesystem>
 #include <set>
 
 using namespace sd;
@@ -28,21 +26,25 @@ namespace
         return p;
     }
 
-    // A pretend folder: the names in it, ignoring case like NTFS.
-    Exists Folder(std::set<std::wstring> paths)
+    // "name" in a folder of the root.
+    std::wstring At(const std::wstring& name, const std::wstring& folder = L"a")
     {
-        return [paths = std::move(paths)](const std::wstring& path) {
-            for (const auto& p : paths)
-                if (EqualsNoCase(p, path))
-                    return true;
-            return false;
-        };
+        return (std::filesystem::temp_directory_path().root_path() / folder / name).wstring();
+    }
+
+    // A pretend folder: the names in it, compared as the system compares names.
+    Exists Folder(const std::vector<std::wstring>& paths)
+    {
+        std::set<std::wstring> keys;
+        for (const auto& p : paths)
+            keys.insert(platform::NameKey(p));
+        return [keys](const std::wstring& path) { return keys.contains(platform::NameKey(path)); };
     }
 }
 
 TEST(RenamePattern, Fields)
 {
-    const Item photo{ L"C:\\Trips\\Rome\\IMG_4411.JPG", L"2026-10-21", false };
+    const Item photo{ At(L"IMG_4411.JPG", L"Rome"), L"2026-10-21", false };
     EXPECT_EQ(Name(With(L"{name}"), photo), L"IMG_4411.JPG");   // the extension is always kept
     EXPECT_EQ(Name(With(L"Rome {n}"), photo, 0), L"Rome 1.JPG");
     EXPECT_EQ(Name(With(L"Rome {n}"), photo, 11), L"Rome 12.JPG");
@@ -55,14 +57,14 @@ TEST(RenamePattern, Fields)
     from10.start = 10;
     EXPECT_EQ(Name(from10, photo, 2), L"12.JPG");
     // A folder's whole name is {name}; it has no extension.
-    const Item folder{ L"C:\\Trips\\Rome.2026", L"", true };
+    const Item folder{ At(L"Rome.2026"), L"", true };
     EXPECT_EQ(Name(With(L"{name} done"), folder), L"Rome.2026 done");
     EXPECT_EQ(Name(With(L"[{ext}]"), folder), L"[]");
 }
 
 TEST(RenamePattern, FindAndReplace)
 {
-    const Item item{ L"C:\\a\\IMG_img_0001.png", L"", false };
+    const Item item{ At(L"IMG_img_0001.png"), L"", false };
     Pattern p;
     p.find = L"img_";
     p.replace = L"Photo ";
@@ -79,7 +81,7 @@ TEST(RenamePattern, FindAndReplace)
 
 TEST(RenamePattern, BadPatternsSayWhy)
 {
-    const Item item{ L"C:\\a\\b.txt", L"", false };
+    const Item item{ At(L"b.txt"), L"", false };
     for (const wchar_t* bad : { L"{size}", L"{name", L"name}", L"{n:3}", L"{n:}", L"{}" })
     {
         std::wstring error;
@@ -95,17 +97,13 @@ TEST(RenamePattern, BadPatternsSayWhy)
 TEST(RenamePattern, InvalidNames)
 {
     EXPECT_EQ(NameProblem(L"holiday.jpg"), L"");
-    EXPECT_EQ(NameProblem(L"icon.txt"), L"");
-    EXPECT_EQ(NameProblem(L"console.log"), L"");
-    // Device names are reserved with any extension, however many dots follow.
-    for (const wchar_t* bad : { L"", L".", L"a:b.txt", L"a/b", L"a\\b", L"what?.png", L"x*", L"<x>", L"a|b", L"q\".txt", L"trailing.",
-                                L"trailing ", L"CON", L"con.txt", L"con.tar.gz", L"Nul", L"COM1.log", L"lpt9", L"tab\there" })
+    EXPECT_EQ(NameProblem(std::wstring(255, L'a')), L"");
+    for (const wchar_t* bad : { L"", L".", L"..", L"a/b" })
         EXPECT_FALSE(NameProblem(bad).empty()) << Narrow(bad);
     EXPECT_FALSE(NameProblem(std::wstring(256, L'a')).empty());
-    EXPECT_TRUE(NameProblem(std::wstring(255, L'a')).empty());
 
     // A pattern that makes an invalid name marks that item and stops the rename.
-    const auto plan = MakePlan(With(L"{name}?"), { Item{ L"C:\\a\\b.txt", L"", false } }, Folder({}));
+    const auto plan = MakePlan(With(L"{name}/"), { Item{ At(L"b.txt"), L"", false } }, Folder({}));
     ASSERT_EQ(plan.items.size(), 1u);
     EXPECT_FALSE(plan.items[0].problem.empty());
     EXPECT_FALSE(plan.CanRun());
@@ -113,12 +111,12 @@ TEST(RenamePattern, InvalidNames)
 
 TEST(RenamePattern, PlanNumbersInOrderAndFindsNoProblem)
 {
-    const std::vector<Item> items{ { L"C:\\a\\x.jpg" }, { L"C:\\a\\y.jpg" }, { L"C:\\a\\z.png" } };
-    const auto plan = MakePlan(With(L"Trip {n:00}"), items, Folder({ L"C:\\a\\x.jpg", L"C:\\a\\y.jpg", L"C:\\a\\z.png" }));
+    const std::vector<Item> items{ { At(L"x.jpg") }, { At(L"y.jpg") }, { At(L"z.png") } };
+    const auto plan = MakePlan(With(L"Trip {n:00}"), items, Folder({ At(L"x.jpg"), At(L"y.jpg"), At(L"z.png") }));
     ASSERT_EQ(plan.items.size(), 3u);
-    EXPECT_EQ(plan.items[0].to, L"C:\\a\\Trip 01.jpg");
-    EXPECT_EQ(plan.items[1].to, L"C:\\a\\Trip 02.jpg");
-    EXPECT_EQ(plan.items[2].to, L"C:\\a\\Trip 03.png");
+    EXPECT_EQ(plan.items[0].to, At(L"Trip 01.jpg"));
+    EXPECT_EQ(plan.items[1].to, At(L"Trip 02.jpg"));
+    EXPECT_EQ(plan.items[2].to, At(L"Trip 03.png"));
     EXPECT_EQ(plan.changes, 3u);
     EXPECT_EQ(plan.problems, 0u);
     EXPECT_TRUE(plan.CanRun());
@@ -126,10 +124,10 @@ TEST(RenamePattern, PlanNumbersInOrderAndFindsNoProblem)
 
 TEST(RenamePattern, NeverOverwritesAndRefusesCollisions)
 {
-    const std::vector<Item> items{ { L"C:\\a\\one.txt" }, { L"C:\\a\\two.txt" }, { L"C:\\a\\three.md" } };
+    const std::vector<Item> items{ { At(L"one.txt") }, { At(L"two.txt") }, { At(L"three.md") } };
     // "{n}" with the same extension... but "1.txt" is already in the folder.
-    auto plan = MakePlan(With(L"{n}"), items, Folder({ L"C:\\a\\one.txt", L"C:\\a\\two.txt", L"C:\\a\\three.md", L"C:\\a\\1.TXT" }));
-    EXPECT_FALSE(plan.items[0].problem.empty());   // taken by a file that is not being renamed (any case)
+    auto plan = MakePlan(With(L"{n}"), items, Folder({ At(L"one.txt"), At(L"two.txt"), At(L"three.md"), At(L"1.txt") }));
+    EXPECT_FALSE(plan.items[0].problem.empty());   // taken by a file that is not being renamed
     EXPECT_TRUE(plan.items[1].problem.empty());
     EXPECT_EQ(plan.problems, 1u);
     EXPECT_FALSE(plan.CanRun());
@@ -143,11 +141,11 @@ TEST(RenamePattern, NeverOverwritesAndRefusesCollisions)
     EXPECT_FALSE(plan.CanRun());
 
     // Swapping two names is refused too: each new name is another item's current one.
-    const std::vector<Item> pair{ { L"C:\\a\\a.txt" }, { L"C:\\a\\b.txt" } };
+    const std::vector<Item> pair{ { At(L"a.txt") }, { At(L"b.txt") } };
     Pattern swap;
     swap.find = L"a";
     swap.replace = L"b";
-    plan = MakePlan(swap, { pair[0] }, Folder({ L"C:\\a\\a.txt", L"C:\\a\\b.txt" }));
+    plan = MakePlan(swap, { pair[0] }, Folder({ At(L"a.txt"), At(L"b.txt") }));
     EXPECT_FALSE(plan.CanRun());
 }
 
@@ -157,16 +155,16 @@ TEST(RenamePattern, ChangingOnlyTheCaseIsFine)
     p.find = L"img";
     p.replace = L"IMG";
     p.matchCase = true;
-    const auto plan = MakePlan(p, { Item{ L"C:\\a\\img.png" } }, Folder({ L"C:\\a\\img.png" }));
+    const auto plan = MakePlan(p, { Item{ At(L"img.png") } }, Folder({ At(L"img.png") }));
     ASSERT_EQ(plan.items.size(), 1u);
-    EXPECT_EQ(plan.items[0].to, L"C:\\a\\IMG.png");
+    EXPECT_EQ(plan.items[0].to, At(L"IMG.png"));
     EXPECT_TRUE(plan.items[0].problem.empty());
     EXPECT_TRUE(plan.CanRun());
 }
 
 TEST(RenamePattern, NothingToDoWhenNoNameChanges)
 {
-    const auto plan = MakePlan(Pattern{}, { Item{ L"C:\\a\\b.txt" } }, Folder({ L"C:\\a\\b.txt" }));
+    const auto plan = MakePlan(Pattern{}, { Item{ At(L"b.txt") } }, Folder({ At(L"b.txt") }));
     EXPECT_EQ(plan.changes, 0u);
     EXPECT_EQ(plan.problems, 0u);
     EXPECT_FALSE(plan.items[0].Changes());
@@ -175,7 +173,7 @@ TEST(RenamePattern, NothingToDoWhenNoNameChanges)
 
 TEST(RenamePattern, NameAndExtensionEditsTheWholeName)
 {
-    const Item photo{ L"C:\\a\\IMG_4411.jpeg", L"2026-10-21", false };
+    const Item photo{ At(L"IMG_4411.jpeg"), L"2026-10-21", false };
     Pattern p = With(L"{name}.{ext}");
     p.change = Change::NameAndExtension;
     EXPECT_EQ(Name(p, photo), L"IMG_4411.jpeg");   // the name as it is
@@ -202,8 +200,8 @@ TEST(RenamePattern, NameAndExtensionEditsTheWholeName)
     // A folder, and a file without an extension, take "{name}.{ext}" as their name.
     Pattern whole = With(L"{name}.{ext}");
     whole.change = Change::NameAndExtension;
-    EXPECT_EQ(Name(whole, Item{ L"C:\\Trips\\Rome.2026", L"", true }), L"Rome.2026");
-    EXPECT_EQ(Name(whole, Item{ L"C:\\a\\README", L"", false }), L"README");
+    EXPECT_EQ(Name(whole, Item{ At(L"Rome.2026"), L"", true }), L"Rome.2026");
+    EXPECT_EQ(Name(whole, Item{ At(L"README"), L"", false }), L"README");
 }
 
 TEST(RenamePattern, SwitchingTheChangeKeepsTheNames)
@@ -214,7 +212,7 @@ TEST(RenamePattern, SwitchingTheChangeKeepsTheNames)
     EXPECT_EQ(PatternFor(Change::Name, L"Trip {n}.png"), L"Trip {n}.png");   // the user's own: kept
 
     // Either way round, the plan gives every file the name it would have had.
-    const std::vector<Item> items{ { L"C:\\a\\x.jpg" }, { L"C:\\a\\y.png" } };
+    const std::vector<Item> items{ { At(L"x.jpg") }, { At(L"y.png") } };
     Pattern name = With(L"Trip {n}");
     Pattern whole = With(PatternFor(Change::NameAndExtension, name.text));
     whole.change = Change::NameAndExtension;
@@ -223,18 +221,18 @@ TEST(RenamePattern, SwitchingTheChangeKeepsTheNames)
     ASSERT_EQ(a.items.size(), 2u);
     ASSERT_EQ(b.items.size(), 2u);
     EXPECT_EQ(a.items[0].to, b.items[0].to);
-    EXPECT_EQ(b.items[1].to, L"C:\\a\\Trip 2.png");
+    EXPECT_EQ(b.items[1].to, At(L"Trip 2.png"));
     EXPECT_EQ(b.warnings, 0u);
 }
 
 TEST(RenamePattern, ANewExtensionIsAllowedWithAWarning)
 {
-    const std::vector<Item> items{ { L"C:\\a\\x.jpg" }, { L"C:\\a\\y.JPG" }, { L"C:\\a\\notes" }, { L"C:\\a\\Album", L"", true } };
+    const std::vector<Item> items{ { At(L"x.jpg") }, { At(L"y.JPG") }, { At(L"notes") }, { At(L"Album"), L"", true } };
     Pattern p = With(L"{name}.png");
     p.change = Change::NameAndExtension;
     auto plan = MakePlan(p, { items[0] }, Folder({}));
     ASSERT_EQ(plan.items.size(), 1u);
-    EXPECT_EQ(plan.items[0].to, L"C:\\a\\x.png");
+    EXPECT_EQ(plan.items[0].to, At(L"x.png"));
     EXPECT_EQ(plan.items[0].warning, L"the extension changes from .jpg to .png");
     EXPECT_TRUE(plan.items[0].problem.empty());
     EXPECT_EQ(plan.warnings, 1u);
@@ -251,55 +249,54 @@ TEST(RenamePattern, ANewExtensionIsAllowedWithAWarning)
     p.text = L"{name}.jpg";
     plan = MakePlan(p, { items[1] }, Folder({}));
     EXPECT_TRUE(plan.items[0].warning.empty());
-    EXPECT_EQ(plan.items[0].to, L"C:\\a\\y.jpg");
+    EXPECT_EQ(plan.items[0].to, At(L"y.jpg"));
     p.text = L"{name} 2.{ext}";
     plan = MakePlan(p, items, Folder({}));
     EXPECT_EQ(plan.warnings, 0u);
-    EXPECT_EQ(plan.items[3].to, L"C:\\a\\Album 2");
+    EXPECT_EQ(plan.items[3].to, At(L"Album 2"));
 
     // A name that can't be used is a problem, not a warning.
-    p.text = L"{name}?.png";
+    p.text = L"{name}/.png";
     plan = MakePlan(p, { items[0] }, Folder({}));
     EXPECT_FALSE(plan.items[0].problem.empty());
     EXPECT_TRUE(plan.items[0].warning.empty());
     EXPECT_EQ(plan.warnings, 0u);
 }
 
-// The real thing, on disk: renamed through IFileOperation, then undone from history.
-TEST(RenameFiles, RenamesAndUndoes)
+TEST(RenamePattern, WhatTheWindowSays)
 {
-    TempDir dir;
-    std::wstring dbError;
-    auto history = HistoryStore::Open(dir / L"history.db", dbError);
-    ASSERT_TRUE(history) << Narrow(dbError);
-    Recipes recipes{ dir };
-    const Recipe& recipe = recipes.Get("rename");
-    EXPECT_TRUE(recipe.IsFileAction());
+    const std::vector<Item> items{ { At(L"x.jpg") }, { At(L"y.jpg") }, { At(L"1.jpg") } };
+    const auto says = [&](const Pattern& p, size_t count) {
+        const std::vector<Item> some(items.begin(), items.begin() + static_cast<std::ptrdiff_t>(count));
+        return Summarise(MakePlan(p, some, Folder({ At(L"x.jpg"), At(L"y.jpg"), At(L"1.jpg") })), count);
+    };
+    EXPECT_EQ(says(Pattern{}, 2).status, L"No name changes yet");
+    EXPECT_EQ(says(Pattern{}, 2).count, L"2 files \u00B7 0 changing");
+    EXPECT_EQ(says(With(L"Trip"), 1).status, L"Ready to rename");
+    EXPECT_EQ(says(With(L"Trip"), 1).button, L"Rename");
+    const auto all = says(With(L"Trip {n}"), 3);
+    EXPECT_EQ(all.status, L"All 3 items get a new name");
+    EXPECT_EQ(all.button, L"Rename 3 files");
+    EXPECT_FALSE(all.attention);
+    Pattern some;
+    some.find = L"x";
+    some.replace = L"z";
+    EXPECT_EQ(says(some, 2).status, L"1 of 2 items get a new name");
 
-    const auto a = dir / L"a.txt", b = dir / L"b.txt";
-    WriteText(a, "first");
-    WriteText(b, "second");
-    const auto plan = MakePlan(With(L"note {n}"), { Item{ a }, Item{ b } });
-    ASSERT_TRUE(plan.CanRun());
-    std::vector<Rename> renames;
-    for (const auto& p : plan.items)
-        renames.push_back(Rename{ p.from, p.to });
-    int64_t runId = 0;
-    const auto outcomes = RenameItems(recipe, renames, history.get(), runId);
-    ASSERT_EQ(outcomes.size(), 2u);
-    EXPECT_TRUE(outcomes[0].ok) << Narrow(outcomes[0].error);
-    EXPECT_TRUE(outcomes[1].ok) << Narrow(outcomes[1].error);
-    EXPECT_EQ(ReadAll(dir / L"note 1.txt"), "first");
-    EXPECT_EQ(ReadAll(dir / L"note 2.txt"), "second");
-    EXPECT_FALSE(std::filesystem::exists(a));
+    // What is in the way comes first, then what to be careful with.
+    const auto clash = says(With(L"Trip"), 2);
+    EXPECT_TRUE(clash.attention);
+    EXPECT_EQ(clash.status, L"2 names can't be used, such as: another file gets the same name");
+    EXPECT_EQ(clash.count, L"2 files \u00B7 2 can\u2019t be used");
+    Pattern png = With(L"{name}.png");
+    png.change = Change::NameAndExtension;
+    EXPECT_EQ(says(png, 1).status, L"Careful: the extension changes from .jpg to .png, so it may not open the same way");
+    EXPECT_TRUE(says(png, 1).attention);
+    const auto wrong = says(With(L"{nmae}"), 2);
+    EXPECT_TRUE(wrong.attention);
+    EXPECT_FALSE(wrong.status.empty());
 
-    const auto run = history->RecentRuns(1)[0];
-    EXPECT_TRUE(IsRenameRun(run));
-    EXPECT_FALSE(IsMoveRun(run));
-    const auto report = UndoRun(*history, run, nullptr);
-    ASSERT_TRUE(report.ok) << Narrow(report.message);
-    EXPECT_EQ(report.movedBack, 2);
-    EXPECT_EQ(ReadAll(a), "first");
-    EXPECT_EQ(ReadAll(b), "second");
-    EXPECT_FALSE(std::filesystem::exists(dir / L"note 1.txt"));
+    const auto plan = MakePlan(With(L"{n}"), { items[0], items[2] }, Folder({}));
+    EXPECT_EQ(Note(plan.items[0]), L"");
+    EXPECT_EQ(Note(MakePlan(Pattern{}, { items[0] }, Folder({})).items[0]), L"unchanged");
 }

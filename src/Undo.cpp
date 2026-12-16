@@ -7,6 +7,7 @@
 #include "Strings.h"
 #include "platform/RecycleBin.h"
 
+#include <filesystem>
 #include <format>
 #include <vector>
 
@@ -42,12 +43,13 @@ namespace sd
             }
 
             HRESULT hr = S_OK;
+            std::vector<std::wstring> alsoThere;
             if (!toMove.empty())
             {
                 std::vector<platform::PutBack> back;
                 for (const auto* item : toMove)
                     back.push_back({ item->output, item->source });
-                hr = platform::PutItemsBack(back, rename, owner);
+                hr = platform::PutItemsBack(back, rename, owner, alsoThere);
             }
             if (FAILED(hr))
             {
@@ -63,6 +65,9 @@ namespace sd
             const auto done = rename ? std::format(L"Gave {} item(s) their old names back", report.movedBack)
                                      : std::format(L"Moved {} item(s) back", report.movedBack);
             report.message = done + (report.alreadyGone ? std::format(L" ({} were no longer there).", report.alreadyGone) : std::wstring(L"."));
+            if (!alsoThere.empty())
+                report.message += std::format(L" {} changed meanwhile, so some of it is also still in {}.", FileName(alsoThere.front()),
+                                              std::filesystem::path(alsoThere.front()).parent_path().wstring());
             log::Info(L"undo: {} run {}: {}", rename ? L"rename" : L"move", runId, report.message);
             return report;
         }

@@ -145,7 +145,8 @@ TEST(LinuxUndo, PuttingBackNeverReplacesAnything)
     std::filesystem::remove(std::filesystem::path(original));
     WriteText(original, "taken at the last moment");
     std::vector<platform::PutBack> back{ { moved, original } };
-    EXPECT_TRUE(FAILED(platform::PutItemsBack(back, false, nullptr)));
+    std::vector<std::wstring> alsoThere;
+    EXPECT_TRUE(FAILED(platform::PutItemsBack(back, false, nullptr, alsoThere)));
     EXPECT_EQ(ReadAll(original), "taken at the last moment");
     EXPECT_EQ(ReadAll(moved), "moved");
 }
@@ -166,7 +167,8 @@ TEST(LinuxUndo, PuttingBackAcrossFilesystems)
     const auto original = f.dir / L"report.pdf";
     WriteText(moved, "report");
     std::vector<platform::PutBack> back{ { moved, original } };
-    ASSERT_TRUE(SUCCEEDED(platform::PutItemsBack(back, false, nullptr)));
+    std::vector<std::wstring> alsoThere;
+    ASSERT_TRUE(SUCCEEDED(platform::PutItemsBack(back, false, nullptr, alsoThere)));
     EXPECT_EQ(ReadAll(original), "report");
     EXPECT_FALSE(PathExists(moved));
     EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);
@@ -175,7 +177,7 @@ TEST(LinuxUndo, PuttingBackAcrossFilesystems)
     WriteText(moved, "moved again");
     WriteText(f.dir / L"taken.pdf", "someone else's");
     back = { { moved, f.dir / L"taken.pdf" } };
-    EXPECT_TRUE(FAILED(platform::PutItemsBack(back, false, nullptr)));
+    EXPECT_TRUE(FAILED(platform::PutItemsBack(back, false, nullptr, alsoThere)));
     EXPECT_EQ(ReadAll(f.dir / L"taken.pdf"), "someone else's");
     EXPECT_EQ(ReadAll(moved), "moved again");
     EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);

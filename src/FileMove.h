@@ -25,15 +25,15 @@ namespace sd
     struct MoveOutcome
     {
         std::wstring source;
-        std::wstring destination;   // final path; the shell renames to "name (2)" if the name is taken
+        std::wstring destination;   // final path; "name (2)" if the name was taken
         std::wstring error;
         bool ok = false;
         bool skipped = false;        // already in that folder
     };
 
-    // Moves with IFileOperation, so it works across drives and for folders. Never overwrites: a name
-    // collision gets a new name. Records a history run (runId, 0 without history) so the move can be
-    // undone from History. Call on an STA thread: IFileOperation is not supported in the MTA.
+    // Works across drives and for folders (platform/MoveItems.h). Never overwrites: a name collision gets
+    // a new name. Records a history run (runId, 0 without history) so the move can be undone from
+    // History. Windows: call on an STA thread, as IFileOperation is not supported in the MTA.
     std::vector<MoveOutcome> MoveToFolder(const Recipe& recipe, const std::vector<std::wstring>& sources,
                                           const std::wstring& folder, HistoryStore* history, int64_t& runId);
 
@@ -41,10 +41,9 @@ namespace sd
     bool IsMoveRun(const RunRecord& run);
 
     // "Rename…" on the File-actions wheel (rename/RenameWindow.h asks for the names, from
-    // rename/RenamePattern.h). Each item gets its new name in its own folder, through IFileOperation
-    // like Move, with FOF_RENAMEONCOLLISION: the names were checked first, and a name taken in the
-    // meantime gets "(2)" rather than replacing anything. Recorded as one history run, which Undo
-    // puts back like a move. STA thread only.
+    // rename/RenamePattern.h). Each item gets its new name in its own folder, as Move does it: the names
+    // were checked first, and a name taken in the meantime gets "(2)" rather than replacing anything.
+    // Recorded as one history run, which Undo puts back like a move. Windows: STA thread only.
     struct Rename
     {
         std::wstring from;   // full path

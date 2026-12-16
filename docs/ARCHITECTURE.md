@@ -92,7 +92,7 @@ folder:
 | `StagedOutput`, `OutputPath` | Staging, naming and the no-replace commit |
 | `HistoryStore`, `HistoryView`, `Hash`, `Undo`, `HistoryWindow` | SQLite history, what the History window shows, SHA-256, undo, the History window |
 | `JobQueue` | The worker threads |
-| `FileActions`, `FileMove` | Copy, Copy path, Terminal, Move to folder |
+| `FileActions`, `FileMove` | Copy, Copy path, Terminal, Move to folder, Rename (the moving itself is `platform/MoveItems.h`) |
 | `Settings`, `Features`, `SettingsPages`, `WheelContents`, `SettingsWindow`, `Startup`, `Tray`, `TrayMenu`, `TrayPopupMenu` | settings.ini, which page and card each setting is on (unit-tested), the Wheel page's chips over the Features store (unit-tested), the Settings window, start with Windows, the tray icon, what its menu holds (unit-tested, the same on every platform) and that menu as a Win32 popup menu |
 | `DialogWindow`, `EditorFrame` | The one way every window is drawn: real child controls painted by the shared kit (cards, navigation, switches, segmented choices, chips, tabs, drop-downs, fields, sliders, list rows), with focus rings (keyboard only, from the window's UI state), per-monitor DPI, light and dark and the accent. Each control is drawn off screen over its part of the window's own surface (a cached bitmap of the cards and panels behind it) and copied in with GDI, edges on whole pixels |
 | `Ask`, `AskWindow`, `Secret.h` | Questions a running job asks the user (a password, print every row?), the window that asks them in the kit's look, and passwords that wipe themselves |
@@ -121,7 +121,7 @@ shared helpers. Cases that hold only on one platform are in `tests/platform/win/
 ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
 makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
 declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `StdioFile.h`,
-`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `QuestionUi.h`, `DraggedFiles.h`).
+`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `MoveItems.h`, `FileNames.h`, `QuestionUi.h`, `DraggedFiles.h`).
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
