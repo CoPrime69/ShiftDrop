@@ -236,7 +236,7 @@ TEST(WheelLabels, EveryWheelTheAppShowsFitsItsLabels)
     Recipes recipes(dir);
     const PipelineRunner runner(std::make_shared<const ImageCodecs>(), nullptr, nullptr);
 
-    // The wheels main.cpp builds (ContentFor): for each kind of file, alone or two at once, and a photo
+    // The wheels AppCore builds (ContentFor): for each kind of file, alone or two at once, and a photo
     // with a video, each section shows the recipes meant for all the files, else for any, else all of
     // them dimmed; past 16 the wheel pages with a "More" slice.
     const std::vector<std::vector<std::wstring>> drops = [] {
