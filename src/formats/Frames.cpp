@@ -237,6 +237,12 @@ namespace sd::formats
         return std::max<UINT>(count, 1);
     }
 
+    namespace
+    {
+        // The most pixels a GIF's screen may have (268 MP, 1 GB as BGRA), as the Linux decoders allow.
+        constexpr uint64_t kMaxCanvasPixels = 1ull << 28;
+    }
+
     HRESULT ForEachFrame(const std::wstring& path, std::stop_token stop, const FrameFn& each, std::wstring& error)
     {
         auto factory = wic::Factory();
@@ -296,6 +302,12 @@ namespace sd::formats
                 // A screen with no stated size is as big as what is drawn on it.
                 canvas.width = std::max(canvas.width, left + picture.width);
                 canvas.height = std::max(canvas.height, top + picture.height);
+                // The screen's size comes from the file: a few bytes can claim 65535 x 65535 (17 GB).
+                if (static_cast<uint64_t>(canvas.width) * canvas.height > kMaxCanvasPixels)
+                {
+                    error = std::format(L"GIF: a {} x {} screen is too big", canvas.width, canvas.height);
+                    return WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
+                }
                 canvas.bgra.assign(static_cast<size_t>(canvas.width) * canvas.height * 4, 0);   // starts see-through
             }
             if (disposal == 3)

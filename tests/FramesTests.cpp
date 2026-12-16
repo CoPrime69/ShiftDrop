@@ -233,6 +233,38 @@ TEST(Frames, GifFramesAreDrawnInTurnWithTheirDelays)
     EXPECT_EQ(FileName(result.output), L"one (converted).png");
 }
 
+TEST(Frames, AGifClaimingAHugeScreenIsRefusedBeforeItIsDrawn)
+{
+    // Two 1 x 1 frames on a screen that claims 65535 x 65535: 17 GB as BGRA if it were believed.
+    Fixture f;
+    const auto gif = f.dir / L"huge.gif";
+    WriteText(gif, MakeGif(65535, 65535, { { 0, 0, 1, 1, 1, 1, 10 }, { 0, 0, 1, 1, 2, 1, 10 } }));
+    ASSERT_EQ(formats::FrameCount(gif), 2u);
+
+    bool drawn = false;
+    std::wstring error;
+    const HRESULT hr = formats::ForEachFrame(gif, {}, [&](const formats::Image&, uint32_t, uint32_t, int) {
+        drawn = true;
+        return true;
+    }, error);
+    EXPECT_EQ(hr, WINCODEC_ERR_IMAGESIZEOUTOFRANGE);
+    EXPECT_FALSE(drawn);
+    EXPECT_NE(error.find(L"too big"), std::wstring::npos) << Narrow(error);
+
+    // As a job it fails and says why, leaving nothing behind.
+    const auto result = f.Run("to-webp", gif);
+    EXPECT_FALSE(result.ok);
+    EXPECT_FALSE(result.error.empty());
+    EXPECT_FALSE(std::filesystem::exists(f.dir / L"huge (converted).webp"));
+
+    // One row more than 16384 x 16384 (1 << 28 pixels, the limit) is refused too.
+    const auto over = f.dir / L"over.gif";
+    WriteText(over, MakeGif(16384, 16385, { { 0, 0, 1, 1, 1, 1, 10 }, { 0, 0, 1, 1, 2, 1, 10 } }));
+    error.clear();
+    EXPECT_EQ(formats::ForEachFrame(over, {}, [](const formats::Image&, uint32_t, uint32_t, int) { return true; }, error),
+              WINCODEC_ERR_IMAGESIZEOUTOFRANGE);
+}
+
 TEST(Frames, AnimatedGifToWebPStaysAnimated)
 {
     Fixture f;
