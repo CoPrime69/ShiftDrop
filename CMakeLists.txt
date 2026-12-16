@@ -86,6 +86,7 @@ add_link_options($<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 # actions. The app and the tests both link it.
 add_library(shiftdrop_core STATIC
   src/Action.cpp
+  src/AppCore.cpp       # the app's logic, shared with the Linux app: the wheel's contents, drops and batches (unit-tested)
   src/AppVersion.cpp   # the version the app shows (the only core file that includes Version.h)
   src/Ask.cpp       # questions a running job asks (a password, print every row?) on the UI thread
   src/Clipboard.cpp
@@ -99,6 +100,7 @@ add_library(shiftdrop_core STATIC
   # The Win32 side of shared code, behind small seams (src/platform/*.h)
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
+  src/platform/win/DraggedFiles.cpp
   src/platform/win/Errors.cpp
   src/platform/win/FileNames.cpp
   src/platform/win/Ini.cpp
@@ -437,6 +439,7 @@ if(SHIFTDROP_TESTS)
     tests/VirtualDropTests.cpp
     tests/PanelTests.cpp
     tests/AccentTests.cpp
+    tests/AppCoreTests.cpp
     tests/ThemeTests.cpp
     tests/TrayIconTests.cpp
     tests/TrayMenuTests.cpp

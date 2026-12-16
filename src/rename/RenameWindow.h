@@ -14,7 +14,7 @@ namespace sd
     // File actions › Rename…: what changes (the name, or the name and extension), the pattern, Find
     // and replace, where {n} starts, and a live list of every file's new name. A name that can't be used (taken, the same for two files, invalid) is marked in
     // the list, and Rename stays off until every name works, so nothing is renamed halfway or
-    // overwritten. Rename hands the names to `onConfirm` (main.cpp renames them on the shell thread);
+    // overwritten. Rename hands the names to `onConfirm` (AppCore renames them on the shell thread);
     // Cancel or Esc closes it. Files are listed (and numbered) by name, the way Explorer sorts them.
     // Standard controls drawn by the kit (DialogWindow), like Settings (App Windows page).
     class RenameWindow final : public DialogWindow

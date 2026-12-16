@@ -4,6 +4,7 @@
 #include "PanelWindow.h"
 #include "Settings.h"
 #include "Theme.h"
+#include "TopPanel.h"
 
 #include <windows.h>
 #include <d2d1.h>
@@ -31,24 +32,9 @@ namespace sd
     // (WS_EX_TRANSPARENT) except while it shows a result, so it never gets in the way of the
     // window under it, and it is never a drop target. Screen readers hear its progress and results
     // (Accessibility.h).
-    class Island : private PanelWindow
+    class Island : private PanelWindow, public TopPanel
     {
     public:
-        enum class Outcome { Success, Partial, Failure };
-
-        // Convert-and-carry: what a finished job's result offers. Each is optional; the code behind them
-        // lives with the Float shelf (src/shelf/Carry.h). A result with any of them has its buttons at
-        // its end, left to right: Open, Show in folder, Float, Copy, and × (put the panel away).
-        struct ResultActions
-        {
-            std::function<void()> drag;              // the result was dragged: drag the outputs out (modal)
-            std::function<void()> open;              // the Open button: the file itself in its default app
-            std::function<void()> reveal;            // the Show in folder button (a click on the result does it too)
-            std::function<std::wstring()> toShelf;   // the Float button; returns the line shown afterwards
-            std::function<std::wstring()> copy;      // the Copy button; returns the line shown afterwards
-            size_t files;                            // how many outputs they carry ("drag the files out"); 0 in ResultActions{}
-            bool Any() const { return drag || open || reveal || toShelf || copy; }
-        };
         // The result's buttons, in their order.
         enum class Button { Open, Reveal, Float, Copy, Dismiss };
         static std::vector<Button> ButtonsFor(const ResultActions& actions);
@@ -66,17 +52,17 @@ namespace sd
         void ShowSwitcher(int ring, HMONITOR monitor);   // a wheel opened on `monitor`
         void SetRing(int ring);
         void SetRings(std::vector<WheelRing> rings);   // the tray's Features menu changed the sections
-        void HideSwitcher();                             // the wheel closed and nothing was dropped
+        void HideSwitcher() override;                    // the wheel closed and nothing was dropped
         // "Converting 4 files…". With `onCancel`, the panel shows a × that calls it (once).
-        void ShowProgress(const std::wstring& title, size_t total, std::function<void()> onCancel = {});
+        void ShowProgress(const std::wstring& title, size_t total, std::function<void()> onCancel = {}) override;
         // Files finished so far; a fraction moves the bar within the current file (video, audio).
-        void SetProgress(double done);
+        void SetProgress(double done) override;
         // Runs the panel's own animation timer while the UI thread is busy with something long that
         // can't leave it (saving files dragged out of a browser, inside the drop).
         void Pump();
         // With `actions`, the result can be dragged out and has Float and Copy buttons; it stays while
         // the mouse is over it.
-        void ShowResult(Outcome outcome, const std::wstring& title, const std::wstring& subtitle, ResultActions actions = {});
+        void ShowResult(Outcome outcome, const std::wstring& title, const std::wstring& subtitle, ResultActions actions = {}) override;
 
     private:
         enum class State { Hidden, Switcher, Progress, Result };
