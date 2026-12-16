@@ -12,6 +12,7 @@
 #include "Strings.h"
 #include "formats/Avif.h"
 #include "platform/Errors.h"
+#include "platform/linux/EncodePicture.h"
 #include "platform/linux/ImageCodecs.h"
 
 #include <format>
@@ -189,7 +190,8 @@ namespace sd
         if (out.Path().empty() || out.IsFolderOutput())
             return E_UNEXPECTED;
 
-        // 1. Decode (the first frame or page: animated GIF and multi-page TIFF are first frame only for now).
+        // 1. Decode (the first frame or page; converting a GIF or TIFF of many keeps every one through
+        // formats/Frames.cpp, before it gets here).
         formats::Decoded decoded;
         {
             // A JPEG is decoded straight at a smaller size that still covers the recipe's first shrink.
@@ -283,6 +285,22 @@ namespace sd
             const HRESULT hr = platform::LastErrorCode();
             error = std::format(L"cannot write next to the source: {}", why);
             return FAILED(hr) ? hr : E_FAIL;
+        }
+        return S_OK;
+    }
+
+    HRESULT EncodePicture(const formats::Image& picture, const ImageFormatInfo& format, int quality, std::vector<uint8_t>& out, std::wstring& error)
+    {
+        if (std::wstring why; !CanWrite(format, &why))
+        {
+            error = why;
+            return E_NOTIMPL;
+        }
+        std::wstring why;
+        if (const HRESULT hr = Encode(picture, format, quality, 0, 0, out, why); FAILED(hr))
+        {
+            error = why.empty() ? std::format(L"encode: {}", HResultText(hr)) : L"encode: " + why;
+            return hr;
         }
         return S_OK;
     }

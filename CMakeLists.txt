@@ -103,6 +103,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/DraggedFiles.cpp
   src/platform/win/Errors.cpp
   src/platform/win/FileNames.cpp
+  src/platform/win/FrameFiles.cpp
   src/platform/win/Ini.cpp
   src/platform/win/MoveItems.cpp   # Move and Rename, through the shell
   src/platform/win/Process.cpp
@@ -462,6 +463,7 @@ if(SHIFTDROP_TESTS)
     # has its own in tests/platform/linux
     tests/platform/win/WinAskTests.cpp
     tests/platform/win/WinFormatsTests.cpp
+    tests/platform/win/WinFramesTests.cpp
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinOutputPathTests.cpp

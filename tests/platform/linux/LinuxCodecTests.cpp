@@ -3,6 +3,7 @@
 // Lossless formats must give back every pixel; lossy ones each channel within a tolerance.
 #include "TestUtil.h"
 #include "formats/Avif.h"
+#include "formats/Frames.h"
 #include "formats/Svg.h"
 #include "platform/linux/ImageCodecs.h"
 
@@ -557,4 +558,234 @@ TEST(LinuxCodecs, PartlyTransparentTiffColoursComeBackExact)
     Decoded back;
     ASSERT_EQ(DecodeTiff(tiff, back, error), S_OK) << Narrow(error);
     EXPECT_EQ(back.image.bgra, image.bgra);
+}
+
+namespace
+{
+    // A GIF built with giflib: a screen of `width` x `height` with four colours (0 black, 1 red, 2
+    // green, 3 blue), then frames, each with its own graphic control block or none.
+    struct TestFrame
+    {
+        int left, top, width, height;
+        bool interlaced;
+        GifPixelType colour;
+        bool control;   // a graphic control block before it
+        int disposal, delay, transparent;
+    };
+
+    std::vector<uint8_t> MakeGif(int width, int height, const std::vector<TestFrame>& frames)
+    {
+        std::vector<uint8_t> bytes;
+        int code = 0;
+        GifFileType* gif = EGifOpen(&bytes,
+                                    [](GifFileType* f, const GifByteType* b, int n) {
+                                        auto* out = static_cast<std::vector<uint8_t>*>(f->UserData);
+                                        out->insert(out->end(), b, b + n);
+                                        return n;
+                                    },
+                                    &code);
+        EXPECT_NE(gif, nullptr);
+        EGifSetGifVersion(gif, true);
+        const GifColorType colours[4] = { { 0, 0, 0 }, { 255, 0, 0 }, { 0, 255, 0 }, { 0, 0, 255 } };
+        ColorMapObject* map = GifMakeMapObject(4, colours);
+        EXPECT_EQ(EGifPutScreenDesc(gif, width, height, 2, 0, map), GIF_OK);
+        for (const auto& f : frames)
+        {
+            if (f.control)
+            {
+                GraphicsControlBlock gcb{};
+                gcb.DisposalMode = f.disposal;
+                gcb.DelayTime = f.delay;
+                gcb.TransparentColor = f.transparent;
+                GifByteType extension[4];
+                const size_t length = EGifGCBToExtension(&gcb, extension);
+                EXPECT_EQ(EGifPutExtension(gif, GRAPHICS_EXT_FUNC_CODE, static_cast<int>(length), extension), GIF_OK);
+            }
+            EXPECT_EQ(EGifPutImageDesc(gif, f.left, f.top, f.width, f.height, f.interlaced, nullptr), GIF_OK);
+            // An interlaced frame's rows have a colour each (its row number, of four), given in the order
+            // the file has them.
+            const auto put = [&](int y) {
+                std::vector<GifPixelType> line(static_cast<size_t>(f.width), f.interlaced ? static_cast<GifPixelType>(y % 4) : f.colour);
+                EXPECT_EQ(EGifPutLine(gif, line.data(), f.width), GIF_OK);
+            };
+            constexpr int start[] = { 0, 4, 2, 1 }, step[] = { 8, 8, 4, 2 };
+            if (f.interlaced)
+                for (int pass = 0; pass < 4; ++pass)
+                    for (int y = start[pass]; y < f.height; y += step[pass])
+                        put(y);
+            else
+                for (int y = 0; y < f.height; ++y)
+                    put(y);
+        }
+        EXPECT_EQ(EGifCloseFile(gif, &code), GIF_OK);
+        GifFreeMapObject(map);
+        return bytes;
+    }
+}
+
+TEST(LinuxCodecs, EveryGifFrameWithItsOwnControlBlock)
+{
+    // A 5 x 12 screen. Frame 1: red, cleared afterwards, 7 hundredths, red see-through. Frame 2: no
+    // control block, so none of frame 1's: black is drawn, nothing happens to it, no delay. Frame 3:
+    // interlaced at (2, 1), eleven rows of their own colours, put back afterwards, 12 hundredths.
+    const auto bytes = MakeGif(5, 12,
+                               { { 0, 0, 5, 4, false, 1, true, DISPOSE_BACKGROUND, 7, 1 },
+                                 { 1, 1, 2, 2, false, 0, false, 0, 0, 0 },
+                                 { 2, 1, 3, 11, true, 0, true, DISPOSE_PREVIOUS, 12, NO_TRANSPARENT_COLOR } });
+    EXPECT_EQ(CountGifFrames(bytes), 3u);
+
+    std::vector<GifFrame> frames;
+    std::wstring error;
+    ASSERT_EQ(ReadGifFrames(bytes,
+                            [&](const GifScreen& screen, GifFrame& frame, uint32_t index) {
+                                EXPECT_EQ(screen.width, 5u);
+                                EXPECT_EQ(screen.height, 12u);
+                                EXPECT_EQ(index, frames.size());
+                                frames.push_back(std::move(frame));
+                                return true;
+                            },
+                            error),
+              S_OK)
+        << Narrow(error);
+    ASSERT_EQ(frames.size(), 3u);
+    const auto pixel = [](const Image& image, uint32_t x, uint32_t y) { return std::vector<uint8_t>(image.Row(y) + x * 4, image.Row(y) + x * 4 + 4); };
+
+    EXPECT_EQ(frames[0].picture.width, 5u);
+    EXPECT_EQ(frames[0].disposal, DISPOSE_BACKGROUND);
+    EXPECT_EQ(frames[0].delay, 7);
+    EXPECT_EQ(pixel(frames[0].picture, 4, 3), (std::vector<uint8_t>{ 0, 0, 0, 0 }));   // red is see-through here
+
+    EXPECT_EQ(frames[1].left, 1u);
+    EXPECT_EQ(frames[1].top, 1u);
+    EXPECT_EQ(frames[1].picture.width, 2u);
+    EXPECT_EQ(frames[1].disposal, 0);
+    EXPECT_EQ(frames[1].delay, 0);
+    EXPECT_EQ(pixel(frames[1].picture, 1, 1), (std::vector<uint8_t>{ 0, 0, 0, 255 }));   // black, drawn
+
+    EXPECT_EQ(frames[2].left, 2u);
+    EXPECT_EQ(frames[2].top, 1u);
+    ASSERT_EQ(frames[2].picture.height, 11u);
+    EXPECT_EQ(frames[2].disposal, DISPOSE_PREVIOUS);
+    EXPECT_EQ(frames[2].delay, 12);
+    const std::vector<uint8_t> rows[4] = { { 0, 0, 0, 255 }, { 0, 0, 255, 255 }, { 0, 255, 0, 255 }, { 255, 0, 0, 255 } };
+    for (uint32_t y = 0; y < 11; ++y)   // every interlaced row in its place
+        EXPECT_EQ(pixel(frames[2].picture, 2, y), rows[y % 4]) << y;
+
+    // False stops it, as success. The first frame is still what DecodeGif gives.
+    int calls = 0;
+    EXPECT_EQ(ReadGifFrames(bytes, [&](const GifScreen&, GifFrame&, uint32_t) { return ++calls < 2; }, error), S_OK);
+    EXPECT_EQ(calls, 2);
+    Decoded first;
+    ASSERT_EQ(DecodeGif(bytes, first, error), S_OK);
+    EXPECT_EQ(first.image.bgra, frames[0].picture.bgra);
+
+    SurvivesDamage(bytes, [](std::span<const uint8_t> b, Decoded&, std::wstring& e) {
+        CountGifFrames(b);
+        return ReadGifFrames(b, [](const GifScreen&, GifFrame&, uint32_t) { return true; }, e);
+    });
+}
+
+// Many GIFs have no end mark, and some are cut short: every whole frame is kept.
+TEST(LinuxCodecs, AGifCutShortKeepsItsWholeFrames)
+{
+    const TestFrame frame{ 0, 0, 5, 4, false, 2, true, DISPOSE_DO_NOT, 7, NO_TRANSPARENT_COLOR };
+    const auto whole = MakeGif(5, 4, { frame, frame, frame });
+    const auto two = MakeGif(5, 4, { frame, frame });
+    TempDir dir;
+    const auto path = dir / L"cut.gif";
+    const auto framesOf = [&](size_t size) {
+        WriteText(path, std::string(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(size)));
+        uint32_t seen = 0;
+        std::wstring error;
+        const HRESULT hr = ForEachFrame(path, {}, [&](const Image&, uint32_t, uint32_t count, int) {
+            EXPECT_EQ(count, FrameCount(path));
+            ++seen;
+            return true;
+        }, error);
+        EXPECT_EQ(hr, S_OK) << size << ": " << Narrow(error);
+        return seen;
+    };
+    EXPECT_EQ(framesOf(whole.size()), 3u);
+    EXPECT_EQ(framesOf(whole.size() - 1), 3u) << "no end mark";
+    EXPECT_EQ(framesOf(whole.size() - 3), 2u) << "cut inside the third frame";
+    EXPECT_EQ(framesOf(two.size() - 1), 2u) << "cut right after the second frame";
+}
+
+// The canvas frames are drawn on is as big as the file says: a small file that claims a huge one is
+// refused before memory is set aside, by its screen or by where its first frame is.
+TEST(LinuxCodecs, AGifClaimingAHugeCanvasIsRefusedFirst)
+{
+    TempDir dir;
+    const auto path = dir / L"huge.gif";
+    const TestFrame dot{ 0, 0, 1, 1, false, 1, true, DISPOSE_PREVIOUS, 1, NO_TRANSPARENT_COLOR };
+    const TestFrame far{ 65535, 65535, 1, 1, false, 1, true, DISPOSE_PREVIOUS, 1, NO_TRANSPARENT_COLOR };
+    for (const auto& bytes : { MakeGif(65535, 65535, { dot, dot }), MakeGif(8, 8, { far, dot }) })
+    {
+        WriteText(path, std::string(bytes.begin(), bytes.end()));
+        std::wstring error;
+        int calls = 0;
+        EXPECT_TRUE(FAILED(ForEachFrame(path, {}, [&](const Image&, uint32_t, uint32_t, int) { return ++calls > 0; }, error)));
+        EXPECT_EQ(calls, 0);
+        EXPECT_NE(error.find(L"unsupported size"), std::wstring::npos) << Narrow(error);
+    }
+    // A later frame off the canvas is only not seen.
+    const auto off = MakeGif(8, 8, { dot, far });
+    WriteText(path, std::string(off.begin(), off.end()));
+    std::wstring error;
+    int calls = 0;
+    EXPECT_EQ(ForEachFrame(path, {}, [&](const Image& frame, uint32_t, uint32_t, int) {
+        EXPECT_EQ(frame.width, 8u);
+        EXPECT_EQ(frame.height, 8u);
+        return ++calls > 0;
+    }, error), S_OK) << Narrow(error);
+    EXPECT_EQ(calls, 2);
+}
+
+TEST(LinuxCodecs, TiffPagesComeBackEachAsWritten)
+{
+    std::vector<Image> pages = { Gradient(30, 20, false), Gradient(7, 9, true), Gradient(1, 1, false) };
+    TiffPagesEncoder encoder;
+    std::wstring error;
+    for (const auto& page : pages)
+        ASSERT_EQ(encoder.Add(page, error), S_OK) << Narrow(error);
+    std::vector<uint8_t> bytes;
+    ASSERT_EQ(encoder.Finish(bytes, error), S_OK) << Narrow(error);
+    EXPECT_EQ(CountTiffPages(bytes), 3u);
+
+    std::vector<Image> read;
+    ASSERT_EQ(ReadTiffPages(bytes,
+                            [&](Decoded& page, uint32_t index, uint32_t count) {
+                                EXPECT_EQ(index, read.size());
+                                EXPECT_EQ(count, 3u);
+                                read.push_back(std::move(page.image));
+                                return true;
+                            },
+                            error),
+              S_OK)
+        << Narrow(error);
+    ASSERT_EQ(read.size(), 3u);
+    for (size_t i = 0; i < 3; ++i)
+    {
+        EXPECT_EQ(read[i].width, pages[i].width) << i;
+        EXPECT_EQ(read[i].height, pages[i].height) << i;
+        EXPECT_EQ(read[i].bgra, pages[i].bgra) << i;   // lossless, alpha and all
+    }
+    // The first page is what DecodeTiff gives; false stops after a page, as success.
+    Decoded first;
+    ASSERT_EQ(DecodeTiff(bytes, first, error), S_OK);
+    EXPECT_EQ(first.image.bgra, pages[0].bgra);
+    int calls = 0;
+    EXPECT_EQ(ReadTiffPages(bytes, [&](Decoded&, uint32_t, uint32_t) { return ++calls < 2; }, error), S_OK);
+    EXPECT_EQ(calls, 2);
+
+    // Nothing to write is an error, not an empty file.
+    TiffPagesEncoder empty;
+    EXPECT_TRUE(FAILED(empty.Add(Image{}, error)));
+    EXPECT_TRUE(FAILED(empty.Finish(bytes, error)));
+    EXPECT_EQ(CountTiffPages(bytes), 3u) << "what was there is left alone";
+
+    SurvivesDamage(bytes, [](std::span<const uint8_t> b, Decoded&, std::wstring& e) {
+        CountTiffPages(b);
+        return ReadTiffPages(b, [](Decoded&, uint32_t, uint32_t) { return true; }, e);
+    });
 }

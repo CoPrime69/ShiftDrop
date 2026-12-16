@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <wincodec.h>
 #include <wil/resource.h>
+#include <wil/result_macros.h>
 #include <wrl/client.h>
 
 #include <gtest/gtest.h>
@@ -135,6 +136,32 @@ namespace sd::test
     inline void UseTestWorker()
     {
         sandbox::SetWorkerPath(ThisExe());
+    }
+
+    // A TIFF with a page per picture, as a scanner writes one (Frames' tests), through WIC.
+    inline HRESULT WriteTiffPages(const std::wstring& path, const std::vector<formats::Image>& pages)
+    {
+        auto factory = wic::Factory();
+        Microsoft::WRL::ComPtr<IWICStream> stream;
+        Microsoft::WRL::ComPtr<IWICBitmapEncoder> encoder;
+        RETURN_IF_FAILED(factory->CreateStream(&stream));
+        RETURN_IF_FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE));
+        RETURN_IF_FAILED(factory->CreateEncoder(GUID_ContainerFormatTiff, nullptr, &encoder));
+        RETURN_IF_FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache));
+        for (const auto& page : pages)
+        {
+            Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame;
+            RETURN_IF_FAILED(encoder->CreateNewFrame(&frame, nullptr));
+            RETURN_IF_FAILED(frame->Initialize(nullptr));
+            RETURN_IF_FAILED(frame->SetSize(page.width, page.height));
+            WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;
+            RETURN_IF_FAILED(frame->SetPixelFormat(&format));
+            Microsoft::WRL::ComPtr<IWICBitmapSource> pixels;
+            RETURN_IF_FAILED(formats::ToWicBitmap(factory.Get(), page, pixels));
+            RETURN_IF_FAILED(frame->WriteSource(pixels.Get(), nullptr));
+            RETURN_IF_FAILED(frame->Commit());
+        }
+        return encoder->Commit();
     }
 
     // Any picture the app reads, as straight BGRA: WebP through libwebp and AVIF through libavif (as the
