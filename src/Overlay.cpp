@@ -14,7 +14,6 @@
 #include <format>
 #include <numbers>
 
-using Microsoft::WRL::ComPtr;
 using namespace sd::theme;
 
 namespace sd
@@ -24,14 +23,9 @@ namespace sd
         constexpr wchar_t kClassName[] = L"" SD_NAME L".Overlay";
 
         // Sizes in DIPs; Layout() turns them into pixels for the monitor and the Size setting. The ring
-        // radii are in keyboard/WheelLayout.h (one ring up to 8 slices, two up to 16).
-        constexpr float kGapDip = 4.f;         // straight gap between tiles
-        constexpr float kCornerDip = 6.f;      // tile corner rounding
-        constexpr float kLiftDip = 7.f;        // a hovered tile grows outward by this much...
-        constexpr float kPushDip = 3.f;        // ...and moves out along its centre line by this much
-        constexpr float kInnerLiftDip = 2.f;   // on two rings the inner ring lifts less, so it stays off the outer one
-        constexpr float kInnerPushDip = 1.f;
-        constexpr float kMarginDip = 34.f;     // room around the tiles for the lift and the shadow
+        // radii are in keyboard/WheelLayout.h (one ring up to 8 slices, two up to 16), what is drawn in
+        // WheelDrawing.h.
+        using wheel::kLiftDip, wheel::kMarginDip;
 
         // Animation lengths, ms.
         constexpr float kOpenMs = 420.f;       // spring; it looks settled after about half of this
@@ -49,27 +43,6 @@ namespace sd
         constexpr float kEdgeGuardDip = 6.f;   // a moved wheel ignores the cursor until it moves this far
 
         constexpr wchar_t kMoreIcon = 0xE712;   // "More" (three dots)
-
-        // The badge the count moves into when the drag picture is over the centre: the centre's two
-        // styles (wheel::kCentreMainDip and kCentreDetailDip), in a pill.
-        constexpr float kBadgeLineDip = 26.f;
-        // The centre's main line and the detail under it, DIPs from the wheel's centre (the dots sit
-        // below them, 9 DIPs above the disc's edge).
-        constexpr float kMainTopDip = -29.f, kMainBottomDip = -3.f;
-        constexpr float kDetailTopDip = -1.f, kDetailBottomDip = 35.f;
-        constexpr float kBadgePadDip = 9.f, kBadgeVPadDip = 3.f;
-        constexpr float kBadgeMaxDip = 210.f;
-
-        // How big `text` is laid out in `format`, wrapping at `maxWidth` px.
-        D2D1_SIZE_F LayoutSize(IDWriteFactory* dwrite, const std::wstring& text, IDWriteTextFormat* format, float maxWidth)
-        {
-            ComPtr<IDWriteTextLayout> layout;
-            DWRITE_TEXT_METRICS m{};
-            if (text.empty() || !format || FAILED(dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format, maxWidth, 10000.f, &layout)) ||
-                FAILED(layout->GetMetrics(&m)))
-                return D2D1::SizeF(0.f, 0.f);
-            return D2D1::SizeF(m.widthIncludingTrailingWhitespace, m.height);
-        }
     }
 
     Overlay::Overlay(HINSTANCE instance, std::vector<WheelRing> rings, ContentProvider provider, DropHandler onDrop, Events events)
@@ -95,6 +68,7 @@ namespace sd
             log::Error(L"overlay: Direct2D/DirectWrite unavailable");
             return false;
         }
+        m_painter = std::make_unique<D2DPainter>(m_d2d.Get(), m_dwrite.Get(), m_textFamily, m_iconFamily);
         m_a11y = std::make_unique<a11y::WheelElement>(m_hwnd.get(), static_cast<a11y::WheelView&>(*this));
 
         // With the shell's drag-image helper, the dragged item's picture (Explorer's icon or thumbnail
@@ -206,17 +180,11 @@ namespace sd
     {
         m_monitor = MonitorFromPoint(screenPt, MONITOR_DEFAULTTONEAREST);
         m_scale = ScaleFor(m_monitor, m_appearance.size);
-        EnsureTextFormats();
-        m_tileCache.clear();
+        m_painter->SetScale(m_scale);
+        m_drawing.Forget();
 
-        const float s = m_scale;
-        m_windowRings = std::clamp(rings, 1, 2);
-        m_tileIn = std::round(wheel::kInnerInDip * s);
-        m_inner = std::round(wheel::kCentreDip * s);
-        const float extent = std::round(wheel::RingBand(m_windowRings - 1).outer * s);
-        const int half = static_cast<int>(std::ceil(extent + kMarginDip * s));
-        m_size = SIZE{ 2 * half, 2 * half };
-        m_c = D2D1::Point2F(static_cast<float>(half), static_cast<float>(half));
+        const float extent = Measure(rings), s = m_scale;
+        const int half = m_size.cx / 2;
         // Near a screen edge the wheel moves in so every tile stays on screen (the window's shadow
         // margin may still hang over the edge). The cursor is then no longer on the centre, so
         // PointerSlot treats the opening spot as the centre until the cursor moves: dropping without
@@ -225,6 +193,19 @@ namespace sd
         m_shifted = centre.x != m_openPt.x || centre.y != m_openPt.y;
         m_edgeGuard = m_edgeGuard || m_shifted;
         m_origin = POINT{ centre.x - half, centre.y - half };
+    }
+
+    float Overlay::Measure(int rings)
+    {
+        const float s = m_scale;
+        m_windowRings = std::clamp(rings, 1, 2);
+        m_tileIn = std::round(wheel::kInnerInDip * s);
+        m_inner = std::round(wheel::kCentreDip * s);
+        const float extent = std::round(wheel::RingBand(m_windowRings - 1).outer * s);
+        const int half = static_cast<int>(std::ceil(extent + kMarginDip * s));
+        m_size = SIZE{ 2 * half, 2 * half };
+        m_c = D2D1::Point2F(static_cast<float>(half), static_cast<float>(half));
+        return extent;
     }
 
     POINT Overlay::ClampCentre(POINT pt, float extentPx) const
@@ -286,9 +267,7 @@ namespace sd
         std::vector<wheel::LabelSpec> labels;
         for (const auto& slice : slices)
             labels.push_back(wheel::LabelSpec{ slice.label, slice.icon ? wheel::LabelStyle::Icon : wheel::LabelStyle::Name });
-        EnsureTextFormats();
-        const auto measure = [this](const std::wstring& text) { return theme::TextWidth(m_dwrite.Get(), text, SizedFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, wheel::kLabelDip)) / m_scale;
-        };
+        const auto measure = [this](const std::wstring& text) { return m_painter->TextWidth(text, wheel::kLabelFont) / m_scale; };
         auto fits = wheel::FitLabels(layout, labels, measure);
         for (size_t i = 0; i < fits.size(); ++i)
             if (!fits[i].fits)
@@ -298,13 +277,12 @@ namespace sd
 
     bool Overlay::Selectable(int slot) const
     {
-        return slot >= 0 && slot < static_cast<int>(m_shown.size()) && m_shown[static_cast<size_t>(slot)].enabled;
+        return wheel::Selectable(m_shown, slot);
     }
 
     bool Overlay::Explains(int slot) const
     {
-        return slot >= 0 && slot < static_cast<int>(m_shown.size()) && !m_shown[static_cast<size_t>(slot)].enabled &&
-               !m_shown[static_cast<size_t>(slot)].detail.empty();
+        return wheel::Explains(m_shown, slot);
     }
 
     // ---- Showing, hiding, switching -------------------------------------------------------------
@@ -327,7 +305,7 @@ namespace sd
         m_radius = m_tileOut;
         m_palette = Current(m_appearance.style);
         m_motion = AnimationsOn();
-        m_backdrop.Reset();
+        m_painter->SetBackdrop(nullptr, 1.f, {});
         m_backdropPx = {};
         if (m_appearance.style == Style::Glass)
         {
@@ -997,279 +975,6 @@ namespace sd
         BeginClose();   // fades out with the chosen slice still lit
     }
 
-    // ---- Drawing resources -----------------------------------------------------------------------
-
-    bool Overlay::EnsureTextFormats()
-    {
-        if (m_labelFont && m_fontScale == m_scale)
-            return true;
-        m_fontScale = m_scale;
-        m_sizedFonts.clear();
-        // Centred: every label sits in the middle of its tile or the wheel's centre.
-        constexpr auto C = DWRITE_TEXT_ALIGNMENT_CENTER;
-        // Brand Guidelines › Wheel type rules: the labels and the centre's two lines, never smaller.
-        m_labelFont = MakeFormat(m_textFamily, wheel::kLabelDip, DWRITE_FONT_WEIGHT_SEMI_BOLD, C);
-        m_iconFont = MakeFormat(m_iconFamily, wheel::kIconDip, DWRITE_FONT_WEIGHT_NORMAL, C);
-        m_countFont = MakeFormat(m_textFamily, wheel::kCentreMainDip, DWRITE_FONT_WEIGHT_SEMI_BOLD, C);
-        m_detailFont = MakeFormat(m_textFamily, wheel::kCentreDetailDip, DWRITE_FONT_WEIGHT_NORMAL, C);
-        if (m_detailFont)
-        {
-            m_detailFont->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-            m_detailFont->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);   // under the main line, however many lines
-        }
-        return m_labelFont && m_iconFont && m_countFont && m_detailFont;
-    }
-
-    IDWriteTextFormat* Overlay::SizedFormat(DWRITE_FONT_WEIGHT weight, float dip, bool wrap, bool icon)
-    {
-        const int key = (static_cast<int>(weight) << 16) | (wrap ? 1 << 15 : 0) | (icon ? 1 << 14 : 0) | static_cast<int>(std::lround(dip * 4.f));
-        auto& format = m_sizedFonts[key];
-        if (!format && (format = MakeFormat(icon ? m_iconFamily : m_textFamily, dip, weight, DWRITE_TEXT_ALIGNMENT_CENTER)))
-        {
-            // Labels are fitted before they are drawn (wheel::FitLabels): nothing is trimmed to "...".
-            DWRITE_TRIMMING none{ DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0 };
-            format->SetTrimming(&none, nullptr);
-            if (wrap)
-                format->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-        }
-        return format.Get();
-    }
-
-    D2D1_POINT_2F Overlay::Polar(float radius, float degrees) const
-    {
-        const float rad = degrees * std::numbers::pi_v<float> / 180.f;
-        return D2D1::Point2F(m_c.x + radius * std::sin(rad), m_c.y - radius * std::cos(rad));
-    }
-
-    // One tile: an annular sector with a constant-width gap to its neighbours and rounded corners.
-    // Cached, because only the hovered tile changes size from frame to frame.
-    ComPtr<ID2D1Geometry> Overlay::TileGeometry(size_t count, size_t index, float inner, float outer)
-    {
-        const uint64_t key = (static_cast<uint64_t>(count) << 56) | (static_cast<uint64_t>(index) << 48) |
-                             (static_cast<uint64_t>(std::lround(inner * 4.f)) << 24) | static_cast<uint64_t>(std::lround(outer * 4.f));
-        if (auto it = m_tileCache.find(key); it != m_tileCache.end())
-            return it->second;
-
-        const float corner = kCornerDip * m_scale;
-        ComPtr<ID2D1PathGeometry> core;
-        ComPtr<ID2D1GeometrySink> sink;
-        if (FAILED(m_d2d->CreatePathGeometry(&core)) || FAILED(core->Open(&sink)))
-            return nullptr;
-        if (count == 1)
-        {
-            // A single slice is the whole ring: two circles, filled with the alternate rule.
-            sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
-            for (const float r : { outer, inner })
-            {
-                sink->BeginFigure(Polar(r, 0.f), D2D1_FIGURE_BEGIN_FILLED);
-                sink->AddArc(D2D1::ArcSegment(Polar(r, 180.f), D2D1::SizeF(r, r), 0.f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-                sink->AddArc(D2D1::ArcSegment(Polar(r, 360.f), D2D1::SizeF(r, r), 0.f, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-            }
-            sink->Close();
-            return m_tileCache[key] = core;
-        }
-        // Each side is a line kGap/2 from the radial line (not a radius), so the gap has the same width
-        // all along. Every corner is a circle of radius `corner` tangent to both edges it joins.
-        const float span = 360.f / static_cast<float>(count);
-        const float a0 = static_cast<float>(index) * span - span / 2.f, a1 = a0 + span;
-        const float g = kGapDip * m_scale / 2.f;
-        const float c = std::min(corner, (outer - inner) / 2.f - 0.5f);
-        constexpr float kDeg = 180.f / std::numbers::pi_v<float>;
-        if (c <= 0.f || inner + c <= g + c)
-            return nullptr;
-        // A point `along` the radial line at angle a, `side` across it (positive = toward larger angles).
-        const auto at = [&](float a, float along, float side) {
-            const float rad = a / kDeg;
-            return D2D1::Point2F(m_c.x + along * std::sin(rad) + side * std::cos(rad),
-                                 m_c.y - along * std::cos(rad) + side * std::sin(rad));
-        };
-        // Corner circles: tangent to the outer arc from inside (centre at outer - c) or to the inner arc
-        // from outside (centre at inner + c), and to the side line (centre g + c away from the radial).
-        const float outerC = outer - c, innerC = inner + c;
-        const float dOut = std::asin((g + c) / outerC) * kDeg, dIn = std::asin((g + c) / innerC) * kDeg;
-        const float lOut = std::sqrt(outerC * outerC - (g + c) * (g + c));   // tangent point along the side
-        const float lIn = std::sqrt(innerC * innerC - (g + c) * (g + c));
-        const auto cw = D2D1_SWEEP_DIRECTION_CLOCKWISE;
-        const D2D1_SIZE_F cr = D2D1::SizeF(c, c);
-        const auto outerArc = (span - 2.f * dOut) > 180.f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL;
-        const auto innerArc = (span - 2.f * dIn) > 180.f ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL;
-
-        sink->BeginFigure(Polar(outer, a0 + dOut), D2D1_FIGURE_BEGIN_FILLED);
-        sink->AddArc(D2D1::ArcSegment(Polar(outer, a1 - dOut), D2D1::SizeF(outer, outer), 0.f, cw, outerArc));
-        sink->AddArc(D2D1::ArcSegment(at(a1, lOut, -g), cr, 0.f, cw, D2D1_ARC_SIZE_SMALL));
-        sink->AddLine(at(a1, lIn, -g));
-        sink->AddArc(D2D1::ArcSegment(Polar(inner, a1 - dIn), cr, 0.f, cw, D2D1_ARC_SIZE_SMALL));
-        sink->AddArc(D2D1::ArcSegment(Polar(inner, a0 + dIn), D2D1::SizeF(inner, inner), 0.f, D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, innerArc));
-        sink->AddArc(D2D1::ArcSegment(at(a0, lIn, g), cr, 0.f, cw, D2D1_ARC_SIZE_SMALL));
-        sink->AddLine(at(a0, lOut, g));
-        sink->AddArc(D2D1::ArcSegment(Polar(outer, a0 + dOut), cr, 0.f, cw, D2D1_ARC_SIZE_SMALL));
-        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-        sink->Close();
-        return m_tileCache[key] = core;
-    }
-
-    // ---- Drawing ---------------------------------------------------------------------------------
-
-    void Overlay::DrawSlices(const std::vector<WheelSlice>& slices, const std::vector<wheel::FittedLabel>& fits, const wheel::Layout& layout,
-                             const std::vector<float>& hotT, float alpha, float rotation)
-    {
-        const size_t n = std::min({ slices.size(), fits.size(), layout.slots.size() });
-        if (n == 0 || alpha <= 0.f)
-            return;
-        D2D1_MATRIX_3X2_F base{};
-        m_rt->GetTransform(&base);
-        const auto turned = D2D1::Matrix3x2F::Rotation(rotation, m_c) * base;
-
-        const float s = m_scale;
-        // Draw the hovered tile last so its lift overlaps its neighbours cleanly.
-        std::vector<size_t> order(n);
-        for (size_t i = 0; i < n; ++i)
-            order[i] = i;
-        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
-            return (a < hotT.size() ? hotT[a] : 0.f) < (b < hotT.size() ? hotT[b] : 0.f);
-        });
-        for (const size_t i : order)
-        {
-            const auto& slice = slices[i];
-            const auto& slot = layout.slots[i];
-            const int si = static_cast<int>(i);
-            const float t = i < hotT.size() && slice.enabled ? hotT[i] : 0.f;
-            const float e = EaseOutCubic(t);
-            const float mid = layout.MidDeg(si);
-            const auto band = layout.BandOf(si);
-            const float tileIn = std::round(band.inner * s), tileOut = std::round(band.outer * s);
-            // The hovered tile lifts: it grows outward and moves out along its centre line (less on
-            // the inner of two rings, which would otherwise touch the outer one).
-            const bool innerOfTwo = layout.rings == 2 && slot.ring == 0;
-            const float push = (innerOfTwo ? kInnerPushDip : kPushDip) * s * e;
-            const float rad = mid * std::numbers::pi_v<float> / 180.f;
-            m_rt->SetTransform(D2D1::Matrix3x2F::Translation(push * std::sin(rad), -push * std::cos(rad)) * turned);
-
-            const float outer = tileOut + (innerOfTwo ? kInnerLiftDip : kLiftDip) * s * e;
-            auto tile = TileGeometry(static_cast<size_t>(slot.count), static_cast<size_t>(slot.index), tileIn, outer);
-            if (!tile)
-                continue;
-            m_rt->FillGeometry(tile.Get(), Brush(m_palette.tile, alpha).Get());
-            if (t > 0.001f)
-            {
-                // Accent fill, a little lighter toward the rim.
-                const D2D1_GRADIENT_STOP stops[] = { { 0.f, m_palette.accentHi }, { 1.f, m_palette.accent } };
-                ComPtr<ID2D1GradientStopCollection> collection;
-                ComPtr<ID2D1LinearGradientBrush> fill;
-                if (SUCCEEDED(m_rt->CreateGradientStopCollection(stops, 2, &collection)) &&
-                    SUCCEEDED(m_rt->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties(Polar(outer, mid), Polar(tileIn, mid)),
-                                                              collection.Get(), &fill)))
-                {
-                    fill->SetOpacity(t * alpha);
-                    m_rt->FillGeometry(tile.Get(), fill.Get());
-                }
-            }
-            m_rt->DrawGeometry(tile.Get(), Brush(m_palette.tileLine, alpha * (1.f - t)).Get(), 1.f);
-
-            // Icon above the label, or the label alone (format names, sizes), where wheel::FitLabels
-            // found room for it in this tile: one style everywhere, on one line or two. The hovered
-            // tile's label moves along its tile out from under the drag picture.
-            const auto& fit = fits[i];
-            float radius = fit.radius;
-            if (t > 0.f && &slices == &m_shown)
-                if (const auto picture = DragPicture())
-                    radius += (wheel::ClearOfPicture(layout, si, fit, *picture) - fit.radius) * e;
-            const auto at = Polar(radius * s + 2.f * s * e, mid);
-            const auto colour = slice.enabled ? Mix(m_palette.text, m_palette.textOnAccent, t) : m_palette.textDim;
-            if (slice.icon)
-            {
-                const float iy = at.y + fit.iconDy * s, ih = 0.75f * wheel::kIconDip * s;
-                const auto box = D2D1::RectF(at.x - ih, iy - ih, at.x + ih, iy + ih);
-                D2D1_MATRIX_3X2_F current{};
-                m_rt->GetTransform(&current);
-                if (slice.mirrorIcon)
-                    m_rt->SetTransform(D2D1::Matrix3x2F::Scale(-1.f, 1.f, D2D1::Point2F(at.x, iy)) * current);
-                const wchar_t glyph[2]{ slice.icon, 0 };
-                Text(glyph, m_iconFont.Get(), box, colour, alpha);
-                m_rt->SetTransform(current);
-            }
-            auto* font = SizedFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, wheel::kLabelDip);
-            // The lines were measured to fit; the wide box only keeps DirectWrite from wrapping them.
-            const float half = tileOut, lineHalf = 0.75f * wheel::kLabelDip * s;
-            for (size_t k = 0; k < fit.lines.size() && k < fit.lineDy.size(); ++k)
-            {
-                const float ly = at.y + fit.lineDy[k] * s;
-                Text(fit.lines[k], font, D2D1::RectF(at.x - half, ly - lineHalf, at.x + half, ly + lineHalf), colour, alpha);
-            }
-        }
-        m_rt->SetTransform(base);
-    }
-
-    void Overlay::DrawCentre()
-    {
-        const float s = m_scale;
-        m_rt->FillEllipse(D2D1::Ellipse(m_c, m_inner, m_inner), Brush(m_palette.centre).Get());
-        m_rt->DrawEllipse(D2D1::Ellipse(m_c, m_inner - 0.5f, m_inner - 0.5f), Brush(m_palette.centreLine).Get(), 1.f);
-
-        const float w = 2.f * m_inner - 8.f * s;
-        float detailT = 0.f;
-        if (m_detail >= 0 && static_cast<size_t>(m_detail) < m_hotT.size())
-            detailT = m_hotT[static_cast<size_t>(m_detail)];
-
-        // With the drag picture over the middle, the text is in the badge beside it instead (DrawBadge).
-        const float shown = 1.f - m_badgeT;
-
-        // The main line: the count (or a size), crossfading to the hovered slice's headline when it has one.
-        const auto upper = D2D1::RectF(m_c.x - w / 2, m_c.y + kMainTopDip * s, m_c.x + w / 2, m_c.y + kMainBottomDip * s);
-        const std::wstring* headline = nullptr;
-        if (m_detail >= 0 && static_cast<size_t>(m_detail) < m_shown.size() && !m_shown[static_cast<size_t>(m_detail)].headline.empty())
-            headline = &m_shown[static_cast<size_t>(m_detail)].headline;
-        DrawCentreLine(m_content.centerText, upper, (headline ? 1.f - detailT : 1.f) * shown);
-        if (headline && detailT > 0.f)
-            DrawCentreLine(*headline, upper, detailT * shown);
-
-        // Under it the detail: the wheel's name, crossfading to the hovered slice's detail, or to why a
-        // dimmed slice can't be used ("Needs HEIF Image Extensions").
-        const auto lower = D2D1::RectF(m_c.x - w / 2, m_c.y + kDetailTopDip * s, m_c.x + w / 2, m_c.y + kDetailBottomDip * s);
-        if (!m_rings.empty())
-            Text(m_rings[static_cast<size_t>(m_ring)].title, m_detailFont.Get(), lower, m_palette.subtleText, (1.f - std::max(detailT, m_whyT)) * shown);
-        if (m_whyT > 0.f && m_why >= 0 && static_cast<size_t>(m_why) < m_shown.size())
-            Text(m_shown[static_cast<size_t>(m_why)].detail, m_detailFont.Get(), lower, m_palette.subtleText, m_whyT * shown);
-        if (detailT > 0.f && m_detail >= 0 && static_cast<size_t>(m_detail) < m_shown.size())
-        {
-            const auto& slice = m_shown[static_cast<size_t>(m_detail)];
-            Text(slice.detail.empty() ? slice.label : slice.detail, m_detailFont.Get(), lower, m_palette.subtleText, detailT * shown);
-        }
-
-        // Dots: one per wheel, the current one in the accent colour (scroll to move between them).
-        const size_t n = m_rings.size();
-        if (n > 1)
-        {
-            const float gap = 9.f * s, dotY = m_c.y + m_inner - 9.f * s;
-            const float x0 = m_c.x - gap * static_cast<float>(n - 1) / 2.f;
-            for (size_t i = 0; i < n; ++i)
-            {
-                const bool on = static_cast<int>(i) == m_ring;
-                const float r = (on ? 2.6f : 2.1f) * s;
-                m_rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x0 + gap * static_cast<float>(i), dotY), r, r),
-                                  Brush(on ? m_palette.accentMark : m_palette.dot).Get());
-            }
-        }
-        DrawBadge();
-    }
-
-    // The main line: on one line if it fits the disc, else on two (growing upward) at the same size.
-    // Never smaller, never trimmed.
-    void Overlay::DrawCentreLine(const std::wstring& text, const D2D1_RECT_F& line, float alpha)
-    {
-        if (text.empty() || alpha <= 0.f)
-            return;
-        if (TextWidth(text, m_countFont.Get()) <= line.right - line.left)
-        {
-            Text(text, SizedFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, wheel::kCentreMainDip), line, m_palette.text, alpha);
-            return;
-        }
-        const float extra = wheel::kCentreMainDip * 1.25f * m_scale;
-        Text(text, SizedFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, wheel::kCentreMainDip, true), D2D1::RectF(line.left, line.top - extra, line.right, line.bottom),
-             m_palette.text, alpha);
-    }
-
     // ---- The badge: the count beside the drag picture ----------------------------------------------
 
     std::optional<wheel::Rect> Overlay::DragPicture() const
@@ -1292,47 +997,16 @@ namespace sd
         return DragPicture();
     }
 
-    std::wstring Overlay::BadgeDetail() const
-    {
-        if (Selectable(m_hot) && static_cast<size_t>(m_hot) < m_shown.size())
-        {
-            const auto& slice = m_shown[static_cast<size_t>(m_hot)];
-            return slice.detail.empty() ? slice.label : slice.detail;
-        }
-        if (Explains(m_hot))
-            return m_shown[static_cast<size_t>(m_hot)].detail;
-        return {};
-    }
-
-    D2D1_SIZE_F Overlay::BadgeSize()
-    {
-        const float s = m_scale;
-        auto* font = SizedFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, wheel::kCentreMainDip);
-        float w = TextWidth(m_content.centerText, font) / s;
-        if (Selectable(m_hot) && !m_shown[static_cast<size_t>(m_hot)].headline.empty())
-            w = std::max(w, TextWidth(m_shown[static_cast<size_t>(m_hot)].headline, font) / s);
-        const float inner = kBadgeMaxDip - 2.f * kBadgePadDip;
-        w = std::min(w, inner);
-        float h = kBadgeLineDip;
-        if (const auto detail = BadgeDetail(); !detail.empty())
-        {
-            const auto size = LayoutSize(m_dwrite.Get(), detail, m_detailFont.Get(), inner * s);
-            w = std::max(w, std::min(inner, size.width / s));
-            h += size.height / s;
-        }
-        return D2D1::SizeF(w + 2.f * kBadgePadDip, h + 2.f * kBadgeVPadDip);
-    }
-
     void Overlay::UpdateCentrePlan()
     {
         if (m_mode != Mode::Wheel)
             return;
         const float s = m_scale;
-        // The count line and the name or detail under it, as DrawCentre lays them out, DIPs from the centre.
+        // The count line and the name or detail under it, as WheelDrawing lays them out, DIPs from the centre.
         const float half = m_inner / s - 4.f;
-        const wheel::Rect text{ -half, kMainTopDip, half, kDetailBottomDip };
+        const wheel::Rect text{ -half, wheel::kMainTopDip, half, wheel::kDetailBottomDip };
         const auto picture = PictureRect();
-        const auto size = picture ? BadgeSize() : D2D1::SizeF(0.f, 0.f);   // no measuring on every move without one
+        const auto size = picture ? wheel::BadgeSize(*m_painter, State()) : D2D1::SizeF(0.f, 0.f);   // no measuring on every move without one
         const auto plan = wheel::PlanCentre(text, picture, size.width, size.height, m_badge);
         const auto at = D2D1::Point2F(m_c.x + plan.x * s, m_c.y + plan.y * s);
         const bool moved = plan.badge && (std::abs(at.x - m_badgeAt.x) >= 0.5f || std::abs(at.y - m_badgeAt.y) >= 0.5f);
@@ -1345,136 +1019,62 @@ namespace sd
         }
     }
 
-    void Overlay::DrawBadge()
-    {
-        if (m_badgeT <= 0.f)
-            return;
-        const float s = m_scale, a = m_badgeT;
-        const auto size = BadgeSize();
-        const float w = size.width * s, h = size.height * s;
-        const auto box = D2D1::RectF(m_badgeAt.x - w / 2.f, m_badgeAt.y - h / 2.f, m_badgeAt.x + w / 2.f, m_badgeAt.y + h / 2.f);
-        const float corner = std::min(h / 2.f, 10.f * s);
-        const auto rounded = D2D1::RoundedRect(box, corner, corner);
-        m_rt->FillRoundedRectangle(rounded, Brush(m_palette.centre, a).Get());
-        m_rt->DrawRoundedRectangle(rounded, Brush(m_palette.centreLine, a).Get(), 1.f);
+    // ---- Drawing ---------------------------------------------------------------------------------
 
-        float detailT = 0.f;
-        if (m_detail >= 0 && static_cast<size_t>(m_detail) < m_hotT.size())
-            detailT = m_hotT[static_cast<size_t>(m_detail)];
-        const std::wstring* headline = nullptr;
-        if (m_detail >= 0 && static_cast<size_t>(m_detail) < m_shown.size() && !m_shown[static_cast<size_t>(m_detail)].headline.empty())
-            headline = &m_shown[static_cast<size_t>(m_detail)].headline;
-        const float top = box.top + kBadgeVPadDip * s;
-        const auto line = D2D1::RectF(box.left, top, box.right, top + kBadgeLineDip * s);
-        auto* font = SizedFormat(DWRITE_FONT_WEIGHT_SEMI_BOLD, wheel::kCentreMainDip);
-        Text(m_content.centerText, font, line, m_palette.text, a * (headline ? 1.f - detailT : 1.f));
-        if (headline && detailT > 0.f)
-            Text(*headline, font, line, m_palette.text, a * detailT);
-        if (const auto detail = BadgeDetail(); !detail.empty())
-            Text(detail, m_detailFont.Get(), D2D1::RectF(box.left + kBadgePadDip * s, line.bottom, box.right - kBadgePadDip * s, box.bottom - kBadgeVPadDip * s),
-                 m_palette.subtleText, a * std::max(detailT, m_whyT));
+    wheel::WheelState Overlay::State() const
+    {
+        return wheel::WheelState{
+            .palette = m_palette,
+            .style = m_appearance.style,
+            .scale = m_scale,
+            .centre = m_c,
+            .inner = m_inner,
+            .tileIn = m_tileIn,
+            .tileOut = m_tileOut,
+            .rings = m_rings,
+            .ring = m_ring,
+            .centerText = m_content.centerText,
+            .layout = m_layout,
+            .shown = m_shown,
+            .fits = m_fits,
+            .hotT = m_hotT,
+            .prevLayout = m_prevLayout,
+            .prevShown = m_prevShown,
+            .prevFits = m_prevFits,
+            .switchT = m_switchT,
+            .switchDir = m_switchDir,
+            .hot = m_hot,
+            .detail = m_detail,
+            .why = m_why,
+            .whyT = m_whyT,
+            .picture = DragPicture(),
+            .badgeT = m_badgeT,
+            .badgeAt = m_badgeAt,
+            .motion = m_motion,
+            .openT = m_openT,
+            .closing = m_mode == Mode::Closing,
+            .closeT = m_closeT,
+            .dropped = m_dropped,
+            .away = m_away,
+#if SHIFTDROP_M0
+            .placeholder = SD_NAME,
+#endif
+        };
     }
 
-    void Overlay::DrawScene()
+    void Overlay::DrawWheel()
     {
-        const float s = m_scale;
-        // Opening springs from 86% with a slight overshoot; closing shrinks a little while it fades.
-        float zoom = m_motion ? 0.86f + 0.14f * Spring(m_openT) : 1.f;
-        zoom *= 1.f - 0.03f * m_away;
-        if (m_mode == Mode::Closing)
-            // After a drop it settles in place; when the cursor left, it shrinks away a bit more.
-            zoom *= 1.f - (m_dropped ? 0.04f : 0.1f) * EaseOutCubic(m_closeT);
-        m_rt->SetTransform(D2D1::Matrix3x2F::Scale(zoom, zoom, m_c));
-
-        // An almost invisible disc under everything keeps the gaps between tiles hit-testable, so the
-        // cursor never "leaves" the wheel while crossing a gap.
-        const float reach = m_tileOut + kLiftDip * s;
-        m_rt->FillEllipse(D2D1::Ellipse(m_c, reach, reach), Brush(D2D1::ColorF(0, 0, 0, 1), 0.02f).Get());
-
-        // Soft shadow under the ring, slightly lower than the wheel as if lit from above.
-        const float shadowR = m_tileOut + 26.f * s;
-        const auto sc = D2D1::Point2F(m_c.x, m_c.y + 5.f * s);
-        const D2D1_GRADIENT_STOP stops[] = {
-            { 0.f, D2D1::ColorF(0, 0, 0, 0) },
-            { (m_tileIn - 4.f * s) / shadowR, D2D1::ColorF(0, 0, 0, 0) },
-            { (m_tileIn + 10.f * s) / shadowR, WithAlpha(m_palette.shadow, 0.55f) },
-            { m_tileOut / shadowR, m_palette.shadow },
-            { (m_tileOut + 9.f * s) / shadowR, WithAlpha(m_palette.shadow, 0.35f) },
-            { 1.f, D2D1::ColorF(0, 0, 0, 0) },
-        };
-        ComPtr<ID2D1GradientStopCollection> collection;
-        ComPtr<ID2D1RadialGradientBrush> shadow;
-        if (SUCCEEDED(m_rt->CreateGradientStopCollection(stops, ARRAYSIZE(stops), &collection)) &&
-            SUCCEEDED(m_rt->CreateRadialGradientBrush(D2D1::RadialGradientBrushProperties(sc, D2D1::Point2F(), shadowR, shadowR), collection.Get(), &shadow)))
-            m_rt->FillEllipse(D2D1::Ellipse(sc, shadowR, shadowR), shadow.Get());
-
+        m_painter->Begin(m_rt, m_canvas->DeviceGeneration());
+        // The snapshot covers the largest wheel around where it opened; the window may be smaller.
         if (m_appearance.style == Style::Glass)
-        {
-            // Frosted disc: the blurred snapshot, then the tint, then a hairline.
-            if (!m_backdrop || m_backdropGeneration != m_canvas->DeviceGeneration())
-            {
-                m_backdrop = ToBitmap(m_rt, m_backdropPx);
-                m_backdropGeneration = m_canvas->DeviceGeneration();
-            }
-            const float r = m_tileOut + 4.f * s;
-            const auto disc = D2D1::Ellipse(m_c, r, r);
-            if (m_backdrop)
-            {
-                ComPtr<ID2D1BitmapBrush> glass;
-                m_rt->CreateBitmapBrush(m_backdrop.Get(),
-                                        D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), &glass);
-                if (glass)
-                {
-                    // The snapshot covers the largest wheel around where it opened; the window may be smaller.
-                    glass->SetTransform(D2D1::Matrix3x2F::Scale(m_backdropStep, m_backdropStep) *
-                                        D2D1::Matrix3x2F::Translation(static_cast<float>(m_backdropOrigin.x - m_origin.x),
-                                                                      static_cast<float>(m_backdropOrigin.y - m_origin.y)));
-                    m_rt->FillEllipse(disc, glass.Get());
-                }
-            }
-            m_rt->FillEllipse(disc, Brush(m_palette.glassTint, m_backdrop ? 1.f : 1.3f).Get());
-            m_rt->DrawEllipse(D2D1::Ellipse(m_c, r - 0.5f, r - 0.5f), Brush(m_palette.discLine).Get(), 1.f);
-        }
-        else
-        {
-            // Solid: the tiles sit on a plate of the theme's surface, as in the brand kit.
-            const float r = m_tileOut + 4.f * s;
-            m_rt->FillEllipse(D2D1::Ellipse(m_c, r, r), Brush(m_palette.disc).Get());
-            m_rt->DrawEllipse(D2D1::Ellipse(m_c, r - 0.5f, r - 0.5f), Brush(m_palette.discLine).Get(), 1.f);
-        }
-
-#if SHIFTDROP_M0
-        // Placeholder build: one plain ring and the product name; any drop on it is logged.
-        if (auto ring = TileGeometry(1, 0, m_tileIn, m_tileOut))
-            m_rt->FillGeometry(ring.Get(), Brush(m_palette.tile).Get());
-        DrawCentre();
-        Text(SD_NAME, m_labelFont.Get(), D2D1::RectF(m_c.x - m_tileOut, m_c.y - m_tileOut, m_c.x + m_tileOut, m_c.y - m_tileIn), m_palette.text);
-#else
-        if (m_shown.empty())
-        {
-            // Nothing applies to these files on this wheel: an empty ring keeps the shape.
-            if (auto ring = TileGeometry(1, 0, m_tileIn, m_tileOut))
-                m_rt->FillGeometry(ring.Get(), Brush(m_palette.tile, 0.6f).Get());
-        }
-        // Switching wheels: the old tiles turn away and fade while the new ones turn in.
-        if (m_switchT < 1.f)
-        {
-            const float e = EaseOutCubic(m_switchT);
-            const float turn = 24.f * static_cast<float>(m_switchDir);
-            DrawSlices(m_prevShown, m_prevFits, m_prevLayout, {}, 1.f - e, -turn * e);
-            DrawSlices(m_shown, m_fits, m_layout, m_hotT, e, turn * (1.f - e));
-        }
-        else
-        {
-            DrawSlices(m_shown, m_fits, m_layout, m_hotT, 1.f, 0.f);
-        }
-        DrawCentre();
-#endif
+            m_painter->SetBackdrop(&m_backdropPx, m_backdropStep,
+                                   D2D1::Point2F(static_cast<float>(m_backdropOrigin.x - m_origin.x), static_cast<float>(m_backdropOrigin.y - m_origin.y)));
+        m_drawing.Draw(*m_painter, State());
     }
 
     void Overlay::Render()
     {
-        if (!m_hwnd || !m_canvas || !EnsureTextFormats())
+        if (!m_hwnd || !m_canvas || !m_painter)
             return;
         m_rt = m_canvas->Begin(m_size);
         if (!m_rt)
@@ -1491,7 +1091,7 @@ namespace sd
         }
         else if (m_mode == Mode::Wheel || m_mode == Mode::Closing)
         {
-            DrawScene();
+            DrawWheel();
         }
         float opacity = 1.f;
         if (m_mode == Mode::Wheel && m_motion)
