@@ -11,7 +11,8 @@
 
 namespace sd
 {
-    // Painter with Direct2D and DirectWrite, on a render target of one unit per pixel (Canvas).
+    // Painter with Direct2D and DirectWrite, on a render target of one unit per pixel (Canvas), or the
+    // windows' of one per DIP (ControlKit).
     class D2DPainter final : public Painter
     {
     public:
@@ -40,7 +41,11 @@ namespace sd
         bool FillCircleWithBackdrop(D2D1_POINT_2F centre, float radius) override;
         bool FillRoundedWithBackdrop(const D2D1_RECT_F& box, float corner) override;
         void FillRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha) override;
-        void OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width) override;
+        void OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes = {}) override;
+        void FillBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha = 1.f) override;
+        void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width) override;
+        std::shared_ptr<Picture> MakePicture(theme::Pixels pixels) override;
+        bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) override;
         void Text(const std::wstring& text, const Font& font, const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha = 1.f) override;
         float TextWidth(const std::wstring& text, const Font& font) override;
         D2D1_SIZE_F TextSize(const std::wstring& text, const Font& font, float maxWidth) override;
@@ -49,7 +54,9 @@ namespace sd
         void Move(float x, float y) override;
         void Turn(float degrees, D2D1_POINT_2F centre) override;
         void Scale(float x, float y, D2D1_POINT_2F centre) override;
-        void Clip(const D2D1_RECT_F& box, float corner) override;
+        std::optional<PixelGrid> Grid() const override;
+        bool Clip(const D2D1_RECT_F& box, float corner, float alpha = 1.f) override;
+        void Clip(const D2D1_RECT_F& box) override;
         void Unclip() override;
 
     private:
@@ -66,7 +73,12 @@ namespace sd
         std::map<int, Microsoft::WRL::ComPtr<IDWriteTextFormat>> m_formats;   // for m_scale
         ID2D1RenderTarget* m_rt = nullptr;
         std::vector<D2D1_MATRIX_3X2_F> m_saved;
-        std::vector<Microsoft::WRL::ComPtr<ID2D1Layer>> m_clips;   // null for one that could not be made
+        struct Clipped
+        {
+            Microsoft::WRL::ComPtr<ID2D1Layer> layer;   // null for one that could not be made
+            bool box = false;                           // a square one, which has no layer
+        };
+        std::vector<Clipped> m_clips;
 
         const theme::Pixels* m_backdropPx = nullptr;
         float m_backdropStep = 1.f;

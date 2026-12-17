@@ -1,5 +1,6 @@
 #pragma once
 #include "Accent.h"
+#include "Painter.h"
 #include "Palette.h"
 #include "Settings.h"
 
@@ -19,8 +20,8 @@
 // in `brand`, the tokens of one theme built from them (Tokens), and what each kind of window takes
 // from those (Palette for the wheel, the top panel, the result card and the shelf; EditorPalette for
 // the Direct2D editors; DialogColors for the windows of standard controls). UI files never write a
-// colour of their own. The builders are pure (TokensFor and MakePalette in Palette.h, which is every
-// platform's; MakeEditorColors and MakeDialog in ThemeTokens.cpp), so the unit tests check every text
+// colour of their own. The builders are pure (TokensFor, MakePalette and MakeEditorColors in Palette.h, which
+// is every platform's; MakeDialog in ThemeTokens.cpp), so the unit tests check every text
 // colour reads on what it sits on.
 namespace sd::theme
 {
@@ -33,32 +34,7 @@ namespace sd::theme
     void SetChoice(ThemeChoice choice);
     bool IsDark();   // the theme Current() uses now
 
-    // The colours of the Direct2D editors (the PDF page view and Merge list, the picture editor, the
-    // video and audio timeline editor), light or dark like everything else that asks Current(), with
-    // the accent's tone for that theme (accent::Variants) so text on it and next to it reads.
-    struct EditorPalette
-    {
-        bool dark = true;
-        D2D1_COLOR_F window;              // behind everything; the title bar is tinted with it
-        D2D1_COLOR_F panel;               // side panels, lists and grids (a card)
-        D2D1_COLOR_F stage, track;        // the picture and the timeline wells
-        D2D1_COLOR_F line, text, textDim, textFaint;   // dividers; text; secondary text; hints
-        D2D1_COLOR_F control, controlHover, controlDown, controlLine;   // buttons and fields
-        D2D1_COLOR_F field;               // an edit box while you type in it
-        D2D1_COLOR_F thumb;               // a slider's knob
-        D2D1_COLOR_F selected;            // the selected tab or tool, behind its label
-        D2D1_COLOR_F border;              // around thumbnails and rows
-        D2D1_COLOR_F accent, accentHover, onAccent;
-        D2D1_COLOR_F accentSoft;          // the selection
-        D2D1_COLOR_F danger, dangerSoft, onDanger, focus, shadow;
-        D2D1_COLOR_F ok, warn, info;      // status text
-        D2D1_COLOR_F paper, paperText, paperFaint, paperLine;   // a light card for dark ink, in both themes (Tokens)
-        // The kit's controls (App Editors page): a chip's outline and a slider's bar; an off switch's
-        // outline and knob; the line under a text field.
-        D2D1_COLOR_F chipLine, outline, fieldLine;
-    };
-    EditorPalette EditorColors();
-    EditorPalette MakeEditorColors(bool dark, const accent::Variants& tones);
+    EditorPalette EditorColors();   // the editors' colours, light or dark as Current() is
 
     // The title bar of `hwnd` light or dark; on Windows 11 also filled with `caption` (left as
     // Windows draws it by default).
@@ -100,11 +76,6 @@ namespace sd::theme
     // springs or slides, things just appear.
     bool AnimationsOn();
 
-    struct Pixels   // CPU copy of an image, so D2D bitmaps can be rebuilt after a device loss
-    {
-        std::vector<uint32_t> px;   // premultiplied BGRA, top-down
-        UINT w = 0, h = 0;
-    };
     // The screen inside `rect` (physical pixels), shrunk by `step` and blurred. Used for the Glass
     // style; kept in memory only. Must be called before our window covers that area.
     Pixels CaptureBlurred(const RECT& rect, int step);
@@ -117,14 +88,4 @@ namespace sd::theme
     // MDL2 Assets, with the same icon code points.
     std::wstring TextFamily(IDWriteFactory* dwrite);
     std::wstring IconFamily(IDWriteFactory* dwrite);
-
-    // Crisp edges for the control kit. `r` (DIPs) with each edge on the nearest device pixel edge, at
-    // `scaleX` x `scaleY` pixels per DIP with the DIP origin `dx`, `dy` DIPs into the device; something
-    // thinner than a pixel stays one pixel. A line `widthDip` wide in whole pixels (one at least, rounded
-    // down unless nearly the next), DIPs.
-    D2D1_RECT_F SnapToPixels(const D2D1_RECT_F& r, float dx, float dy, float scaleX, float scaleY);
-    float PixelLine(float widthDip, float scale);
-    // The keyboard focus ring's rectangle: 2 DIPs around `control`, but inside `bounds` (what can be
-    // drawn: a control that fills its own window still shows its whole ring).
-    D2D1_RECT_F FocusRingRect(const D2D1_RECT_F& control, const D2D1_RECT_F& bounds);
 }

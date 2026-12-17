@@ -81,7 +81,7 @@ folder:
 | `WheelTypes.h`, `TopPanel.h` | What is on the wheel, and what a job tells the top panel: plain types between `AppCore` and each platform's windows |
 | `MouseHook` | The `WH_MOUSE_LL` hook |
 | `Overlay`, `Canvas`, `Theme` | The wheel window, what it is drawn into, and the windows' colours |
-| `WheelDrawing`, `PanelDrawing`, `Painter`, `Palette` | How the wheel and the top panel look, on every platform: drawn from a plain state through `Painter`, which `platform/win/D2DPainter` is with Direct2D, in the brand's colours. Compared with recorded pictures in the tests |
+| `WheelDrawing`, `PanelDrawing`, `KitDrawing`, `Painter`, `Palette` | How the wheel, the top panel and the windows' buttons look, on every platform: drawn from a plain state through `Painter`, which `platform/win/D2DPainter` is with Direct2D, in the brand's colours. Compared with recorded pictures in the tests |
 | `Accent` | The accent colour (Settings › Accent colour): the presets, their light and dark tones, and the one colour every window draws with (unit-tested) |
 | `DropTarget`, `DropDescription`, `VirtualDrop` | The OLE drop target, the drag picture and its badge, files dragged out of browsers and mail |
 | `Island`, `PanelLayout` | The top panel, and its size and layout (unit-tested) |

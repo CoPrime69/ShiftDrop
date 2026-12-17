@@ -123,6 +123,7 @@ add_library(shiftdrop_core STATIC
   src/Hash.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp   # what the History window shows: search, filters, row states
+  src/KitDrawing.cpp    # how the windows' buttons look, drawn through Painter.h on every platform
   src/ImagePipeline.cpp
   src/ImageRecipe.cpp
   src/JobQueue.cpp
