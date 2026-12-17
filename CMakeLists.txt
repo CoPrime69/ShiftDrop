@@ -172,6 +172,7 @@ add_library(shiftdrop_core STATIC
   src/inspect/MetadataReader.cpp
   src/inspect/ProbeReport.cpp
   src/shelf/Carry.cpp
+  src/shelf/ShelfDrawing.cpp   # how the shelf looks, drawn through Painter.h on every platform
   src/shelf/ShelfGeometry.cpp
   src/shelf/ShelfModule.cpp
   src/shelf/ShelfStore.cpp

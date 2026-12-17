@@ -102,7 +102,7 @@ folder:
 | `keyboard/` | Arrow keys and Enter on the wheel, the Explorer-selection hotkey, the right-click entry, wheel layout |
 | `preview/` | The predicted-output card |
 | `inspect/` | The metadata inspector |
-| `shelf/` | The Float shelf and convert-and-carry |
+| `shelf/` | The Float shelf (`ShelfWindow`; how it looks, on every platform, in `ShelfDrawing`) and convert-and-carry |
 | `formats/` | AVIF, HEIC, SVG and multi-frame images |
 | `pdf/`, `ocr/`, `share/` | The PDF engine and its windows, OCR, the share sheet |
 | `canvas/`, `crop/`, `redact/`, `metadata/`, `sharesafe/`, `imagetools/` | The image editor canvas, Crop, Redact, metadata, Share-safe |

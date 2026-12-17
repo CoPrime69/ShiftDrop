@@ -116,6 +116,7 @@ add_library(shiftdrop_core STATIC
   src/sheets/Ods.cpp
   src/sheets/Workbook.cpp
   src/sheets/Xlsx.cpp
+  src/shelf/ShelfDrawing.cpp
   src/shelf/ShelfGeometry.cpp
   src/shelf/ShelfModule.cpp
   src/subtitles/Subtitles.cpp

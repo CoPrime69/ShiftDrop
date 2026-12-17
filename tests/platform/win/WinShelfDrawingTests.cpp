@@ -25,16 +25,17 @@ namespace sd
             if (!ready)
                 return;
             const auto tones = accent::Preset(accent::Choice::Tide);
+            shelf.m_painter = std::make_unique<D2DPainter>(shelf.m_d2d.Get(), shelf.m_dwrite.Get(), shelf.m_textFamily, shelf.m_iconFamily);
+            shelf.m_painter->SetScale(scale);
             shelf.m_scale = scale;
             shelf.m_metrics = shelf::Metrics(scale);
             shelf.m_appearance.style = style;
             shelf.m_palette = theme::MakePalette(style, dark, tones);
-            shelf.m_kit.SetPalette(theme::MakeEditorColors(dark, tones));
+            shelf.m_controls = theme::MakeEditorColors(dark, tones);
             shelf.m_screen = { 0.f, 0.f, 800.f * scale, 600.f * scale };
             shelf.m_work = { 0.f, 0.f, 800.f * scale, 560.f * scale };
             shelf.m_edge = edge;
             shelf.m_presence = shelf.m_open = 1.f;
-            ready = shelf.EnsureTextFormats();
         }
 
         static theme::Pixels Thumb(UINT w, UINT h)
@@ -47,14 +48,15 @@ namespace sd
                     p.px.push_back(0xFF000000u | (40 + x * 4 % 200) << 16 | (200 - y * 3 % 180) << 8 | (80 + (x + y) % 100));
             return p;
         }
-        static Shelf::Item Item(const std::wstring& name, const std::wstring& detail, theme::Pixels thumb = {}, bool folder = false)
+        shelf::Item Item(const std::wstring& name, const std::wstring& detail, theme::Pixels thumb = {}, bool folder = false)
         {
-            Shelf::Item item;
+            shelf::Item item;
             item.path = L"C:\\Files\\" + name;
             item.name = name;
             item.detail = detail;
             item.folder = folder;
-            item.thumb = std::move(thumb);
+            if (!thumb.px.empty())
+                item.picture = shelf.m_painter->MakePicture(std::move(thumb));
             return item;
         }
         // A wide picture, a tall one, a document without a thumbnail, a folder and one still being looked at,

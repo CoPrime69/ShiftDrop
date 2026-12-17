@@ -91,25 +91,12 @@ namespace sd
         constexpr UINT kCheckMs = 4000;       // files that disappeared are dropped this often
         constexpr ULONGLONG kNoteMs = 1800;
 
-        // Segoe Fluent Icons / MDL2 Assets.
-        constexpr wchar_t kGlyphPin = 0xE718;
-        constexpr wchar_t kGlyphUnpin = 0xE77A;
-        constexpr wchar_t kGlyphReveal = 0xE838;   // FolderOpen
-        constexpr wchar_t kGlyphRemove = 0xE711;   // Cancel
-        constexpr wchar_t kGlyphClose = 0xE8BB;    // ChromeClose
-        constexpr wchar_t kGlyphFolder = 0xE8B7;   // Folder
-        constexpr wchar_t kGlyphOpenFile = 0xE8E5; // OpenFile
-        constexpr wchar_t kGlyphDown = 0xE70D, kGlyphUp = 0xE70E;   // ChevronDown, ChevronUp
-
         enum MenuId : UINT { kMenuOpen = 1, kMenuReveal, kMenuCopy, kMenuRemove, kMenuPin, kMenuClear, kMenuClose, kMenuPinItem };
 
         // The header buttons Tab moves through, left to right (Clear all only while there are files).
         constexpr Part kHeaderButtons[] = { Part::DropDown, Part::Pin, Part::Clear, Part::Close };
         // Tooltip ids of a row's buttons (the header buttons' ids are their Part).
         constexpr UINT_PTR kRowTipBase = 100;
-
-        constexpr const wchar_t* kTitleShelf = L"Float shelf";
-        constexpr const wchar_t* kTitleDropDown = L"Pinned and recent";
 
         // The paths of a list of the shelf's items.
         template <class ItemT>
@@ -119,29 +106,6 @@ namespace sd
             for (const auto& item : items)
                 paths.push_back(item.path);
             return paths;
-        }
-
-        // The shelf's colours, from the same palette as the wheel and the top panel (theme::Palette):
-        // a floating surface that follows the light or dark app theme.
-        struct Colors
-        {
-            D2D1_COLOR_F surface, line, text, dim, hover, button, accent, danger, onDanger, shadow;
-        };
-        Colors ColorsFor(const Palette& p, Style style)
-        {
-            Colors c{};
-            // Glass has no blur behind the shelf: the panel's tint, a little stronger, keeps it legible.
-            c.surface = style == Style::Glass ? WithAlpha(p.panel, std::min(1.f, 0.94f / std::max(0.01f, p.panel.a))) : p.panel;
-            c.line = p.panelLine;
-            c.text = p.panelText;
-            c.dim = p.panelTextDim;
-            c.hover = p.hover;
-            c.button = p.keycap;
-            c.accent = p.accentMark;
-            c.danger = p.error;
-            c.onDanger = Rgb(accent::TextOn(RgbOf(p.error)));
-            c.shadow = p.shadow;
-            return c;
         }
 
         // Only a definite "not there" drops an item; an unplugged network drive or a locked file keeps it.
@@ -218,6 +182,7 @@ namespace sd
             log::Error(L"shelf: could not create the window");
             return false;
         }
+        m_painter = std::make_unique<D2DPainter>(m_d2d.Get(), m_dwrite.Get(), m_textFamily, m_iconFamily);
         m_worker = std::make_unique<JobQueue>(1, JobQueue::Apartment::Sta);   // shell thumbnails want an STA
         g_shelf = this;
         m_foregroundHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr, OnForeground, 0, 0,
@@ -489,6 +454,7 @@ namespace sd
             return;
         }
         // The same file can be on the shelf, pinned and recent: each gets the picture.
+        std::shared_ptr<Painter::Picture> picture;
         for (auto* list : { &m_items, &m_pinned, &m_recent })
             for (auto& item : *list)
             {
@@ -498,11 +464,10 @@ namespace sd
                 const auto parent = std::filesystem::path(item.path).parent_path().filename().wstring();
                 const auto what = r->folder ? std::wstring(L"Folder") : SizeText(r->size);
                 item.detail = parent.empty() ? what : std::format(L"{} · {}", what, parent);
-                if (!r->pixels.px.empty())
-                {
-                    item.thumb = r->pixels;
-                    item.bitmap.Reset();
-                }
+                if (!picture && !r->pixels.px.empty())
+                    picture = m_painter->MakePicture(std::move(r->pixels));
+                if (picture)
+                    item.picture = picture;
             }
         Animate();
     }
@@ -626,22 +591,14 @@ namespace sd
         if (!m_dropDown)
         {
             auto shape = shelf::ShelfShape(m_items.size());
-            shape.dropDown = DropDownWidth();
+            shape.dropDown = shelf::DropDownWidth(*m_painter, m_dropDown, m_scale);
             return shape;
         }
         shelf::ListShape shape;
         for (const auto& e : entries)
             shape.rows.push_back(e.label ? shelf::RowKind::Label : shelf::RowKind::Item);
-        shape.dropDown = DropDownWidth();
+        shape.dropDown = shelf::DropDownWidth(*m_painter, m_dropDown, m_scale);
         return shape;
-    }
-
-    float Shelf::DropDownWidth() const
-    {
-        // From the title's start: the Float icon's room, the title, a gap and the chevron (DrawPanel).
-        if (!m_titleFont)
-            return 0.f;
-        return TextWidth(m_dropDown ? kTitleDropDown : kTitleShelf, m_titleFont.Get()) + 40.f * m_scale;
     }
 
     shelf::Layout Shelf::CurrentLayout() const
@@ -875,13 +832,14 @@ namespace sd
         m_screen = Box{ static_cast<float>(mi.rcMonitor.left), static_cast<float>(mi.rcMonitor.top), static_cast<float>(mi.rcMonitor.right),
                         static_cast<float>(mi.rcMonitor.bottom) };
         const float scale = ScaleFor(monitor, m_appearance.size);
-        if (scale != m_scale || m_fontScale == 0.f)
+        if (scale != m_scale || m_fontScale == 0.f)   // 0: the first time
         {
             // Keep the panel's height in step with the new scale so it doesn't animate from the old one.
             m_h = m_h > 0.f ? m_h * scale / m_scale : 0.f;
             m_scale = scale;
             m_metrics = shelf::Metrics(scale);
-            EnsureTextFormats();
+            m_fontScale = scale;
+            m_painter->SetScale(scale);
         }
         // Thumbnails at the size they are drawn; asked for again only if they would be too small.
         const auto px = static_cast<unsigned>(std::ceil(m_metrics.thumb));
@@ -911,7 +869,7 @@ namespace sd
             UseMonitor(MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST));
         }
         m_palette = Current(m_appearance.style);
-        m_kit.SetPalette(theme::EditorColors());
+        m_controls = theme::EditorColors();
         m_motion = AnimationsOn();
         if (m_h <= 0.f)
             m_h = shelf::PanelHeight(m_metrics, Shape(Entries()));
@@ -1745,313 +1703,6 @@ namespace sd
 
     // ---- Drawing ---------------------------------------------------------------------------------
 
-    bool Shelf::EnsureTextFormats()
-    {
-        if (m_titleFont && m_fontScale == m_scale)
-            return true;
-        m_fontScale = m_scale;
-        constexpr auto L = DWRITE_TEXT_ALIGNMENT_LEADING, C = DWRITE_TEXT_ALIGNMENT_CENTER;
-        m_titleFont = MakeFormat(m_textFamily, 13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, L);
-        m_nameFont = MakeFormat(m_textFamily, 12.5f, DWRITE_FONT_WEIGHT_NORMAL, L);
-        m_detailFont = MakeFormat(m_textFamily, 11.f, DWRITE_FONT_WEIGHT_NORMAL, L);
-        m_iconFont = MakeFormat(m_iconFamily, 13.f, DWRITE_FONT_WEIGHT_NORMAL, C);
-        m_countFont = MakeFormat(m_textFamily, 12.f, DWRITE_FONT_WEIGHT_NORMAL, L);
-        m_footerFont = MakeFormat(m_textFamily, 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, L);
-        m_badgeFont = MakeFormat(m_textFamily, 11.f, DWRITE_FONT_WEIGHT_BOLD, C);
-        // The empty shelf's line, centred and wrapping (the one-line formats end in "...").
-        m_hintFont = MakeFormat(m_textFamily, 13.f, DWRITE_FONT_WEIGHT_NORMAL, C);
-        if (m_hintFont)
-        {
-            m_hintFont->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
-            m_hintFont->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
-            const DWRITE_TRIMMING none{ DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0 };
-            m_hintFont->SetTrimming(&none, nullptr);
-        }
-        return m_titleFont && m_nameFont && m_detailFont && m_iconFont && m_countFont && m_footerFont && m_badgeFont && m_hintFont;
-    }
-
-    void Shelf::Text(const std::wstring& text, IDWriteTextFormat* format, const Box& box, const D2D1_COLOR_F& color, float alpha)
-    {
-        if (box.Width() > 0.f)
-            Text(text, format, D2D1::RectF(box.left, box.top, box.right, box.bottom), color, alpha);
-    }
-
-    void Shelf::Glyph(wchar_t glyph, IDWriteTextFormat* format, const Box& box, const D2D1_COLOR_F& color, float alpha)
-    {
-        const wchar_t text[2]{ glyph, 0 };
-        Text(text, format, box, color, alpha);
-    }
-
-    ControlKit::ControlState Shelf::StateOf(Part part, bool focused) const
-    {
-        const bool hot = m_hover.part == part;
-        return ControlKit::ControlState{ true, hot, hot && m_pressed && m_press.part == part, focused };
-    }
-
-    void Shelf::IconButton(const Box& box, wchar_t glyph, ControlKit::ControlState state)
-    {
-        // The kit draws in DIPs: scaled about the shelf's screen-pixel transform for the call.
-        D2D1::Matrix3x2F base;
-        m_rt->GetTransform(&base);
-        m_rt->SetTransform(D2D1::Matrix3x2F::Scale(m_scale, m_scale) * base);
-        m_kit.DrawIconButton(D2D1::RectF(box.left / m_scale, box.top / m_scale, box.right / m_scale, box.bottom / m_scale), glyph, false, state);
-        m_rt->SetTransform(base);
-    }
-
-    void Shelf::PushButton(const Box& box, const std::wstring& text, ControlKit::ControlState state)
-    {
-        D2D1::Matrix3x2F base;
-        m_rt->GetTransform(&base);
-        m_rt->SetTransform(D2D1::Matrix3x2F::Scale(m_scale, m_scale) * base);
-        m_kit.DrawButton(D2D1::RectF(box.left / m_scale, box.top / m_scale, box.right / m_scale, box.bottom / m_scale), text, 0, false, state);
-        m_rt->SetTransform(base);
-    }
-
-    void Shelf::DrawThumb(Item& item, const Box& box, float alpha)
-    {
-        const auto colors = ColorsFor(m_palette, m_appearance.style);
-        const float radius = 6.f * m_scale;
-        if (!item.thumb.px.empty() && (!item.bitmap || item.bitmapGeneration != m_canvas->DeviceGeneration()))
-        {
-            item.bitmap = ToBitmap(m_rt, item.thumb);
-            item.bitmapGeneration = m_canvas->DeviceGeneration();
-        }
-        if (!item.bitmap)
-        {
-            // No picture of its own: a folder's icon, or the brand's file mark.
-            if (item.folder)
-            {
-                m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(box.left, box.top, box.right, box.bottom), radius, radius),
-                                           Brush(colors.button, alpha).Get());
-                Glyph(kGlyphFolder, m_iconFont.Get(), box, colors.dim, alpha);
-            }
-            else
-                DrawFileMark(D2D1::RectF(box.left, box.top, box.right, box.bottom), m_palette, false, alpha);
-            return;
-        }
-        // Fit inside the square, keeping the picture's shape; a bitmap brush gives rounded corners
-        // without a clip layer per row.
-        const float w = static_cast<float>(item.thumb.w), h = static_cast<float>(item.thumb.h);
-        const float k = std::min(box.Width() / w, box.Height() / h);
-        const float dw = w * k, dh = h * k;
-        const float x = box.left + (box.Width() - dw) / 2.f, y = box.top + (box.Height() - dh) / 2.f;
-        ComPtr<ID2D1BitmapBrush> brush;
-        m_rt->CreateBitmapBrush(item.bitmap.Get(),
-                                D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
-                                D2D1::BrushProperties(alpha), &brush);
-        if (!brush)
-            return;
-        brush->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(x, y));
-        const float r = std::min(radius, std::min(dw, dh) / 2.f);
-        m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x, y, x + dw, y + dh), r, r), brush.Get());
-    }
-
-    void Shelf::DrawPanel(const shelf::Layout& l, float alpha)
-    {
-        const auto c = ColorsFor(m_palette, m_appearance.style);
-        const float s = m_scale;
-        const size_t n = m_items.size();
-
-        // Header: the Float icon, the title as the drop-down's button ("Float shelf" or "Pinned and
-        // recent", with a chevron) and the count ("3 files"), then Pin, Clear all and Close in the
-        // control kit's look (the keyboard's button with the kit's focus ring).
-        const auto focused = [&](Part part) { return m_active && m_keyPart == part; };
-        const float cy = (l.header.top + l.header.bottom) / 2.f;
-        const float ix = l.title.left - 4.f * s;
-        if (l.dropDown.Width() > 0.f)
-        {
-            // The kit's button look without its glyph: a hover fill and the focus ring around the title.
-            const auto state = StateOf(Part::DropDown, focused(Part::DropDown));
-            if (state.hot || state.focused || m_dropDown)
-                IconButton(l.dropDown, 0, state);
-        }
-        Glyph(kGlyphPin, m_iconFont.Get(), Box{ ix, cy - 9.f * s, ix + 16.f * s, cy + 9.f * s }, c.text, alpha);
-        const Box title{ ix + 24.f * s, l.title.top, l.title.right, l.title.bottom };
-        const std::wstring name = m_dropDown ? kTitleDropDown : kTitleShelf;
-        const float tw = TextWidth(name, m_titleFont.Get());
-        Text(name, m_titleFont.Get(), title, c.text, alpha);
-        const float chevron = title.left + tw + 4.f * s;
-        Glyph(m_dropDown ? kGlyphUp : kGlyphDown, m_iconFont.Get(),
-              Box{ chevron, cy - 7.f * s, chevron + 12.f * s, cy + 7.f * s }, c.dim, alpha);
-        const size_t folders = static_cast<size_t>(std::count_if(m_items.begin(), m_items.end(), [](const Item& i) { return i.folder; }));
-        const float countLeft = std::max(l.dropDown.right, title.left + tw) + 6.f * s;
-        const Box count{ countLeft, title.top, title.right, title.bottom };
-        if (count.Width() > 20.f * s)
-            Text(m_dropDown ? std::format(L"{} pinned", m_pinned.size()) : shelf::CountText(n - folders, folders), m_countFont.Get(), count, c.dim, alpha);
-        IconButton(l.pin, m_edge == Edge::None ? kGlyphPin : kGlyphUnpin, StateOf(Part::Pin, focused(Part::Pin)));
-        if (l.clear.Width() > 0.f)
-            PushButton(l.clear, L"Clear all", StateOf(Part::Clear, focused(Part::Clear)));
-        IconButton(l.close, kGlyphClose, StateOf(Part::Close, focused(Part::Close)));
-        m_rt->DrawLine(D2D1::Point2F(l.panel.left + m_metrics.inset, l.header.bottom - 0.5f), D2D1::Point2F(l.panel.right - m_metrics.inset, l.header.bottom - 0.5f),
-                       Brush(c.line, alpha).Get(), 1.f);
-
-        // Rows, clipped to the list so scrolled rows slide under the header and footer.
-        m_rt->PushAxisAlignedClip(D2D1::RectF(l.list.left, l.list.top, l.list.right, l.list.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
-        const float rr = 6.f * s;
-        const auto entries = Entries();
-        for (const auto& r : l.rows)
-        {
-            if (r.index >= entries.size())
-                continue;
-            const Entry& e = entries[r.index];
-            if (e.label)
-            {
-                // "Pinned", "Recent conversions", and what an empty one is for.
-                const bool none = ItemsOf(e.list).empty();
-                const std::wstring heading = e.list == List::Pinned ? (none ? L"Pinned · pin an item to keep it here" : L"Pinned")
-                                                                    : (none ? L"Recent conversions · none yet" : L"Recent conversions");
-                Text(heading, m_footerFont.Get(), r.name, c.dim, alpha);
-                continue;
-            }
-            auto& item = ItemsOf(e.list)[e.index];
-            const bool keyRow = m_active && m_keyPart == Part::None && r.index == m_focus;
-            const auto onRow = [](Part p) { return p == Part::Item || p == Part::Reveal || p == Part::Remove || p == Part::Open || p == Part::PinItem; };
-            const bool hovered = m_hover.index == r.index && onRow(m_hover.part);
-            const bool selected = !m_dropDown && m_selection.IsSelected(r.index);
-            const auto rowRect = D2D1::RoundedRect(D2D1::RectF(r.row.left, r.row.top + 1.f * s, r.row.right, r.row.bottom - 1.f * s), rr, rr);
-            if (selected)
-            {
-                // The kit's selection: a light accent wash and a short accent bar on the left.
-                m_rt->FillRoundedRectangle(rowRect, Brush(c.accent, 0.12f * alpha).Get());
-                const float my = (r.row.top + r.row.bottom) / 2.f;
-                m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.row.left, my - 10.f * s, r.row.left + 3.f * s, my + 10.f * s), 1.5f * s, 1.5f * s),
-                                           Brush(c.accent, alpha).Get());
-            }
-            else if (hovered)
-                m_rt->FillRoundedRectangle(rowRect, Brush(c.hover, alpha).Get());
-            if (keyRow && !selected && m_rowButton < 0)
-                m_rt->DrawRoundedRectangle(rowRect, Brush(c.dim, 0.6f * alpha).Get(), 1.f);
-            DrawThumb(item, r.thumb, alpha);
-            // The buttons show on the hovered row and the keyboard's; elsewhere the name takes their room.
-            const bool buttons = hovered || keyRow;
-            const bool pinned = IsPinned(item.path);
-            const float textRight = buttons ? r.name.right : pinned ? r.pin.left - 2.f * s : r.remove.right;
-            Text(item.name, m_nameFont.Get(), Box{ r.name.left, r.name.top, textRight, r.name.bottom }, c.text, alpha);
-            Text(item.detail.empty() ? std::wstring(L"…") : item.detail, m_detailFont.Get(), Box{ r.detail.left, r.detail.top, textRight, r.detail.bottom }, c.dim, alpha);
-            if (buttons)
-            {
-                for (size_t k = 0; k < std::size(shelf::kRowButtons); ++k)
-                {
-                    const Part part = shelf::kRowButtons[k];
-                    const wchar_t glyph = part == Part::PinItem ? (pinned ? kGlyphUnpin : kGlyphPin) : part == Part::Open ? kGlyphOpenFile
-                                          : part == Part::Reveal                ? kGlyphReveal
-                                                                                : kGlyphRemove;
-                    auto state = StateOf(part, keyRow && m_rowButton == static_cast<int>(k));
-                    state.hot = state.hot && m_hover.index == r.index;
-                    IconButton(shelf::ButtonBox(r, part), glyph, state);
-                }
-            }
-            else if (pinned)
-                Glyph(kGlyphPin, m_iconFont.Get(), r.pin, c.accent, alpha);   // pinned: its pin, in the accent
-        }
-        // Scroll position, when there is more than fits.
-        const auto shape = Shape(entries);
-        if (const float max = shelf::MaxScroll(m_metrics, shape); max > 0.f)
-        {
-            const float track = l.list.Height() - 8.f * s;
-            const float thumbLen = std::max(track * l.list.Height() / std::max(1.f, shelf::ContentHeight(m_metrics, shape)), 18.f * s);
-            const float y = l.list.top + 4.f * s + (track - thumbLen) * (m_scroll / max);
-            const float x = l.panel.right - 4.f * s;
-            m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(x - 1.5f * s, y, x + 1.5f * s, y + thumbLen), 1.5f * s, 1.5f * s),
-                                       Brush(c.dim, 0.5f * alpha).Get());
-        }
-        m_rt->PopAxisAlignedClip();
-
-        if (l.drop.Width() > 0.f)
-        {
-            DrawDropZone(l.drop, alpha);   // no footer: nothing to drag out yet
-            return;
-        }
-        if (l.footer.Width() <= 0.f)
-            return;   // the drop-down's lists: their items are dragged one by one
-
-        // The handle at the bottom: drag it to carry all (or the selected) items out at once.
-        const bool footerHover = m_hover.part == Part::Footer;
-        const auto& f = l.footer;
-        const float fr = f.Height() / 2.f;
-        m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(f.left, f.top, f.right, f.bottom), fr, fr),
-                                   Brush(c.accent, (footerHover ? 0.30f : 0.16f) * alpha).Get());
-        // A little fanned stack of the first thumbnails.
-        const float t = f.Height() - 12.f * s;
-        const float fy = (f.top + f.bottom) / 2.f;
-        const size_t stack = std::min<size_t>(n, 3);
-        const auto base = D2D1::Matrix3x2F::Translation(-static_cast<float>(m_origin.x), -static_cast<float>(m_origin.y));
-        for (size_t k = stack; k-- > 0;)
-        {
-            const float angle = (static_cast<float>(k) - static_cast<float>(stack - 1) / 2.f) * 9.f;
-            const float x = f.left + 10.f * s + static_cast<float>(k) * 4.f * s;
-            const Box tb{ x, fy - t / 2.f, x + t, fy + t / 2.f };
-            m_rt->SetTransform(D2D1::Matrix3x2F::Rotation(angle, D2D1::Point2F(tb.left + t / 2.f, tb.top + t / 2.f)) * base);
-            m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(tb.left - 1.f, tb.top - 1.f, tb.right + 1.f, tb.bottom + 1.f), 5.f * s, 5.f * s),
-                                       Brush(c.surface, alpha).Get());
-            DrawThumb(m_items[k], tb, alpha);
-        }
-        m_rt->SetTransform(base);
-        const size_t selected = m_selection.Count();
-        const auto label = !m_note.empty() ? m_note
-                           : selected > 0  ? std::format(L"Drag {} selected into an app", selected)
-                           : n == 1        ? std::wstring(L"Drag it into an app")
-                                           : std::format(L"Drag all {} into an app", n);
-        const float lx = f.left + 10.f * s + t + static_cast<float>(stack > 0 ? stack - 1 : 0) * 4.f * s + 12.f * s;
-        Text(label, m_footerFont.Get(), Box{ lx, f.top, f.right - 12.f * s, f.bottom }, c.text, alpha);
-    }
-
-    void Shelf::DrawDropZone(const Box& box, float alpha)
-    {
-        // An empty shelf: a dashed outline saying where files go, filled while a drag is over it.
-        const auto c = ColorsFor(m_palette, m_appearance.style);
-        const float s = m_scale;
-        if (!m_dashes)
-        {
-            const float dashes[] = { 4.f, 3.f };   // in stroke widths, so they scale with it
-            m_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT,
-                                                                 D2D1_LINE_JOIN_ROUND, 10.f, D2D1_DASH_STYLE_CUSTOM),
-                                     dashes, 2, &m_dashes);
-        }
-        const float w = std::max(1.f, std::round(1.5f * s));
-        const float r = 6.f * s;
-        const auto outline = D2D1::RoundedRect(D2D1::RectF(box.left + w / 2.f, box.top + w / 2.f, box.right - w / 2.f, box.bottom - w / 2.f), r, r);
-        if (m_dropHover)
-            m_rt->FillRoundedRectangle(outline, Brush(c.accent, 0.12f * alpha).Get());
-        m_rt->DrawRoundedRectangle(outline, Brush(m_dropHover ? c.accent : m_palette.pageLine, alpha).Get(), w, m_dashes.Get());
-
-        // A blank file over the line, centred together; a note ("could not be saved") takes the line's place.
-        const std::wstring line = m_note.empty() ? std::wstring(L"Drag files here to keep them for later.") : m_note;
-        const float fw = 38.f * s, fh = 47.f * s, gap = 12.f * s, lh = 36.f * s;
-        const float top = std::round((box.top + box.bottom - fh - gap - lh) / 2.f);
-        const float cx = (box.left + box.right) / 2.f;
-        DrawFileMark(D2D1::RectF(cx - fw / 2.f, top, cx + fw / 2.f, top + fh), m_palette, m_dropHover, 0.75f * alpha);
-        const float tw = std::min(180.f * s, box.Width() - 20.f * s);
-        Text(line, m_hintFont.Get(), Box{ cx - tw / 2.f, top + fh + gap, cx + tw / 2.f, top + fh + gap + lh }, m_dropHover ? c.text : c.dim, alpha);
-    }
-
-    void Shelf::DrawTab(const Box& tab, float alpha)
-    {
-        if (alpha <= 0.f)
-            return;
-        const auto c = ColorsFor(m_palette, m_appearance.style);
-        const float s = m_scale;
-        if (m_items.empty())
-        {
-            Glyph(kGlyphPin, m_iconFont.Get(), tab, c.dim, alpha);   // the Float icon: an empty shelf, here to drop on
-            return;
-        }
-        const bool vertical = m_edge == Edge::Left || m_edge == Edge::Right;
-        const float cx = (tab.left + tab.right) / 2.f, cy = (tab.top + tab.bottom) / 2.f;
-        const float t = 18.f * s, gap = 14.f * s;
-        // The newest item's thumbnail and the count on an accent badge.
-        const Box thumb = vertical ? Box{ cx - t / 2.f, cy - gap - t / 2.f, cx + t / 2.f, cy - gap + t / 2.f }
-                                   : Box{ cx - gap - t / 2.f, cy - t / 2.f, cx - gap + t / 2.f, cy + t / 2.f };
-        DrawThumb(m_items.front(), thumb, alpha);
-        const auto number = std::to_wstring(m_items.size());
-        const float bw = std::max(18.f * s, TextWidth(number, m_badgeFont.Get()) + 8.f * s), bh = 18.f * s;
-        const float bx = vertical ? cx : cx + gap, by = vertical ? cy + gap : cy;
-        const Box badge{ bx - bw / 2.f, by - bh / 2.f, bx + bw / 2.f, by + bh / 2.f };
-        m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(badge.left, badge.top, badge.right, badge.bottom), bh / 2.f, bh / 2.f),
-                                   Brush(m_palette.accent, alpha).Get());
-        Text(number, m_badgeFont.Get(), badge, m_palette.textOnAccent, alpha);
-    }
-
     void Shelf::Measure()
     {
         Box area = Shown().Inflated(std::round(kPadDip * m_scale));
@@ -2063,75 +1714,27 @@ namespace sd
 
     void Shelf::DrawShelf()
     {
-        const float s = m_scale;
-        const Box shown = Shown();
-        m_kit.SetTarget(nullptr);   // brushes made again: the target may be new
-        m_kit.SetTarget(m_rt);
-        // Draw in screen pixels; the transform moves them into the window.
-        const auto base = D2D1::Matrix3x2F::Translation(-static_cast<float>(m_origin.x), -static_cast<float>(m_origin.y));
-        m_rt->SetTransform(base);
-        const auto c = ColorsFor(m_palette, m_appearance.style);
-        const bool pinned = m_edge != Edge::None && !m_moving;
-
-        // Pinned, the outer side runs past the edge and is clipped there, so it sits flush with
-        // square corners like part of the screen's frame.
-        if (pinned)
-            m_rt->PushAxisAlignedClip(D2D1::RectF(m_work.left, m_work.top, m_work.right, m_work.bottom), D2D1_ANTIALIAS_MODE_ALIASED);
-        const float radius = m_edge == Edge::None ? m_metrics.radius : m_metrics.tabThickness / 2.f + (m_metrics.radius - m_metrics.tabThickness / 2.f) * m_open;
-        Box body = shown;
-        if (pinned)
-        {
-            float dx = 0.f, dy = 0.f;
-            shelf::Outward(m_edge, dx, dy);
-            const float e = radius + 2.f;
-            body = Box{ body.left + std::min(0.f, dx) * e, body.top + std::min(0.f, dy) * e, body.right + std::max(0.f, dx) * e,
-                        body.bottom + std::max(0.f, dy) * e };
-        }
-        const auto rounded = D2D1::RoundedRect(D2D1::RectF(body.left, body.top, body.right, body.bottom), radius, radius);
-
-        // Soft shadow: a few growing, fading copies (as the top panel).
-        for (int k = 6; k >= 1; --k)
-        {
-            const float g = 2.6f * s * static_cast<float>(k);
-            m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(body.left - g, body.top - g + 4.f * s, body.right + g, body.bottom + g + 4.f * s), radius + g, radius + g),
-                                       Brush(c.shadow, 0.05f).Get());
-        }
-        m_rt->FillRoundedRectangle(rounded, Brush(c.surface).Get());
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(body.left + 0.5f, body.top + 0.5f, body.right - 0.5f, body.bottom - 0.5f), radius - 0.5f, radius - 0.5f),
-                                   Brush(m_dropHover ? c.accent : c.line).Get(), m_dropHover ? 2.f * s : 1.f);
-
-        // Content fades in once the panel has mostly unfolded; the tab's fades out first.
-        const float contentAlpha = EaseOutCubic(std::clamp((m_open - 0.55f) / 0.45f, 0.f, 1.f));
-        const float tabAlpha = std::clamp(1.f - m_open * 2.5f, 0.f, 1.f);
-        const auto layout = CurrentLayout();
-        PlaceTips(contentAlpha > 0.f && !Folded() && !m_hiding ? &layout : nullptr);
-        if (contentAlpha > 0.f)
-        {
-            ComPtr<ID2D1RoundedRectangleGeometry> clip;
-            ComPtr<ID2D1Layer> layer;
-            const bool clipped = SUCCEEDED(m_d2d->CreateRoundedRectangleGeometry(rounded, &clip)) && SUCCEEDED(m_rt->CreateLayer(&layer));
-            // The mask is in the same (screen) coordinates as the drawing; the world transform applies to both.
-            // The layer fades the content in as a whole, the kit's buttons too.
-            if (clipped)
-                m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), clip.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
-                                                      D2D1::IdentityMatrix(), contentAlpha),
-                                layer.Get());
-            DrawPanel(layout, clipped ? 1.f : contentAlpha);
-            if (m_dropHover)
-                m_rt->FillRoundedRectangle(rounded, Brush(c.accent, 0.08f).Get());
-            if (clipped)
-                m_rt->PopLayer();
-        }
-        if (m_edge != Edge::None)
-            DrawTab(shown, tabAlpha);
-        if (pinned)
-            m_rt->PopAxisAlignedClip();
-        m_kit.SetTarget(nullptr);
+        m_painter->Begin(m_rt, m_canvas->DeviceGeneration());
+        const auto entries = Entries();
+        const auto shape = Shape(entries);
+        const auto layout = shelf::LayOut(Content(), m_metrics, shape, m_scroll);
+        shelf::ShelfState state{ .palette = m_palette, .controls = m_controls, .style = m_appearance.style, .metrics = m_metrics,
+                                 .items = m_items, .pinned = m_pinned, .recent = m_recent, .dropDown = m_dropDown,
+                                 .entries = entries, .shape = shape, .selection = m_selection, .note = m_note,
+                                 .shown = Shown(), .work = m_work, .layout = layout, .edge = m_edge, .moving = m_moving, .open = m_open, .scroll = m_scroll,
+                                 .hover = m_hover, .press = m_press, .pressed = m_pressed, .dropHover = m_dropHover,
+                                 .active = m_active, .keyPart = m_keyPart, .focus = m_focus, .rowButton = m_rowButton };
+        // Drawn in screen pixels; this moves them into the window.
+        m_painter->Save();
+        m_painter->Move(-static_cast<float>(m_origin.x), -static_cast<float>(m_origin.y));
+        shelf::DrawShelf(*m_painter, state);
+        m_painter->Restore();
+        PlaceTips(shelf::ContentAlpha(m_open) > 0.f && !Folded() && !m_hiding ? &layout : nullptr);
     }
 
     void Shelf::Render()
     {
-        if (!m_hwnd || !m_canvas || !m_visible || !EnsureTextFormats())
+        if (!m_hwnd || !m_canvas || !m_visible || !m_painter)
             return;
         Measure();
         m_rt = m_canvas->Begin(m_size);
