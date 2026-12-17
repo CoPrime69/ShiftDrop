@@ -54,7 +54,7 @@ namespace sd
         const wchar_t* DropLabel() const override { return L"Add to the Float shelf"; }
 
         // ShelfCore's.
-        bool Ready() const override { return m_hwnd != nullptr; }
+        bool Ready() const override { return m_hwnd && m_painter; }
         Painter& Paint() override { return *m_painter; }
         void Refresh() override;                // monitor work area, DPI scale and theme
         void Appear() override;
