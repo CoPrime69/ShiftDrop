@@ -470,21 +470,25 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinFramesTests.cpp
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
+    tests/platform/win/WinKitDrawingTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinPanelDrawingTests.cpp
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp
+    tests/platform/win/WinShelfDrawingTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
-    # The wheel and the top panel themselves, which are the app's: how they look is compared with
-    # recorded pictures.
+    # The wheel, the top panel, the Float shelf and the windows' controls themselves, which are the
+    # app's: how they look is compared with recorded pictures.
     src/Accessibility.cpp
     src/Canvas.cpp
+    src/EditorFrame.cpp
     src/Island.cpp
     src/Overlay.cpp
     src/PanelWindow.cpp
     src/Theme.cpp
     src/platform/win/D2DPainter.cpp
+    src/shelf/ShelfWindow.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})
   # tests: TestUtil.h for the test files in tests/platform/win. tests/platform/win: TestUtil.h's

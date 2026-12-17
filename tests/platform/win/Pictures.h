@@ -1,6 +1,7 @@
 #pragma once
 // Pictures of how the app's own windows look, recorded once and compared byte for byte ever after:
-// the wheel (WinWheelDrawingTests.cpp) and the top panel (WinPanelDrawingTests.cpp).
+// the wheel (WinWheelDrawingTests.cpp), the top panel (WinPanelDrawingTests.cpp), the Float shelf
+// (WinShelfDrawingTests.cpp) and the windows' controls (WinKitDrawingTests.cpp).
 //
 // They hold the canvas's own bytes (premultiplied BGRA, kept as they are in a PNG), drawn by
 // Direct2D's software rasterizer, so they don't depend on a graphics card. They do depend on Windows'

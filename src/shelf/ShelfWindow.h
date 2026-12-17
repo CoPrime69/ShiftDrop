@@ -79,6 +79,7 @@ namespace sd
         std::wstring Copy(const std::vector<std::wstring>& files);
 
     private:
+        friend struct ShelfPictures;   // the tests of how it looks set its state and draw it
         // IDropSink, from the app's drop target (DropTarget.h; OLE, UI thread). A drop only puts the
         // files on the shelf: copy, never move, and no wheel.
         bool OnDragEnter(const std::vector<std::wstring>& files, POINT pt) override;
@@ -197,6 +198,8 @@ namespace sd
         void DrawPanel(const shelf::Layout& layout, float alpha);
         void DrawDropZone(const shelf::Box& box, float alpha);
         void DrawTab(const shelf::Box& tab, float alpha);
+        void Measure();     // the window's place and size, around what is shown
+        void DrawShelf();   // between Canvas::Begin and End
         void Render();
         void PlaceTips(const shelf::Layout* layout);   // the header buttons' tooltips follow them
 
