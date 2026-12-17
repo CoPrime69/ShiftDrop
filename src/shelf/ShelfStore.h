@@ -7,8 +7,9 @@
 #include <string_view>
 #include <vector>
 
-// What the Float shelf keeps between runs, and the list operations behind its buttons. No Win32
-// UI here, so it is unit-tested. Saved as %LOCALAPPDATA%\ShiftDrop\shelf.json:
+// What the Float shelf keeps between runs, and the list operations behind its buttons. No window
+// here, so it is unit-tested. Saved as shelf.json in the app's data folder (Windows:
+// %LOCALAPPDATA%\ShiftDrop):
 //   { "version": 1, "items": [ "C:\\a.png", ... ], "edge": "right", "x": 1500, "y": 300, "shown": true,
 //     "pinned": [ "C:\\b.pdf", ... ], "hidden": [ "C:\\c (converted).png", ... ],
 //     "place": { "edge": "right", "device": "\\\\.\\DISPLAY1", "work": [ 0, 0, 1920, 1032 ], "x": 1.0, "y": 0.2 } }
@@ -36,7 +37,7 @@ namespace sd::shelf
     bool Save(const std::wstring& path, const SavedShelf& shelf);
     SavedShelf Load(const std::wstring& path);   // a missing or unreadable file is an empty shelf
 
-    // Paths compare like the file system does: case-insensitive, either slash.
+    // Paths compare like the file system does (platform/MoveItems.h).
     bool SamePath(std::wstring_view a, std::wstring_view b);
 
     // Puts `added` at the top in the order given; a path already on the shelf moves up instead of
@@ -112,4 +113,19 @@ namespace sd::shelf
     // The header's count: "3 files", "1 folder", "4 items" when both are there; nothing when empty
     // (the empty shelf's drop box says that).
     std::wstring CountText(size_t files, size_t folders);
+
+    // Open (the top panel's result, a shelf item): the file itself in its default app. Of a few
+    // outputs (up to kOpenFirstAtMost) the first; of more (a folder of frames, a split PDF) the
+    // folder they are in, so Open never starts a dozen apps. Empty for no files.
+    inline constexpr size_t kOpenFirstAtMost = 3;
+    struct OpenTarget
+    {
+        std::wstring path;
+        bool folder = false;   // the folder the outputs are in, not one of them
+        bool operator==(const OpenTarget&) const = default;
+    };
+    OpenTarget ChooseOpen(const std::vector<std::wstring>& files);
+
+    // Is this a file that goes on the clipboard as a picture too (PNG, JPEG, WebP, TIFF, BMP, GIF)?
+    bool IsClipboardImage(const std::wstring& path);
 }

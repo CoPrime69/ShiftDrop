@@ -178,9 +178,12 @@ namespace sd::shelf
             const size_t folders = static_cast<size_t>(std::count_if(m.items.begin(), m.items.end(), [](const Item& i) { return i.folder; }));
             const float countLeft = std::max(l.dropDown.right, title.left + tw) + 6.f * s;
             const Box count{ countLeft, title.top, title.right, title.bottom };
-            if (count.Width() > 20.f * s)
-                Text(m.dropDown ? std::format(L"{} pinned", m.pinned.size()) : CountText(n - folders, folders), kCountFont, count, c.dim, alpha);
-            IconButton(l.pin, m.edge == Edge::None ? kGlyphPin : kGlyphUnpin, StateOf(Part::Pin, focused(Part::Pin)));
+            const std::wstring counted = m.dropDown ? std::format(L"{} pinned", m.pinned.size()) : CountText(n - folders, folders);
+            const bool pin = l.pin.Width() > 0.f;
+            if (count.Width() > 20.f * s && (pin || count.Width() >= WidthOf(p, counted, kCountFont)))   // without a pin there is nearly room: all of it or none
+                Text(counted, kCountFont, count, c.dim, alpha);
+            if (pin)
+                IconButton(l.pin, m.edge == Edge::None ? kGlyphPin : kGlyphUnpin, StateOf(Part::Pin, focused(Part::Pin)));
             if (l.clear.Width() > 0.f)
                 PushButton(l.clear, L"Clear all", StateOf(Part::Clear, focused(Part::Clear)));
             IconButton(l.close, kGlyphClose, StateOf(Part::Close, focused(Part::Close)));

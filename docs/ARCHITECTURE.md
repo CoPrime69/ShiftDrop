@@ -102,7 +102,7 @@ folder:
 | `keyboard/` | Arrow keys and Enter on the wheel, the Explorer-selection hotkey, the right-click entry, wheel layout |
 | `preview/` | The predicted-output card |
 | `inspect/` | The metadata inspector |
-| `shelf/` | The Float shelf (`ShelfWindow`; how it looks, on every platform, in `ShelfDrawing`) and convert-and-carry |
+| `shelf/` | The Float shelf: what it holds and does (`ShelfCore`) and how it looks (`ShelfDrawing`), on every platform, with Windows' window around them (`ShelfWindow`); and convert-and-carry |
 | `formats/` | AVIF, HEIC, SVG and multi-frame images |
 | `pdf/`, `ocr/`, `share/` | The PDF engine and its windows, OCR, the share sheet |
 | `canvas/`, `crop/`, `redact/`, `metadata/`, `sharesafe/`, `imagetools/` | The image editor canvas, Crop, Redact, metadata, Share-safe |
@@ -122,7 +122,7 @@ shared helpers. Cases that hold only on one platform are in `tests/platform/win/
 ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
 makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
 declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `StdioFile.h`,
-`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `MoveItems.h`, `FileNames.h`, `QuestionUi.h`, `FrameFiles.h`, `DraggedFiles.h`).
+`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `MoveItems.h`, `FileNames.h`, `QuestionUi.h`, `FrameFiles.h`, `DraggedFiles.h`, `OwnFiles.h`).
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but

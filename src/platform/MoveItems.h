@@ -25,6 +25,6 @@ namespace sd::platform
     // names), and of an existing folder's.
     std::wstring ItemPath(const std::wstring& path);
     std::wstring FolderPath(const std::wstring& path);
-    // Are these the same path, to the file system? (NTFS ignores case.)
+    // Are these the same path, to the file system? (NTFS ignores case, and Windows takes either slash.)
     bool SamePath(const std::wstring& a, const std::wstring& b);
 }
