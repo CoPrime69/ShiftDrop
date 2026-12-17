@@ -2052,21 +2052,19 @@ namespace sd
         Text(number, m_badgeFont.Get(), badge, m_palette.textOnAccent, alpha);
     }
 
-    void Shelf::Render()
+    void Shelf::Measure()
     {
-        if (!m_hwnd || !m_canvas || !m_visible || !EnsureTextFormats())
-            return;
-        const float s = m_scale;
-        const Box shown = Shown();
-        const float pad = std::round(kPadDip * s);
-        Box area = shown.Inflated(pad);
+        Box area = Shown().Inflated(std::round(kPadDip * m_scale));
         if (!m_moving)
             area = shelf::Intersect(area, m_screen);   // never spill onto the next monitor
         m_origin = POINT{ static_cast<LONG>(std::floor(area.left)), static_cast<LONG>(std::floor(area.top)) };
         m_size = SIZE{ static_cast<LONG>(std::ceil(area.right)) - m_origin.x, static_cast<LONG>(std::ceil(area.bottom)) - m_origin.y };
-        m_rt = m_canvas->Begin(m_size);
-        if (!m_rt)
-            return;
+    }
+
+    void Shelf::DrawShelf()
+    {
+        const float s = m_scale;
+        const Box shown = Shown();
         m_kit.SetTarget(nullptr);   // brushes made again: the target may be new
         m_kit.SetTarget(m_rt);
         // Draw in screen pixels; the transform moves them into the window.
@@ -2128,9 +2126,19 @@ namespace sd
             DrawTab(shown, tabAlpha);
         if (pinned)
             m_rt->PopAxisAlignedClip();
-
-        m_canvas->End(m_hwnd.get(), m_origin, EaseOutCubic(m_presence));
         m_kit.SetTarget(nullptr);
+    }
+
+    void Shelf::Render()
+    {
+        if (!m_hwnd || !m_canvas || !m_visible || !EnsureTextFormats())
+            return;
+        Measure();
+        m_rt = m_canvas->Begin(m_size);
+        if (!m_rt)
+            return;
+        DrawShelf();
+        m_canvas->End(m_hwnd.get(), m_origin, EaseOutCubic(m_presence));
         m_rt = nullptr;
     }
 
