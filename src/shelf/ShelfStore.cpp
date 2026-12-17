@@ -146,7 +146,8 @@ namespace sd::shelf
 
     bool SamePath(std::wstring_view a, std::wstring_view b)
     {
-        return platform::SamePath(std::wstring(a), std::wstring(b));
+        // Asked for each row of each frame: most paths already differ in length.
+        return a.size() == b.size() && platform::SamePath(std::wstring(a), std::wstring(b));
     }
 
     size_t AddToTop(std::vector<std::wstring>& items, const std::vector<std::wstring>& added, size_t limit)
