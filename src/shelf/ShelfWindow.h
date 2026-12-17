@@ -1,11 +1,12 @@
 #pragma once
 #include "DropTarget.h"
-#include "EditorFrame.h"
 #include "Island.h"
 #include "JobQueue.h"
 #include "PanelWindow.h"
 #include "Settings.h"
 #include "Theme.h"
+#include "platform/win/D2DPainter.h"
+#include "shelf/ShelfDrawing.h"
 #include "shelf/ShelfGeometry.h"
 #include "shelf/ShelfStore.h"
 
@@ -88,36 +89,18 @@ namespace sd
         void OnDrop(const std::vector<std::wstring>& files, POINT pt) override;
         const wchar_t* DropLabel() const override { return L"Add to the Float shelf"; }
 
-        struct Item
-        {
-            std::wstring path;
-            std::wstring name, detail;
-            bool folder = false;
-            bool requested = false;        // a thumbnail is on its way (or arrived)
-            theme::Pixels thumb;           // CPU copy, so a lost device can rebuild the bitmap
-            Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
-            unsigned bitmapGeneration = 0;
-        };
+        using Item = shelf::Item;
         struct ThumbResult;
         struct CheckResult;
         struct ClipboardJob;
         struct KeepJob;
         struct RecentResult;
 
-        // What the list shows: the shelf's items, or (the header's drop-down) the Pinned items and the
-        // Recent conversions under their headings. A row of the list is an Entry; in the shelf's own
-        // list entry i is item i.
-        enum class List { Shelf, Pinned, Recent };
-        struct Entry
-        {
-            List list = List::Shelf;
-            size_t index = 0;
-            bool label = false;   // the heading over `list`'s items
-        };
+        using List = shelf::List;
+        using Entry = shelf::Entry;
         std::vector<Entry> Entries() const;
         shelf::ListShape Shape(const std::vector<Entry>& entries) const;
         shelf::Layout CurrentLayout() const;
-        float DropDownWidth() const;   // the header's drop-down button, from the title's start
         std::vector<Item>& ItemsOf(List list);
         const std::vector<Item>& ItemsOf(List list) const;
         const Item* ItemAt(const std::vector<Entry>& entries, size_t entry) const;
@@ -186,18 +169,6 @@ namespace sd
         void ScrollIntoView(size_t index);
 
         // Drawing.
-        bool EnsureTextFormats();
-        using PanelWindow::Text;
-        void Text(const std::wstring& text, IDWriteTextFormat* format, const shelf::Box& box, const D2D1_COLOR_F& color, float alpha = 1.f);
-        void Glyph(wchar_t glyph, IDWriteTextFormat* format, const shelf::Box& box, const D2D1_COLOR_F& color, float alpha = 1.f);
-        // The shared control kit's icon and push buttons (EditorFrame.h), drawn at the shelf's scale.
-        ControlKit::ControlState StateOf(shelf::Part part, bool focused) const;
-        void IconButton(const shelf::Box& box, wchar_t glyph, ControlKit::ControlState state);
-        void PushButton(const shelf::Box& box, const std::wstring& text, ControlKit::ControlState state);
-        void DrawThumb(Item& item, const shelf::Box& box, float alpha);
-        void DrawPanel(const shelf::Layout& layout, float alpha);
-        void DrawDropZone(const shelf::Box& box, float alpha);
-        void DrawTab(const shelf::Box& tab, float alpha);
         void Measure();     // the window's place and size, around what is shown
         void DrawShelf();   // between Canvas::Begin and End
         void Render();
@@ -213,10 +184,8 @@ namespace sd
         bool m_registered = false;
         HWND m_tips = nullptr;   // tooltips for the header buttons; owned by m_hwnd, destroyed with it
         HWINEVENTHOOK m_foregroundHook = nullptr;   // another app came forward: StayOnTop
-        Microsoft::WRL::ComPtr<ID2D1StrokeStyle> m_dashes;   // the empty shelf's drop outline
-        ControlKit m_kit;                                     // its buttons; on m_rt while drawing
-        Microsoft::WRL::ComPtr<IDWriteTextFormat> m_titleFont, m_nameFont, m_detailFont, m_iconFont, m_countFont, m_footerFont,
-            m_hintFont, m_badgeFont;
+        std::unique_ptr<D2DPainter> m_painter;
+        theme::EditorPalette m_controls{};   // its buttons' colours
 
         // Content.
         shelf::Visibility m_shown;   // switched on (on screen) or off
