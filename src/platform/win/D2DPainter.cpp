@@ -170,7 +170,8 @@ namespace sd
 
     void D2DPainter::FillRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha)
     {
-        m_rt->FillRoundedRectangle(D2D1::RoundedRect(box, corner, corner), Brush(colour, alpha).Get());
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->FillRoundedRectangle(D2D1::RoundedRect(box, corner, corner), brush.Get());
     }
 
     void D2DPainter::OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes)
@@ -180,17 +181,20 @@ namespace sd
             m_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND, 10.f,
                                                                  D2D1_DASH_STYLE_CUSTOM),
                                      dashes.data(), static_cast<UINT32>(dashes.size()), &dashed);
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(box, corner, corner), Brush(colour, alpha).Get(), width, dashed.Get());
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawRoundedRectangle(D2D1::RoundedRect(box, corner, corner), brush.Get(), width, dashed.Get());
     }
 
     void D2DPainter::FillBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha)
     {
-        m_rt->FillRectangle(box, Brush(colour, alpha).Get());
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->FillRectangle(box, brush.Get());
     }
 
     void D2DPainter::Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width)
     {
-        m_rt->DrawLine(from, to, Brush(colour, alpha).Get(), width);
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawLine(from, to, brush.Get(), width);
     }
 
     std::shared_ptr<Painter::Picture> D2DPainter::MakePicture(theme::Pixels pixels)
@@ -253,7 +257,8 @@ namespace sd
         auto* format = Format(font);
         if (text.empty() || !format || alpha <= 0.f)
             return;
-        m_rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format, box, Brush(colour, alpha).Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format, box, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
     float D2DPainter::TextWidth(const std::wstring& text, const Font& font)
