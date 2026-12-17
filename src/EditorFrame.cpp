@@ -5,6 +5,7 @@
 #include "resource.h"
 #include "keyboard/WheelLabels.h"
 #include "keyboard/WheelLayout.h"
+#include "platform/win/D2DPainter.h"
 
 #include <shellscalingapi.h>
 #include <windowsx.h>
@@ -29,14 +30,19 @@ namespace sd
         {
             m_textFamily = theme::TextFamily(m_dwrite.Get());
             m_iconFamily = theme::IconFamily(m_dwrite.Get());
+            m_painter = std::make_unique<D2DPainter>(nullptr, m_dwrite.Get(), m_textFamily, m_iconFamily);   // makes no shapes or clips, so it needs no factory
         }
     }
+
+    ControlKit::~ControlKit() = default;
 
     void ControlKit::SetTarget(ID2D1RenderTarget* target)
     {
         if (target != m_target)
             m_brushes.clear();
         m_target = target;
+        if (m_painter)
+            m_painter->Begin(target, 0);
     }
 
     EditorFrame::EditorFrame(bool opaque) : m_opaque(opaque)
@@ -223,88 +229,22 @@ namespace sd
 
     // ---- Controls ------------------------------------------------------------------------------------
 
-    namespace
+    void ControlKit::FillRound(const D2D1_RECT_F& r, const D2D1_COLOR_F& color, float radius)
     {
-        // The target's pixels per DIP, and whether its transform only moves (no zoom or turn): only then
-        // do DIP edges land on pixel edges we can choose.
-        bool PixelGrid(ID2D1RenderTarget* target, D2D1_MATRIX_3X2_F& m, float& sx, float& sy)
-        {
-            if (!target)
-                return false;
-            target->GetTransform(&m);
-            if (m._11 != 1.f || m._22 != 1.f || m._12 != 0.f || m._21 != 0.f)
-                return false;
-            float dx = 96.f, dy = 96.f;
-            target->GetDpi(&dx, &dy);
-            sx = dx / 96.f;
-            sy = dy / 96.f;
-            return sx > 0 && sy > 0;
-        }
+        if (m_target && m_painter)
+            kit::FillRound(*m_painter, r, color, radius);
     }
 
-    D2D1_RECT_F ControlKit::Snap(const D2D1_RECT_F& r) const
+    void ControlKit::StrokeRound(const D2D1_RECT_F& r, const D2D1_COLOR_F& color, float width, float radius)
     {
-        D2D1_MATRIX_3X2_F m{};
-        float sx = 1, sy = 1;
-        if (!PixelGrid(m_target, m, sx, sy))
-            return r;
-        return theme::SnapToPixels(r, m._31, m._32, sx, sy);   // the transform's move included
-    }
-
-    float ControlKit::PixelWidth(float widthDip) const
-    {
-        D2D1_MATRIX_3X2_F m{};
-        float sx = 1, sy = 1;
-        if (!PixelGrid(m_target, m, sx, sy))
-            return widthDip;
-        return theme::PixelLine(widthDip, sx);
-    }
-
-    D2D1_RECT_F ControlKit::Bounds() const
-    {
-        D2D1_MATRIX_3X2_F m{};
-        float sx = 1, sy = 1;
-        if (!m_target || !PixelGrid(m_target, m, sx, sy))
-            return D2D1::InfiniteRect();
-        const auto size = m_target->GetSize();
-        return D2D1::RectF(-m._31, -m._32, size.width - m._31, size.height - m._32);
-    }
-
-    void ControlKit::FillRound(const D2D1_RECT_F& in, const D2D1_COLOR_F& color, float radius)
-    {
-        // On whole pixels, so a fill's edge and the line drawn around it (StrokeRound) are crisp and meet.
-        const auto r = Snap(in);
-        if (r.right <= r.left || r.bottom <= r.top || !m_target)
-            return;
-        if (auto* brush = Brush(color))
-        {
-            if (radius > 0)
-                m_target->FillRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush);
-            else
-                m_target->FillRectangle(r, brush);
-        }
-    }
-
-    void ControlKit::StrokeRound(const D2D1_RECT_F& in, const D2D1_COLOR_F& color, float width, float radius)
-    {
-        // A line of whole pixels just inside the snapped edge, its curve following FillRound's of the same
-        // radius: the border goes all the way round and no corner of it is cut.
-        const auto r = Snap(in);
-        width = PixelWidth(width);
-        const float half = width / 2;
-        if (r.right - r.left <= width || r.bottom - r.top <= width || !m_target)
-            return;
-        const float curve = std::max(0.f, radius - half);
-        if (auto* brush = Brush(color))
-            m_target->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(r.left + half, r.top + half, r.right - half, r.bottom - half), curve, curve), brush,
-                                           width);
+        if (m_target && m_painter)
+            kit::StrokeRound(*m_painter, r, color, width, radius);
     }
 
     void ControlKit::DrawFocusRing(const D2D1_RECT_F& r, float radius)
     {
-        // Keyboard focus only (the window says when): a thin rounded ring 2 DIPs around the control, kept
-        // inside what can be drawn, so a control that fills its own window still shows the whole ring.
-        StrokeRound(theme::FocusRingRect(r, Bounds()), theme::WithAlpha(m_colors.focus, 0.85f), 1.5f, radius + 2);
+        if (m_target && m_painter)
+            kit::DrawFocusRing(*m_painter, m_colors, r, radius);
     }
 
     // ---- The editors' frame -------------------------------------------------------------------------
@@ -404,50 +344,15 @@ namespace sd
 
     void ControlKit::DrawButton(const D2D1_RECT_F& r, std::wstring_view text, wchar_t icon, bool primary, ControlState s)
     {
-        const auto& c = m_colors;
-        const bool hot = s.enabled && s.hot, pressed = hot && s.pressed;
-        const D2D1_COLOR_F fill = primary ? (pressed ? theme::WithAlpha(c.accent, 0.85f) : hot ? c.accentHover : c.accent)
-                                          : (pressed ? c.controlDown : hot ? c.controlHover : c.control);
-        const float alpha = s.enabled ? 1.f : kDisabledAlpha;
-        FillRound(r, theme::WithAlpha(fill, alpha), kControlRadius);
-        if (!primary)
-        {
-            StrokeRound(r, c.controlLine, 1.f, kControlRadius);
-            // The kit's buttons sit on the surface: their bottom edge a shade stronger.
-            if (auto* brush = m_target && r.right - r.left > 2 * kControlRadius ? Brush(theme::WithAlpha(c.controlLine, alpha)) : nullptr)
-                m_target->DrawLine(D2D1::Point2F(r.left + kControlRadius, r.bottom - 1.5f), D2D1::Point2F(r.right - kControlRadius, r.bottom - 1.5f), brush, 1.f);
-        }
-        const D2D1_COLOR_F ink = theme::WithAlpha(primary ? c.onAccent : c.text, alpha);
-        // Icon and text centred together; a label too long for the button ends in "...".
-        auto* label = TextFormat(kControlText, primary ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL);
-        const float iconWidth = icon ? (text.empty() ? 16.f : 22.f) : 0.f;
-        const float total = iconWidth + (text.empty() ? 0.f : theme::TextWidth(m_dwrite.Get(), text, label));
-        const float x = std::max(r.left + 8.f, (r.left + r.right - total) / 2.f);
-        if (icon)
-        {
-            const wchar_t glyph[2] = { icon, 0 };
-            DrawText(glyph, IconFormat(14.f), D2D1::RectF(x, r.top, x + 16.f, r.bottom), ink);
-        }
-        DrawText(text, label, D2D1::RectF(x + iconWidth, r.top, std::min(x + total + 2.f, r.right - 6.f), r.bottom), ink);
-        if (s.focused)
-            DrawFocusRing(r, kControlRadius);
+        if (m_target && m_painter)
+            kit::DrawButton(*m_painter, m_colors, r, std::wstring(text), icon, primary, s);
     }
 
     void ControlKit::DrawIconButton(const D2D1_RECT_F& r, wchar_t icon, bool on, ControlState s)
     {
-        const auto& c = m_colors;
-        if (on)
-            FillRound(r, c.accentSoft, kControlRadius);
-        else if (s.enabled && s.hot && s.pressed)
-            FillRound(r, c.controlDown, kControlRadius);
-        else if (s.enabled && s.hot)
-            FillRound(r, c.controlHover, kControlRadius);
-        const wchar_t glyph[2] = { icon, 0 };
-        DrawText(glyph, IconFormat(r.bottom - r.top < 26 ? 12.f : 16.f), r, theme::WithAlpha(on ? c.accent : c.text, s.enabled ? 1.f : kDisabledAlpha));
-        if (s.focused)
-            DrawFocusRing(r, kControlRadius);
+        if (m_target && m_painter)
+            kit::DrawIconButton(*m_painter, m_colors, r, icon, on, s);
     }
-
 
     void ControlKit::DrawSwitch(const D2D1_RECT_F& r, bool on, ControlState s)
     {

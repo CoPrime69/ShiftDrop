@@ -5,8 +5,9 @@
 
 #include <cstdint>
 
-// The brand's colours, one theme's tokens built from them, the palette of the wheel and the top panel,
-// and how their motion eases: the part of Theme.h that needs nothing from Windows.
+// The brand's colours, one theme's tokens built from them, the palettes of the wheel, the top panel and
+// the editors, how their motion eases and how their edges are kept crisp: the part of Theme.h that needs
+// nothing from Windows.
 namespace sd::theme
 {
     // The kit's colours, 0xRRGGBB.
@@ -93,10 +94,46 @@ namespace sd::theme
     };
     Palette MakePalette(Style style, bool dark, const accent::Variants& tones);
 
+    // The colours of the Direct2D editors (the PDF page view and Merge list, the picture editor, the
+    // video and audio timeline editor), light or dark like everything else that asks Current(), with
+    // the accent's tone for that theme (accent::Variants) so text on it and next to it reads.
+    struct EditorPalette
+    {
+        bool dark = true;
+        D2D1_COLOR_F window;              // behind everything; the title bar is tinted with it
+        D2D1_COLOR_F panel;               // side panels, lists and grids (a card)
+        D2D1_COLOR_F stage, track;        // the picture and the timeline wells
+        D2D1_COLOR_F line, text, textDim, textFaint;   // dividers; text; secondary text; hints
+        D2D1_COLOR_F control, controlHover, controlDown, controlLine;   // buttons and fields
+        D2D1_COLOR_F field;               // an edit box while you type in it
+        D2D1_COLOR_F thumb;               // a slider's knob
+        D2D1_COLOR_F selected;            // the selected tab or tool, behind its label
+        D2D1_COLOR_F border;              // around thumbnails and rows
+        D2D1_COLOR_F accent, accentHover, onAccent;
+        D2D1_COLOR_F accentSoft;          // the selection
+        D2D1_COLOR_F danger, dangerSoft, onDanger, focus, shadow;
+        D2D1_COLOR_F ok, warn, info;      // status text
+        D2D1_COLOR_F paper, paperText, paperFaint, paperLine;   // a light card for dark ink, in both themes (Tokens)
+        // The kit's controls (App Editors page): a chip's outline and a slider's bar; an off switch's
+        // outline and knob; the line under a text field.
+        D2D1_COLOR_F chipLine, outline, fieldLine;
+    };
+    EditorPalette MakeEditorColors(bool dark, const accent::Variants& tones);
+
     D2D1_COLOR_F Mix(const D2D1_COLOR_F& a, const D2D1_COLOR_F& b, float t);
     D2D1_COLOR_F WithAlpha(const D2D1_COLOR_F& c, float alphaFactor);
     float EaseOutCubic(float t);
     float EaseInOutCubic(float t);
     // A lightly damped spring from 0 to 1 over t = 0..1: overshoots by about 8% and settles.
     float Spring(float t);
+
+    // Crisp edges for the control kit. `r` (DIPs) with each edge on the nearest device pixel edge, at
+    // `scaleX` x `scaleY` pixels per DIP with the DIP origin `dx`, `dy` DIPs into the device; something
+    // thinner than a pixel stays one pixel. A line `widthDip` wide in whole pixels (one at least, rounded
+    // down unless nearly the next), DIPs.
+    D2D1_RECT_F SnapToPixels(const D2D1_RECT_F& r, float dx, float dy, float scaleX, float scaleY);
+    float PixelLine(float widthDip, float scale);
+    // The keyboard focus ring's rectangle: 2 DIPs around `control`, but inside `bounds` (what can be
+    // drawn: a control that fills its own window still shows its whole ring).
+    D2D1_RECT_F FocusRingRect(const D2D1_RECT_F& control, const D2D1_RECT_F& bounds);
 }
