@@ -273,8 +273,12 @@ namespace sd::shelf
             l.clear = Box{ left - gap - m.clearAll, l.close.top, left - gap, l.close.bottom };
             left = l.clear.left;
         }
-        l.pin = Box{ left - gap - b, l.close.top, left - gap, l.close.bottom };
-        l.title = Box{ panel.left + m.inset + std::round(8.f * m.scale), l.header.top, l.pin.left - m.inset, l.header.bottom };
+        if (shape.pin)
+        {
+            l.pin = Box{ left - gap - b, l.close.top, left - gap, l.close.bottom };
+            left = l.pin.left;
+        }
+        l.title = Box{ panel.left + m.inset + std::round(8.f * m.scale), l.header.top, left - m.inset, l.header.bottom };
         if (shape.dropDown > 0)
             l.dropDown = Box{ l.title.left - std::round(6.f * m.scale), l.close.top, std::min(l.title.right, l.title.left + shape.dropDown), l.close.bottom };
         const float bottom = shape.footer || shape.drop ? m.footer : m.inset;

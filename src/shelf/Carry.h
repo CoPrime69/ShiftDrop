@@ -1,4 +1,6 @@
 #pragma once
+#include "shelf/ShelfStore.h"
+
 #include <windows.h>
 #include <objidl.h>
 #include <wrl/client.h>
@@ -24,17 +26,6 @@ namespace sd::shelf
     // Explorer with the files selected, one window per folder (at most four folders).
     void ShowInFolder(const std::vector<std::wstring>& files);
 
-    // Open (the top panel's result, a shelf item): the file itself in its default app. Of a few
-    // outputs (up to kOpenFirstAtMost) the first; of more (a folder of frames, a split PDF) the
-    // folder they are in, so Open never starts a dozen apps. Empty for no files.
-    inline constexpr size_t kOpenFirstAtMost = 3;
-    struct OpenTarget
-    {
-        std::wstring path;
-        bool folder = false;   // the folder the outputs are in, not one of them
-        bool operator==(const OpenTarget&) const = default;
-    };
-    OpenTarget ChooseOpen(const std::vector<std::wstring>& files);
     // Opens ChooseOpen's choice with the shell's "open" verb. False when there was nothing to open or
     // the shell refused (no app for the type: Windows asks which one).
     bool OpenFiles(const std::vector<std::wstring>& files);
@@ -47,8 +38,6 @@ namespace sd::shelf
         std::vector<uint8_t> dib;   // CF_DIB: BITMAPINFOHEADER + bottom-up 32 bpp rows, flattened on white
         unsigned width = 0, height = 0;
     };
-    // Is this a file MakeClipboardImage can turn into a picture (PNG, JPEG, WebP, TIFF, BMP, GIF)?
-    bool IsClipboardImage(const std::wstring& path);
     // Decodes the image (EXIF orientation applied) into both formats. Slow for big photos: call it on
     // a worker thread with COM initialised. Pictures over 64 megapixels are refused.
     HRESULT MakeClipboardImage(const std::wstring& path, ClipboardImage& out, std::wstring& error);

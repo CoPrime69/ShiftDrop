@@ -116,9 +116,11 @@ add_library(shiftdrop_core STATIC
   src/sheets/Ods.cpp
   src/sheets/Workbook.cpp
   src/sheets/Xlsx.cpp
+  src/shelf/ShelfCore.cpp
   src/shelf/ShelfDrawing.cpp
   src/shelf/ShelfGeometry.cpp
   src/shelf/ShelfModule.cpp
+  src/shelf/ShelfStore.cpp
   src/subtitles/Subtitles.cpp
   src/toast/ToastXml.cpp
   src/videotools/VideoTools.cpp
@@ -144,6 +146,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/ImagePipeline.cpp
   src/platform/linux/Ini.cpp
   src/platform/linux/MoveItems.cpp
+  src/platform/linux/OwnFiles.cpp
   src/platform/linux/Jpeg.cpp
   src/platform/linux/Log.cpp
   src/platform/linux/Modules.cpp
@@ -209,6 +212,8 @@ if(SHIFTDROP_TESTS)
     tests/FileMoveTests.cpp
     tests/RenameTests.cpp
     tests/SettingsTests.cpp
+    tests/ShelfCoreTests.cpp
+    tests/ShelfTests.cpp
     tests/ToastTests.cpp
     tests/TrayIconTests.cpp
     tests/TrayMenuTests.cpp

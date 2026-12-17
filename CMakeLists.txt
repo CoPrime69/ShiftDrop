@@ -106,6 +106,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/FrameFiles.cpp
   src/platform/win/Ini.cpp
   src/platform/win/MoveItems.cpp   # Move and Rename, through the shell
+  src/platform/win/OwnFiles.cpp
   src/platform/win/Process.cpp
   src/platform/win/QuestionUi.cpp
   src/platform/win/RecycleBin.cpp
@@ -172,6 +173,7 @@ add_library(shiftdrop_core STATIC
   src/inspect/MetadataReader.cpp
   src/inspect/ProbeReport.cpp
   src/shelf/Carry.cpp
+  src/shelf/ShelfCore.cpp      # the Float shelf's logic, shared with the Linux app (unit-tested)
   src/shelf/ShelfDrawing.cpp   # how the shelf looks, drawn through Painter.h on every platform
   src/shelf/ShelfGeometry.cpp
   src/shelf/ShelfModule.cpp
@@ -428,6 +430,7 @@ if(SHIFTDROP_TESTS)
     tests/WheelLabelTests.cpp
     tests/PreviewTests.cpp
     tests/InspectTests.cpp
+    tests/ShelfCoreTests.cpp
     tests/ShelfTests.cpp
     tests/PdfTests.cpp
     tests/OcrTests.cpp
@@ -478,6 +481,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp
     tests/platform/win/WinShelfDrawingTests.cpp
+    tests/platform/win/WinShelfTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
     # The wheel, the top panel, the Float shelf and the windows' controls themselves, which are the

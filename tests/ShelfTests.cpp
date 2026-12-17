@@ -1,12 +1,7 @@
-#include "FileActions.h"
 #include "TestUtil.h"
 #include "Utf.h"
-#include "shelf/Carry.h"
 #include "shelf/ShelfGeometry.h"
 #include "shelf/ShelfStore.h"
-
-#include <shellapi.h>
-#include <shlobj.h>
 
 #include <cmath>
 #include <format>
@@ -17,22 +12,6 @@ using namespace sd::test;
 
 namespace
 {
-    std::vector<std::wstring> FilesIn(HGLOBAL block)
-    {
-        std::vector<std::wstring> files;
-        auto* locked = GlobalLock(block);
-        const auto drop = static_cast<HDROP>(locked);
-        const UINT count = DragQueryFileW(drop, 0xFFFFFFFF, nullptr, 0);
-        for (UINT i = 0; i < count; ++i)
-        {
-            std::wstring path(DragQueryFileW(drop, i, nullptr, 0), L'\0');
-            DragQueryFileW(drop, i, path.data(), static_cast<UINT>(path.size() + 1));
-            files.push_back(path);
-        }
-        GlobalUnlock(block);
-        return files;
-    }
-
     const Box kWork{ 0, 0, 1920, 1040 };   // a 1080p screen with the taskbar at the bottom
 }
 
@@ -80,7 +59,7 @@ TEST(Shelf, JsonIsForgiving)
 TEST(Shelf, SaveAndLoad)
 {
     TempDir dir;
-    const auto path = dir / L"state\\shelf.json";   // the folder is created on demand
+    const auto path = (std::filesystem::path(dir / L"state") / L"shelf.json").wstring();   // the folder is created on demand
     EXPECT_TRUE(Load(path).items.empty());          // first run: nothing yet
 
     SavedShelf a;
@@ -177,14 +156,14 @@ TEST(Shelf, FilesPutOnItAreKeptAndShown)
     Visibility off(false);
     std::vector<std::wstring> dropped = { L"C:\\a.png" };
     std::vector<std::wstring> carried = dropped;
-    const std::vector<std::wstring> files = { L"C:\\new.txt", L"c:/A.PNG", L"C:\\new.txt" };
+    const std::vector<std::wstring> files = { L"C:\\new.txt", L"C:\\a.png", L"C:\\new.txt" };
     EXPECT_EQ(off.Put(dropped, files), 1u);
     EXPECT_TRUE(off.On());   // files put on a closed shelf bring it back to show them
     Visibility on;
     EXPECT_EQ(on.Put(carried, files), 1u);
     // The same list either way: the new file on top once, the one already there moved up, not twice.
     EXPECT_EQ(dropped, carried);
-    EXPECT_EQ(dropped, (std::vector<std::wstring>{ L"C:\\new.txt", L"c:/A.PNG" }));
+    EXPECT_EQ(dropped, (std::vector<std::wstring>{ L"C:\\new.txt", L"C:\\a.png" }));
     // Kept across a restart like any other.
     SavedShelf saved;
     saved.items = dropped;
@@ -203,12 +182,9 @@ TEST(Shelf, FilesPutOnItAreKeptAndShown)
 TEST(Shelf, AddPutsNewestOnTopWithoutDuplicates)
 {
     std::vector<std::wstring> items = { L"C:\\a.png", L"C:\\b.png" };
-    // c is new; B.PNG (other case) and c:/a.png (other slash) are already there and move up.
-    EXPECT_EQ(AddToTop(items, { L"C:\\c.png", L"C:\\B.PNG", L"c:/a.png", L"C:\\c.png" }), 1u);
-    ASSERT_EQ(items.size(), 3u);
-    EXPECT_EQ(items[0], L"C:\\c.png");
-    EXPECT_EQ(items[1], L"C:\\B.PNG");
-    EXPECT_EQ(items[2], L"c:/a.png");
+    // c is new; b and a are already there and move up.
+    EXPECT_EQ(AddToTop(items, { L"C:\\c.png", L"C:\\b.png", L"C:\\a.png", L"C:\\c.png" }), 1u);
+    EXPECT_EQ(items, (std::vector<std::wstring>{ L"C:\\c.png", L"C:\\b.png", L"C:\\a.png" }));
 
     std::vector<std::wstring> many;
     for (int i = 0; i < 10; ++i)
@@ -217,7 +193,6 @@ TEST(Shelf, AddPutsNewestOnTopWithoutDuplicates)
     EXPECT_EQ(many.front(), L"C:\\9.txt");
     EXPECT_EQ(many.back(), L"C:\\6.txt");
 
-    EXPECT_TRUE(SamePath(L"C:\\Dir\\File.TXT", L"c:/dir/file.txt"));
     EXPECT_FALSE(SamePath(L"C:\\dir\\file.txt", L"C:\\dir\\file.txt2"));
 }
 
@@ -351,7 +326,7 @@ TEST(Shelf, PlaceIsSavedAndLoaded)
     TempDir dir;
     const auto path = dir / L"shelf.json";
     SavedShelf a;
-    a.place = Place{ Edge::Left, Box{ -1920, 0, 0, 1040 }, L"\\.\DISPLAY2", 0.f, 0.35f };
+    a.place = Place{ Edge::Left, Box{ -1920, 0, 0, 1040 }, L"\\\\.\\DISPLAY2", 0.f, 0.35f };
     ASSERT_TRUE(Save(path, a));
     const auto b = Load(path);
     ASSERT_TRUE(b.place.has_value());
@@ -381,7 +356,7 @@ TEST(Shelf, ComesBackWhereItWasLeft)
 {
     // Pinned right, a third of the way down, on a 1920x1040 work area.
     const Box panel{ 1648, 347, 1920, 647 };
-    const Place p = PlaceOf(panel, kWork, Edge::Right, L"\\.\DISPLAY1");
+    const Place p = PlaceOf(panel, kWork, Edge::Right, L"\\\\.\\DISPLAY1");
     EXPECT_EQ(p.x, 1.f);
     EXPECT_EQ(PlaceIn(p, kWork, 272, 300), panel);   // same screen: exactly the same spot
 
@@ -415,19 +390,19 @@ TEST(Shelf, GoesBackToItsMonitorOrTheNearest)
     const Box laptop{ 0, 0, 1920, 1040 }, external{ 1920, 0, 4480, 1400 };
     Place p;
     p.work = external;
-    p.device = L"\\.\DISPLAY2";
+    p.device = L"\\\\.\\DISPLAY2";
     p.x = 1.f;
     p.y = 0.2f;
     // The same monitor, by its work area, whatever order Windows lists them in.
-    EXPECT_EQ(PickScreen({ { laptop, L"\\.\DISPLAY1" }, { external, L"\\.\DISPLAY2" } }, p), 1u);
+    EXPECT_EQ(PickScreen({ { laptop, L"\\\\.\\DISPLAY1" }, { external, L"\\\\.\\DISPLAY2" } }, p), 1u);
     // Renumbered devices: the work area wins.
-    EXPECT_EQ(PickScreen({ { external, L"\\.\DISPLAY1" }, { laptop, L"\\.\DISPLAY2" } }, p), 0u);
+    EXPECT_EQ(PickScreen({ { external, L"\\\\.\\DISPLAY1" }, { laptop, L"\\\\.\\DISPLAY2" } }, p), 0u);
     // Its resolution or scaling changed: found by device name.
-    EXPECT_EQ(PickScreen({ { laptop, L"\\.\DISPLAY1" }, { Box{ 1920, 0, 3840, 1040 }, L"\\.\DISPLAY2" } }, p), 1u);
+    EXPECT_EQ(PickScreen({ { laptop, L"\\\\.\\DISPLAY1" }, { Box{ 1920, 0, 3840, 1040 }, L"\\\\.\\DISPLAY2" } }, p), 1u);
     // Unplugged: the nearest work area that is left.
-    EXPECT_EQ(PickScreen({ { laptop, L"\\.\DISPLAY1" } }, p), 0u);
+    EXPECT_EQ(PickScreen({ { laptop, L"\\\\.\\DISPLAY1" } }, p), 0u);
     const Box above{ 0, -1080, 1920, 0 }, farLeft{ -5000, 0, -3080, 1080 };
-    EXPECT_EQ(PickScreen({ { farLeft, L"\\.\DISPLAY3" }, { above, L"\\.\DISPLAY4" } }, p), 1u);
+    EXPECT_EQ(PickScreen({ { farLeft, L"\\\\.\\DISPLAY3" }, { above, L"\\\\.\\DISPLAY4" } }, p), 1u);
 }
 
 TEST(Shelf, FoldsIntoATabOnItsEdge)
@@ -517,122 +492,6 @@ TEST(Shelf, HitTestFindsEachPart)
     EXPECT_LE(row.reveal.right, row.remove.left);
 }
 
-// ---- Carry -----------------------------------------------------------------------------------------
-
-TEST(Shelf, DropFilesBlockListsEveryPath)
-{
-    const std::vector<std::wstring> files = { L"C:\\a b\\one.png", L"D:\\\u00fcber\\two.mp4" };
-    const auto block = MakeDropFiles(files);
-    ASSERT_TRUE(block);
-    EXPECT_EQ(FilesIn(block.get()), files);
-}
-
-namespace
-{
-    std::vector<std::wstring> DraggedFiles(const std::vector<std::wstring>& files)
-    {
-        const auto data = MakeFilesDataObject(files);
-        if (!data)
-            return {};
-        FORMATETC fmt{ CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
-        STGMEDIUM medium{};
-        if (data->GetData(&fmt, &medium) != S_OK)
-            return {};
-        auto got = FilesIn(medium.hGlobal);
-        ReleaseStgMedium(&medium);
-        return got;
-    }
-
-    void ExpectSamePaths(const std::vector<std::wstring>& got, const std::vector<std::wstring>& want)
-    {
-        ASSERT_EQ(got.size(), want.size());
-        for (size_t i = 0; i < got.size(); ++i)
-            EXPECT_TRUE(SamePath(got[i], want[i])) << Narrow(got[i]);
-    }
-}
-
-TEST(Shelf, DragDataCarriesTheFiles)
-{
-    TempDir dir;
-    std::filesystem::create_directories(dir.path() / L"sub");
-    const std::vector<std::wstring> together = { dir / L"one.txt", dir / L"two.txt" };
-    const std::vector<std::wstring> apart = { dir / L"one.txt", dir / L"sub\\three.txt" };
-    for (const auto& f : { together[0], together[1], apart[1] })
-        WriteText(f, "x");
-
-    ExpectSamePaths(DraggedFiles(together), together);
-    // Files from two folders. Wine has no SHCreateDataObject and its desktop data object names such
-    // files wrongly, so there only the count is checked; Windows (CI) checks the paths.
-    Microsoft::WRL::ComPtr<IDataObject> probe;
-    if (SHCreateDataObject(nullptr, 0, nullptr, nullptr, IID_PPV_ARGS(&probe)) == E_NOTIMPL)
-        EXPECT_EQ(DraggedFiles(apart).size(), 2u);
-    else
-        ExpectSamePaths(DraggedFiles(apart), apart);
-    // Nothing that exists: no data object.
-    EXPECT_FALSE(MakeFilesDataObject({}));
-    EXPECT_FALSE(MakeFilesDataObject({ dir / L"nope\\missing.txt" }));
-}
-
-TEST(Shelf, ClipboardPictureIsFlattenedOnWhite)
-{
-    TempDir dir;
-    const auto png = dir / L"pic.png";
-    ASSERT_EQ(WritePng(png, 8, 4), S_OK);   // left half transparent
-    EXPECT_TRUE(IsClipboardImage(png));
-    EXPECT_TRUE(IsClipboardImage(L"C:\\x.JPEG"));
-    EXPECT_FALSE(IsClipboardImage(L"C:\\x.mp4"));
-    ClipboardImage image;
-    std::wstring error;
-    ASSERT_EQ(MakeClipboardImage(png, image, error), S_OK) << Narrow(error);
-    EXPECT_EQ(image.width, 8u);
-    EXPECT_EQ(image.height, 4u);
-    ASSERT_GT(image.png.size(), 8u);
-    EXPECT_EQ(image.png[1], 'P');   // \x89PNG
-    ASSERT_EQ(image.dib.size(), sizeof(BITMAPINFOHEADER) + 8u * 4u * 4u);
-    BITMAPINFOHEADER header{};
-    memcpy(&header, image.dib.data(), sizeof(header));
-    EXPECT_EQ(header.biWidth, 8);
-    EXPECT_EQ(header.biHeight, 4);   // bottom-up
-    EXPECT_EQ(header.biBitCount, 32);
-    const uint8_t* px = image.dib.data() + sizeof(header);
-    // A transparent pixel (left half) is white; an opaque one keeps its colour (red channel 128).
-    EXPECT_EQ(px[0], 255);
-    EXPECT_EQ(px[1], 255);
-    EXPECT_EQ(px[2], 255);
-    EXPECT_EQ(px[3], 255);
-    EXPECT_EQ(px[7 * 4 + 2], 128);
-
-    EXPECT_TRUE(FAILED(MakeClipboardImage(dir / L"missing.png", image, error)));
-}
-
-// ---- The Float slice -------------------------------------------------------------------------------
-
-TEST(Shelf, FloatIsAFileActionOnTheAltWheel)
-{
-    TempDir dir;
-    Recipes recipes(dir);
-    const auto& f = recipes.Get("float");
-    EXPECT_EQ(f.ring, "files");
-    EXPECT_TRUE(f.IsFileAction());
-    EXPECT_EQ(f.icon, 0xE718);
-    EXPECT_NE(recipes.registry.Find("file.float"), nullptr);
-}
-
-TEST(Shelf, InstantActionReachesTheShelf)
-{
-    std::vector<std::wstring> got;
-    SetInstantFileAction("file.float", [&](const std::vector<std::wstring>& files, HWND) {
-        got = files;
-        return FileActionResult{ true, L"on the shelf" };
-    });
-    const auto r = RunInstantFileAction("file.float", { L"C:\\a.png" }, nullptr);
-    EXPECT_TRUE(r.ok);
-    EXPECT_EQ(r.message, L"on the shelf");
-    EXPECT_EQ(got.size(), 1u);
-    SetInstantFileAction("file.float", nullptr);   // the shelf is gone: the slice says so
-    EXPECT_FALSE(RunInstantFileAction("file.float", { L"C:\\a.png" }, nullptr).ok);
-}
-
 // ---- Pinned and Recent conversions (the header's drop-down) -----------------------------------------
 
 TEST(Shelf, PinnedAndHiddenAreSavedAndLoaded)
@@ -665,10 +524,10 @@ TEST(Shelf, PinningAndUnpinning)
     std::vector<std::wstring> pinned;
     EXPECT_TRUE(SetPinned(pinned, L"C:\\a.png", true));
     EXPECT_TRUE(SetPinned(pinned, L"C:\\b.png", true));
-    EXPECT_TRUE(SetPinned(pinned, L"c:/A.PNG", true));   // the same file: still once, where it was
+    EXPECT_TRUE(SetPinned(pinned, L"C:\\a.png", true));   // the same file: still once, where it was
     EXPECT_EQ(pinned, (std::vector<std::wstring>{ L"C:\\b.png", L"C:\\a.png" }));
-    EXPECT_TRUE(IsPinned(pinned, L"c:\\a.png"));
-    EXPECT_FALSE(SetPinned(pinned, L"C:\\A.png", false));
+    EXPECT_TRUE(IsPinned(pinned, L"C:\\a.png"));
+    EXPECT_FALSE(SetPinned(pinned, L"C:\\a.png", false));
     EXPECT_EQ(pinned, (std::vector<std::wstring>{ L"C:\\b.png" }));
     EXPECT_FALSE(IsPinned(pinned, L"C:\\a.png"));
     EXPECT_FALSE(SetPinned(pinned, L"", true));
@@ -678,7 +537,7 @@ TEST(Shelf, PinningAndUnpinning)
 TEST(Shelf, RecentConversionsFromHistory)
 {
     // History's outputs, newest first; the list shows each once, never a hidden one, at most the limit.
-    const std::vector<std::wstring> outputs = { L"C:\\1.png", L"C:\\2.png", L"c:\\1.PNG", L"C:\\3.png", L"C:\\4.png", L"C:\\5.png", L"C:\\6.png", L"" };
+    const std::vector<std::wstring> outputs = { L"C:\\1.png", L"C:\\2.png", L"C:\\1.png", L"C:\\3.png", L"C:\\4.png", L"C:\\5.png", L"C:\\6.png", L"" };
     std::vector<std::wstring> hidden;
     EXPECT_EQ(RecentList(outputs, hidden, 5), (std::vector<std::wstring>{ L"C:\\1.png", L"C:\\2.png", L"C:\\3.png", L"C:\\4.png", L"C:\\5.png" }));
     // × on one takes it off the list only; the next one moves up so the list stays full.
@@ -742,12 +601,19 @@ TEST(Shelf, DropDownListLayout)
 // Open on a result or a shelf item: the file itself; of a few outputs the first; of many their folder.
 TEST(Shelf, OpenOpensTheFileOrTheFolderOfMany)
 {
+    const auto in = [](const wchar_t* name) { return (std::filesystem::path(L"out") / name).wstring(); };
     EXPECT_EQ(ChooseOpen({}), OpenTarget{});
-    EXPECT_EQ(ChooseOpen({ L"C:\\out\\a (converted).png" }), (OpenTarget{ L"C:\\out\\a (converted).png", false }));
-    EXPECT_EQ(ChooseOpen({ L"C:\\out\\a.png", L"C:\\out\\b.png", L"C:\\out\\c.png" }), (OpenTarget{ L"C:\\out\\a.png", false }));
+    EXPECT_EQ(ChooseOpen({ in(L"a (converted).png") }), (OpenTarget{ in(L"a (converted).png"), false }));
+    EXPECT_EQ(ChooseOpen({ in(L"a.png"), in(L"b.png"), in(L"c.png") }), (OpenTarget{ in(L"a.png"), false }));
     std::vector<std::wstring> frames;
     for (int i = 0; i < 24; ++i)
-        frames.push_back(std::format(L"C:\\out\\clip frames\\frame {:03}.png", i));
-    EXPECT_EQ(ChooseOpen(frames), (OpenTarget{ L"C:\\out\\clip frames", true }));
-    EXPECT_FALSE(OpenFiles({}));   // nothing to open: no shell call
+        frames.push_back((std::filesystem::path(L"out") / L"clip frames" / std::format(L"frame {:03}.png", i)).wstring());
+    EXPECT_EQ(ChooseOpen(frames), (OpenTarget{ (std::filesystem::path(L"out") / L"clip frames").wstring(), true }));
+}
+
+TEST(Shelf, WhatGoesOnTheClipboardAsAPictureToo)
+{
+    EXPECT_TRUE(IsClipboardImage(L"x.JPEG"));
+    EXPECT_TRUE(IsClipboardImage(L"x.gif"));
+    EXPECT_FALSE(IsClipboardImage(L"x.mp4"));
 }
