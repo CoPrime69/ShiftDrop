@@ -125,8 +125,13 @@ namespace sd::photo
         key["src"] = reinterpret_cast<uintptr_t>(photo.raster.get());
         if (!kept.pixels || kept.key != key)
         {
-            auto copy = std::make_shared<Raster>(photo.raster->width == outW && photo.raster->height == outH ? *photo.raster
-                                                                                                           : Resized(*photo.raster, outW, outH));
+            if (!kept.sized || kept.sizedFrom.lock() != photo.raster || kept.sized->width != outW || kept.sized->height != outH)
+            {
+                kept.sized = photo.raster->width == outW && photo.raster->height == outH ? photo.raster
+                                                                                         : std::make_shared<const Raster>(Resized(*photo.raster, outW, outH));
+                kept.sizedFrom = photo.raster;
+            }
+            auto copy = std::make_shared<Raster>(*kept.sized);
             ApplyAdjustments(*copy, a, haze, scale);
             kept.pixels = std::move(copy);
             kept.key = std::move(key);

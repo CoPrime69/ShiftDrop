@@ -61,6 +61,9 @@ namespace sd::photo
     {
         nlohmann::json key;
         std::shared_ptr<canvas::Raster> pixels;
+        // The photo at this size before anything is done to it, which a moved slider leaves as it is.
+        std::shared_ptr<const canvas::Raster> sized;
+        std::weak_ptr<const canvas::Raster> sizedFrom;
     };
     std::shared_ptr<const canvas::Raster> AdjustOnCpu(CpuCopy& kept, double scale, const Picture& photo, const Adjustments& a, const HazeModel* haze);
 
