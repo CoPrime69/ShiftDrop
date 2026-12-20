@@ -6,11 +6,8 @@
 #include "PathUtil.h"
 #include "StagedOutput.h"
 #include "Utf.h"
-#include "Wic.h"
+#include "videotools/SaveFrame.h"
 #include "videotools/VideoTools.h"
-
-#include <shlwapi.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -19,7 +16,6 @@
 
 namespace sd::videotools
 {
-    using Microsoft::WRL::ComPtr;
     using nlohmann::json;
     using namespace mediatools;
 
@@ -180,39 +176,6 @@ namespace sd::videotools
                                SpeedLabel(factor), EncodeContainer(ext).extension, stop, progress);
         }
 
-        // A frame ffmpeg wrote as `png`, under its final name `target` in `format`: moved as it is,
-        // or encoded by the app's image encoders and the PNG deleted. Never replaces a file.
-        FfmpegEngine::Result SaveFrame(const std::wstring& png, const std::wstring& target, const ImageFormatInfo& format)
-        {
-            if (std::string_view(format.id) == "png")
-            {
-                if (!MoveFileExW(png.c_str(), target.c_str(), 0))
-                    return { false, false, std::format(L"{}: {}", FileName(target), HResultMessage(HRESULT_FROM_WIN32(GetLastError()))) };
-                return { true, false, {} };
-            }
-            std::wstring why;
-            HRESULT hr = E_FAIL;
-            {
-                const auto factory = wic::Factory();
-                ComPtr<IWICBitmapDecoder> decoder;
-                ComPtr<IWICBitmapFrameDecode> frame;
-                ComPtr<IStream> file;
-                hr = factory ? factory->CreateDecoderFromFilename(png.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)
-                             : REGDB_E_CLASSNOTREG;
-                if (SUCCEEDED(hr))
-                    hr = decoder->GetFrame(0, &frame);
-                if (SUCCEEDED(hr))   // a new file in our own new staging folder
-                    hr = SHCreateStreamOnFileEx(target.c_str(), STGM_WRITE | STGM_SHARE_DENY_WRITE | STGM_FAILIFTHERE, FILE_ATTRIBUTE_NORMAL, TRUE,
-                                                nullptr, &file);
-                if (SUCCEEDED(hr))
-                    hr = EncodePicture(frame.Get(), format, FrameQuality(format.id), file.Get(), why);
-            }   // the PNG is closed before it is deleted
-            DeleteFileW(png.c_str());
-            if (FAILED(hr))
-                return { false, false, std::format(L"{}: {}", FileName(target), why.empty() ? HResultMessage(hr) : why) };
-            return { true, false, {} };
-        }
-
         ItemResult RunFrames(const EngineServices& s, const Recipe& recipe, int64_t runId, const std::wstring& source, const ProbeInfo& info,
                              std::stop_token stop, const ProgressFn& progress)
         {
@@ -255,7 +218,7 @@ namespace sd::videotools
                             if (stop.stop_requested())
                                 return FfmpegEngine::Result{ false, true, L"cancelled" };
                             const auto t = FrameSequenceTime(seq, info.media.fps, static_cast<int64_t>(i));
-                            r = SaveFrame(written[i], folder + L"\\" + FrameFileName(stem, t, extension), *format);
+                            r = SaveFrame(written[i], (std::filesystem::path(folder) / FrameFileName(stem, t, extension)).wstring(), *format);
                             if (!r.ok)
                                 return r;
                             if (part)
@@ -273,8 +236,8 @@ namespace sd::videotools
                 s.history, runId, source, static_cast<int>(times.size()),
                 [&](int i, const std::wstring& folder, const ProgressFn& part) {
                     const int64_t t = times[static_cast<size_t>(i)];
-                    const auto target = folder + L"\\" + FrameFileName(stem, t, extension);
-                    const auto png = std::string_view(format->id) == "png" ? target : folder + L"\\frame.png";
+                    const auto target = (std::filesystem::path(folder) / FrameFileName(stem, t, extension)).wstring();
+                    const auto png = std::string_view(format->id) == "png" ? target : (std::filesystem::path(folder) / L"frame.png").wstring();
                     auto r = s.ffmpeg->Run(FrameToPngArgs(source, t, info.media.fps, png), part, stop);
                     if (r.ok && !PathExists(png))
                         r = { false, false, std::format(L"no frame at {}", FormatTimecode(t)) };
@@ -320,7 +283,7 @@ namespace sd::videotools
                 s.history, runId, source, static_cast<int>(parts.size()),
                 [&](int i, const std::wstring& folder, const ProgressFn& part) {
                     const auto& range = parts[static_cast<size_t>(i)];
-                    const auto file = folder + L"\\" + PartName(stem, i + 1, static_cast<int>(parts.size()), extension);
+                    const auto file = (std::filesystem::path(folder) / PartName(stem, i + 1, static_cast<int>(parts.size()), extension)).wstring();
                     return s.ffmpeg->Run(SplitPartArgs(source, ext, info, range, h264, file), part, stop, nullptr, range.Length());
                 },
                 recipe.suffix, stop, progress);

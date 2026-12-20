@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <format>
 
 namespace sd::videotools
@@ -384,7 +385,7 @@ namespace sd::videotools
         return FfmpegArgs(input, {},
                           { L"-map", L"0:v:0", L"-an", L"-sn", L"-dn", L"-vf", FrameSequenceFilter(seq), L"-fps_mode", L"passthrough", L"-c:v", L"png",
                             L"-start_number", L"0", L"-f", L"image2" },
-                          mediatools::EscapePercent(folder) + L"\\%06d.png");
+                          (std::filesystem::path(mediatools::EscapePercent(folder)) / L"%06d.png").wstring());
     }
 
     int64_t FrameSequenceCount(const FrameSequence& seq, double fps, int64_t durationUs)

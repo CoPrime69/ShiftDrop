@@ -101,6 +101,7 @@ add_library(shiftdrop_core STATIC
   # The Win32 side of shared code, behind small seams (src/platform/*.h)
   src/platform/win/AudioOutput.cpp
   src/platform/win/PreviewPicture.cpp
+  src/platform/win/SaveFrame.cpp
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
   src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
