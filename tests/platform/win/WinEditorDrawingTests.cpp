@@ -6,6 +6,7 @@
 #include "Pictures.h"
 #include "TestUtil.h"
 #include "canvas/EditorWindow.h"
+#include "canvas/SignaturePad.h"
 #include "crop/CropTool.h"
 #include "photo/PhotoTools.h"
 #include "redact/RedactTool.h"
@@ -293,13 +294,20 @@ namespace
     {
     public:
         Window(std::vector<std::wstring> files, std::unique_ptr<ICanvasTool> tool, Log& log)
+            : Window([&] {
+                  EditorRequest request;
+                  request.files = std::move(files);
+                  request.tool = std::move(tool);
+                  request.apply = [&log](nlohmann::json params) { log.push_back("apply " + params.dump()); };
+                  request.closed = [&log] { log.push_back("closed"); };
+                  return OpenPictureEditor(std::move(request));
+              })
         {
-            EditorRequest request;
-            request.files = std::move(files);
-            request.tool = std::move(tool);
-            request.apply = [&log](nlohmann::json params) { log.push_back("apply " + params.dump()); };
-            request.closed = [&log] { log.push_back("closed"); };
-            if (!OpenPictureEditor(std::move(request)))
+        }
+        // The one on the editors' frame that `open` makes.
+        explicit Window(const std::function<bool()>& open)
+        {
+            if (!open())
                 return;
             EnumThreadWindows(GetCurrentThreadId(), [](HWND hwnd, LPARAM self) -> BOOL {
                 wchar_t name[64]{};
@@ -847,4 +855,68 @@ TEST(EditorDrawing, TheMouseAndTheKeyboardDoAsRecorded)
     EXPECT_FALSE(w.Open());
     on.window.reset();
     CheckLog(L"mouse-and-keyboard", log);
+}
+
+TEST(EditorDrawing, TheSignaturePadLooksAndDoesAsRecorded)
+{
+    if (!RecordedHere())
+        GTEST_SKIP() << kOtherPc;
+    Log log;
+    bool done = false;
+    Window w([&] {
+        return OpenSignaturePad(nullptr, false, [&](std::shared_ptr<const Raster> ink, bool remember) {
+            log.push_back(std::format("{} remember {}", ink && !ink->Empty() ? "ink" : "nothing", remember));
+            done = true;
+        });
+    });
+    ASSERT_TRUE(w.Open());
+    constexpr float kW = 600, kH = 420;
+    w.Size(kW, kH);
+    w.Check(L"pad");
+    w.Check(L"pad-dark", true);
+    const auto stroke = [&](float x, float y) {
+        w.Move(x, y);
+        w.Down(x, y);
+        for (int i = 1; i <= 30; ++i)
+            w.Move(x + static_cast<float>(i) * 5, y + 24 * std::sin(static_cast<float>(i) / 3));
+        w.Up(x + 150, y);
+    };
+    stroke(120, 200);
+    stroke(300, 190);
+    w.Click(480, 240);   // a dot
+    w.Check(L"pad-signed");
+    w.Key('Z', true);    // the last stroke: the dot
+    w.Click(kW - 16 - 22, kH - 100 + 16);   // the second ink
+    w.Move(60, kH - 100 + 16);              // over Clear
+    w.Check(L"pad-ink");
+    w.Click(kW / 2, kH - 60);               // nothing there
+    w.Click(16 + 210, kH - 32);             // Remember, off
+    w.Check(L"pad-remember", true);
+    w.Click(130, 66);                       // From a photo
+    w.Move(kW / 2, 230);                    // over Choose a picture
+    w.Check(L"pad-photo");
+    w.Check(L"pad-photo-dark", true);
+    w.Click(40, 66);                        // Draw again: the strokes are still there
+    w.Size(kW, kH, 144);
+    w.Check(L"pad-150");
+    w.Size(460, 340);
+    w.Check(L"pad-smallest");
+    w.Key(VK_RETURN);
+    w.Check(L"pad-saving");
+    w.Until([&] { return done; });
+    EXPECT_FALSE(w.Open());
+    CheckLog(L"pad", log);
+
+    // Cleared, there is nothing to add; Esc leaves.
+    log.clear();
+    Window empty([&] { return OpenSignaturePad(nullptr, false, [&](std::shared_ptr<const Raster>, bool) { log.push_back("done"); }); });
+    ASSERT_TRUE(empty.Open());
+    empty.Size(kW, kH);
+    empty.Click(200, 200);
+    empty.Key(VK_DELETE);
+    empty.Key(VK_RETURN);
+    EXPECT_TRUE(empty.Open());
+    empty.Key(VK_ESCAPE);
+    EXPECT_FALSE(empty.Open());
+    EXPECT_TRUE(log.empty());
 }
