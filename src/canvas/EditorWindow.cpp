@@ -142,11 +142,7 @@ namespace sd::canvas
                 const SizeD size = preview.Size();
                 if (size.w < 1 || size.h < 1)
                     return false;
-                // Screen pixels per result pixel, rounded up to a power of two so zooming doesn't
-                // re-render on every notch; never more than the result itself or the bitmap limit.
-                double scale = std::min(1.0, std::exp2(std::ceil(std::log2(std::max(needed, 1.0 / 64)))));
-                const double limit = std::min<double>(kPreviewEdge, m_previewDc->GetMaximumBitmapSize());
-                scale = std::min(scale, limit / std::max(size.w, size.h));
+                const double scale = PreviewScale(needed, size, std::min<double>(kPreviewEdge, m_previewDc->GetMaximumBitmapSize()));
                 const UINT w = std::max(1u, static_cast<UINT>(std::ceil(size.w * scale)));
                 const UINT h = std::max(1u, static_cast<UINT>(std::ceil(size.h * scale)));
                 if (!m_previewTarget || m_previewRevision != preview.Revision() || m_previewScale != scale)

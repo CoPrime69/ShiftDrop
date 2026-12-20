@@ -87,20 +87,7 @@ namespace sd::photo
         }
 
         // The CPU path, on a copy at the output's size.
-        nlohmann::json key = ToJson(a);
-        key["scale"] = scale;
-        key["w"] = outW;
-        key["haze"] = haze ? reinterpret_cast<uintptr_t>(haze) : 0;
-        key["src"] = reinterpret_cast<uintptr_t>(photo.raster.get());
-        if (!cpu.pixels || cpu.key != key)
-        {
-            auto copy = std::make_shared<Raster>(photo.raster->width == outW && photo.raster->height == outH ? *photo.raster
-                                                                                                           : Resized(*photo.raster, outW, outH));
-            ApplyAdjustments(*copy, a, haze, scale);
-            cpu.pixels = std::move(copy);
-            cpu.key = std::move(key);
-        }
-        auto* bitmap = bitmaps.Get(dc, device, cpu.pixels);
+        auto* bitmap = bitmaps.Get(dc, device, AdjustOnCpu(cpu, scale, photo, a, haze));
         if (!bitmap)
             return E_OUTOFMEMORY;
         dc->DrawBitmap(bitmap, D2D1::RectF(0, 0, float(outW), float(outH)), 1.f, D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR, nullptr);

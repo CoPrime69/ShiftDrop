@@ -39,11 +39,6 @@ namespace sd::photo
     // ---- Edit Photos ----------------------------------------------------------------------------
     // The adjusted photo. The GPU effects when the device runs them, else the CPU pipeline on a copy
     // (`cpu` caches it between renders of the same settings).
-    struct CpuCopy
-    {
-        nlohmann::json key;
-        std::shared_ptr<canvas::Raster> pixels;
-    };
     HRESULT DrawAdjusted(ID2D1DeviceContext* dc, unsigned device, double scale, const Picture& photo, const Adjustments& a, const HazeModel* haze,
                          fx::AdjustGraph& graph, Bitmaps& bitmaps, CpuCopy& cpu);
 

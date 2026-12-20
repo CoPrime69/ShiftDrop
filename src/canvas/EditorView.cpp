@@ -1980,6 +1980,12 @@ namespace sd::canvas
         };
     }
 
+    double PreviewScale(double needed, SizeD size, double limit)
+    {
+        const double scale = std::min(1.0, std::exp2(std::ceil(std::log2(std::max(needed, 1.0 / 64)))));
+        return std::min(scale, limit / std::max(size.w, size.h));
+    }
+
     std::unique_ptr<EditorView> MakeEditorView(EditorRequest request, EditorHost& host)
     {
         return std::make_unique<View>(std::move(request), host);

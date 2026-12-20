@@ -112,6 +112,28 @@ namespace sd::photo
         return nullptr;
     }
 
+    // ---- Edit Photos --------------------------------------------------------------------------------
+
+    std::shared_ptr<const Raster> AdjustOnCpu(CpuCopy& kept, double scale, const Picture& photo, const Adjustments& a, const HazeModel* haze)
+    {
+        const unsigned outW = std::max(1u, unsigned(std::lround(photo.width * scale)));
+        const unsigned outH = std::max(1u, unsigned(std::lround(photo.height * scale)));
+        nlohmann::json key = ToJson(a);
+        key["scale"] = scale;
+        key["w"] = outW;
+        key["haze"] = haze ? reinterpret_cast<uintptr_t>(haze) : 0;
+        key["src"] = reinterpret_cast<uintptr_t>(photo.raster.get());
+        if (!kept.pixels || kept.key != key)
+        {
+            auto copy = std::make_shared<Raster>(photo.raster->width == outW && photo.raster->height == outH ? *photo.raster
+                                                                                                           : Resized(*photo.raster, outW, outH));
+            ApplyAdjustments(*copy, a, haze, scale);
+            kept.pixels = std::move(copy);
+            kept.key = std::move(key);
+        }
+        return kept.pixels;
+    }
+
     // ---- Annotate Photos ----------------------------------------------------------------------------
 
     bool MakeMarkText(const Annotation& m, const Annotations& marks, MarkText& out)

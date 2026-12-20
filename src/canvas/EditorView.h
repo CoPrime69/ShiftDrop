@@ -54,6 +54,11 @@ namespace sd::canvas
         virtual bool DrawPreview(IPreview& preview, double needed, const std::function<Placed(double perPixel)>& placed) = 0;
     };
 
+    // How large to draw a tool's own result, of its full size, when one of its pixels takes `needed` of the
+    // screen's: rounded up to a power of two, so zooming doesn't draw it again on every notch; never more
+    // than itself, nor than `limit` pixels along an edge.
+    double PreviewScale(double needed, SizeD size, double limit);
+
     class EditorView
     {
     public:

@@ -1,9 +1,12 @@
 #pragma once
 #include "Painter.h"
 #include "canvas/Raster.h"
+#include "photo/Adjust.h"
 #include "photo/Annotations.h"
 #include "photo/Layout.h"
 #include "photo/MarkText.h"
+
+#include <nlohmann/json.hpp>
 
 #include <functional>
 #include <map>
@@ -49,6 +52,17 @@ namespace sd::photo
         };
         std::map<const canvas::Raster*, Entry> m_map;
     };
+
+    // ---- Edit Photos ------------------------------------------------------------------------------
+    struct HazeModel;   // Filters.h
+    // The adjusted photo at `scale`, made by the CPU: everywhere where the GPU can't (Render.h). `kept` holds
+    // it between renders of the same settings.
+    struct CpuCopy
+    {
+        nlohmann::json key;
+        std::shared_ptr<canvas::Raster> pixels;
+    };
+    std::shared_ptr<const canvas::Raster> AdjustOnCpu(CpuCopy& kept, double scale, const Picture& photo, const Adjustments& a, const HazeModel* haze);
 
     // ---- Annotate Photos --------------------------------------------------------------------------
     // The photo with its marks. `images` holds the inserted pictures by path. Text sizes are reported
