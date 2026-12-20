@@ -16,10 +16,9 @@
 #include "photo/PhotoTools.h"
 #include "photo/Signatures.h"
 #include "photo/TextBox.h"
+#include "platform/WinTypes.h"
 
 #include <qpdf/QPDFPageDocumentHelper.hh>
-
-#include <windows.h>
 
 #include <algorithm>
 #include <cmath>

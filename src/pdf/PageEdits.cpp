@@ -15,9 +15,8 @@
 #include "pdf/PageMarks.h"
 #include "redact/RedactEngine.h"
 #include "redact/RedactTool.h"
+#include "platform/WinTypes.h"
 #include "Utf.h"
-
-#include <windows.h>
 
 #include <algorithm>
 #include <atomic>
