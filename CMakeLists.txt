@@ -124,6 +124,7 @@ add_library(shiftdrop_core STATIC
   src/Hash.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp   # what the History window shows: search, filters, row states
+  src/KitButtons.cpp    # the editors' push buttons and what the mouse does to them
   src/KitDrawing.cpp    # how the windows' buttons look, drawn through Painter.h on every platform
   src/ImagePipeline.cpp
   src/ImageRecipe.cpp
@@ -180,6 +181,7 @@ add_library(shiftdrop_core STATIC
   src/shelf/ShelfStore.cpp
   src/canvas/Covers.cpp
   src/canvas/Editor.cpp
+  src/canvas/EditorView.cpp      # the picture editor itself; its window is the platform's
   src/canvas/Geometry.cpp
   src/canvas/PictureEngine.cpp   # what Crop, Redact and the photo tools share: the files they take, edited copies
   src/canvas/Raster.cpp

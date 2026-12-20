@@ -44,10 +44,15 @@ namespace sd
         void FillRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha) override;
         void OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes = {}) override;
         void FillBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha = 1.f) override;
+        void OutlineBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float width, std::span<const float> dashes = {}) override;
         void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width) override;
         std::shared_ptr<Picture> MakePicture(theme::Pixels pixels) override;
         bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) override;
+        void DrawPicture(const Picture& picture, const D2D1_RECT_F& box, float alpha) override;
+        void DrawPicture(const Picture& picture, const Matrix& lies, bool sharp) override;
+        void FillShape(const Shape& shape, const Picture& tile) override;
         void Text(const std::wstring& text, const Font& font, const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha = 1.f) override;
+        bool HasFont(const std::wstring& family) override;
         float TextWidth(const std::wstring& text, const Font& font) override;
         D2D1_SIZE_F TextSize(const std::wstring& text, const Font& font, float maxWidth) override;
         void Save() override;
@@ -64,6 +69,7 @@ namespace sd
         Microsoft::WRL::ComPtr<ID2D1Factory> Factory() const;
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> Brush(const D2D1_COLOR_F& colour, float alpha = 1.f);
         IDWriteTextFormat* Format(const Font& font);
+        ID2D1Bitmap* BitmapOf(const Picture& picture);   // for this target
         bool HasBackdrop();   // makes its bitmap for this target
         Microsoft::WRL::ComPtr<ID2D1BitmapBrush> BackdropBrush();
         void Transform(const D2D1_MATRIX_3X2_F& by);
@@ -73,6 +79,8 @@ namespace sd
         std::wstring m_textFamily, m_iconFamily;
         float m_scale = 1.f;
         std::map<int, Microsoft::WRL::ComPtr<IDWriteTextFormat>> m_formats;   // for m_scale
+        std::map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> m_otherFormats;   // of Font::family
+        std::map<std::wstring, bool> m_fonts;                                             // HasFont
         ID2D1RenderTarget* m_rt = nullptr;
         std::vector<D2D1_MATRIX_3X2_F> m_saved;
         struct Clipped

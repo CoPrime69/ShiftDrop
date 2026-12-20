@@ -35,11 +35,16 @@ namespace sd
     void ControlKit::SetTarget(ID2D1RenderTarget* target)
     {
         if (target != m_target)
+        {
             m_brushes.clear();
+            ++m_targets;
+        }
         m_target = target;
         if (m_painter)
-            m_painter->Begin(target, 0);
+            m_painter->Begin(target, m_targets);
     }
+
+    Painter* ControlKit::KitPainter() const { return m_painter.get(); }
 
     EditorFrame::EditorFrame(bool opaque) : m_opaque(opaque)
     {
@@ -211,16 +216,8 @@ namespace sd
 
     void EditorFrame::DrawButtons()
     {
-        for (size_t i = 0; i < m_buttons.size(); ++i)
-        {
-            const auto& b = m_buttons[i];
-            const bool hot = static_cast<int>(i) == m_hot;
-            const ControlState state{ b.enabled, hot, hot && static_cast<int>(i) == m_pressed, false };
-            if (b.visible && b.flat)
-                DrawIconButton(b.rect, b.icon, false, state);
-            else if (b.visible)
-                DrawButton(b.rect, b.text, b.icon, b.primary, state);
-        }
+        if (Target() && KitPainter())
+            m_row.Draw(*KitPainter(), Theme(), m_buttons);
     }
 
     // ---- Controls ------------------------------------------------------------------------------------
@@ -484,16 +481,7 @@ namespace sd
             kit::DrawMiniWheel(*m_painter, centre, radius, tiles, hot, p, std::wstring(centreText), std::wstring(detail));
     }
 
-    int EditorFrame::ButtonAt(D2D1_POINT_2F p) const
-    {
-        for (size_t i = 0; i < m_buttons.size(); ++i)
-        {
-            const auto& r = m_buttons[i].rect;
-            if (m_buttons[i].visible && p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom)
-                return static_cast<int>(i);
-        }
-        return -1;
-    }
+    int EditorFrame::ButtonAt(D2D1_POINT_2F p) const { return kit::ButtonRow::At(m_buttons, p); }
 
     bool EditorFrame::EnsureTarget()
     {
@@ -598,60 +586,44 @@ namespace sd
             Invalidate();
             break;
         case WM_MOUSEMOVE:
-        {
-            const int hot = ButtonAt(DipFromLParam(lParam));
-            if (hot != m_hot)
+            if (m_row.Move(m_buttons, DipFromLParam(lParam)))
             {
-                m_hot = hot;
                 Invalidate();
                 TRACKMOUSEEVENT track{ sizeof(track), TME_LEAVE, m_hwnd, 0 };
                 TrackMouseEvent(&track);
             }
-            if (m_pressed >= 0)
+            if (m_row.Held())
                 return 0;
             break;
-        }
         case WM_MOUSELEAVE:
-            if (m_hot >= 0)
-            {
-                m_hot = -1;
+            if (m_row.Leave())
                 Invalidate();
-            }
             break;
         case WM_LBUTTONDOWN:
-        {
-            const int at = ButtonAt(DipFromLParam(lParam));
-            if (at >= 0)
+            if (m_row.Down(m_buttons, DipFromLParam(lParam)))
             {
-                if (m_buttons[static_cast<size_t>(at)].enabled)
+                if (m_row.Held())
                 {
-                    m_pressed = at;
                     SetCapture(m_hwnd);
                     Invalidate();
                 }
                 return 0;
             }
             break;
-        }
         case WM_LBUTTONUP:
-            if (m_pressed >= 0)
+            if (m_row.Held())
             {
-                const int pressed = m_pressed;
-                m_pressed = -1;
+                const auto action = m_row.Up(m_buttons, DipFromLParam(lParam));
                 ReleaseCapture();
                 Invalidate();
-                if (ButtonAt(DipFromLParam(lParam)) == pressed && m_buttons[static_cast<size_t>(pressed)].enabled)
-                    if (auto action = m_buttons[static_cast<size_t>(pressed)].action)
-                        action();   // may close the window: nothing after this touches members
+                if (action)
+                    action();   // may close the window: nothing after this touches members
                 return 0;
             }
             break;
         case WM_CAPTURECHANGED:
-            if (m_pressed >= 0)
-            {
-                m_pressed = -1;
+            if (m_row.Cancel())
                 Invalidate();
-            }
             break;
         case WM_CLOSE:
             RequestClose();   // may delete this

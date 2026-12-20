@@ -24,11 +24,15 @@ inline constexpr UINT VK_SHIFT = 0x10;
 inline constexpr UINT VK_CONTROL = 0x11;
 inline constexpr UINT VK_MENU = 0x12;   // Alt
 
-// The keys the Float shelf takes, besides letters (which are their own upper-case code).
+// The keys the Float shelf and the picture editor take, besides letters and digits (which are their own
+// upper-case code).
+inline constexpr UINT VK_BACK = 0x08;
 inline constexpr UINT VK_TAB = 0x09;
 inline constexpr UINT VK_RETURN = 0x0D;
 inline constexpr UINT VK_ESCAPE = 0x1B;
 inline constexpr UINT VK_SPACE = 0x20;
+inline constexpr UINT VK_PRIOR = 0x21;   // Page Up
+inline constexpr UINT VK_NEXT = 0x22;    // Page Down
 inline constexpr UINT VK_END = 0x23;
 inline constexpr UINT VK_HOME = 0x24;
 inline constexpr UINT VK_LEFT = 0x25;
@@ -36,6 +40,12 @@ inline constexpr UINT VK_UP = 0x26;
 inline constexpr UINT VK_RIGHT = 0x27;
 inline constexpr UINT VK_DOWN = 0x28;
 inline constexpr UINT VK_DELETE = 0x2E;
+inline constexpr UINT VK_NUMPAD0 = 0x60;
+inline constexpr UINT VK_NUMPAD1 = 0x61;
+inline constexpr UINT VK_ADD = 0x6B;
+inline constexpr UINT VK_SUBTRACT = 0x6D;
+inline constexpr UINT VK_OEM_PLUS = 0xBB;
+inline constexpr UINT VK_OEM_MINUS = 0xBD;
 
 inline constexpr HRESULT S_OK = 0;
 inline constexpr HRESULT E_NOTIMPL = static_cast<HRESULT>(0x80004001u);

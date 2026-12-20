@@ -1,6 +1,7 @@
 #pragma once
 #include "platform/DrawTypes.h"
 
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -73,6 +74,7 @@ namespace sd
         // `dashes`: how long each dash is and each gap after it, in line widths; none for a whole line.
         virtual void OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes = {}) = 0;
         virtual void FillBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha = 1.f) = 0;
+        virtual void OutlineBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float width, std::span<const float> dashes = {}) = 0;
         virtual void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width) = 0;
 
         // The platform's own form of an image, kept and drawn again as a Shape is.
@@ -85,6 +87,35 @@ namespace sd
         virtual std::shared_ptr<Picture> MakePicture(theme::Pixels pixels) = 0;
         // With its top left at `at`, `scale` times its size, its corners rounded. False: it can't be drawn.
         virtual bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) = 0;
+        // Stretched over `box`.
+        virtual void DrawPicture(const Picture& picture, const D2D1_RECT_F& box, float alpha) = 0;
+
+        // Where the points of a picture go: first along its own axes, then moved.
+        struct Matrix
+        {
+            float xx = 1.f, xy = 0.f;   // where a step to the right goes
+            float yx = 0.f, yy = 1.f;   // and one down
+            float x0 = 0.f, y0 = 0.f;
+
+            D2D1_POINT_2F At(float x, float y) const { return { x * xx + y * yx + x0, x * xy + y * yy + y0 }; }
+            // This one, and then `next`.
+            Matrix Then(const Matrix& next) const
+            {
+                return { xx * next.xx + xy * next.yx, xx * next.xy + xy * next.yy, yx * next.xx + yy * next.yx,
+                         yx * next.xy + yy * next.yy, x0 * next.xx + y0 * next.yx + next.x0, x0 * next.xy + y0 * next.yy + next.y0 };
+            }
+            static Matrix Scaled(float by) { return { by, 0.f, 0.f, by, 0.f, 0.f }; }
+            static Matrix Moved(float x, float y) { return { 1.f, 0.f, 0.f, 1.f, x, y }; }
+            static Matrix Turned(float degrees, D2D1_POINT_2F centre = {})   // clockwise
+            {
+                const float turn = degrees * 3.14159265358979f / 180.f, s = std::sin(turn), c = std::cos(turn);
+                return { c, s, -s, c, centre.x - centre.x * c + centre.y * s, centre.y - centre.x * s - centre.y * c };
+            }
+        };
+        // Placed by `lies`; `sharp` shows each of its pixels as a square, for when they are large.
+        virtual void DrawPicture(const Picture& picture, const Matrix& lies, bool sharp) = 0;
+        // With `tile` over and over, from the top left of what is being drawn in.
+        virtual void FillShape(const Shape& shape, const Picture& tile) = 0;
 
         // Text is centred across its box, or starts at its left, or ends at its right.
         struct Font
@@ -100,8 +131,11 @@ namespace sd
             bool right = false;
             bool ellipsis = false;    // ends in "…" when it does not fit, else runs on to the box's edge
             bool inUnits = false;     // its size is in what is being drawn in, not times the window's scale
+            const wchar_t* family = nullptr;   // another font than the interface's
         };
         virtual void Text(const std::wstring& text, const Font& font, const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha = 1.f) = 0;
+        // Is this font there, and one of letters rather than symbols?
+        virtual bool HasFont(const std::wstring& family) = 0;
         // How wide it is on one line, and how big it is wrapped at `maxWidth`.
         virtual float TextWidth(const std::wstring& text, const Font& font) = 0;
         virtual D2D1_SIZE_F TextSize(const std::wstring& text, const Font& font, float maxWidth) = 0;

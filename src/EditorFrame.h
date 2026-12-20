@@ -1,4 +1,5 @@
 #pragma once
+#include "KitButtons.h"
 #include "KitDrawing.h"
 #include "Theme.h"
 
@@ -37,6 +38,8 @@ namespace sd
         void SetPalette(const theme::EditorPalette& colors) { m_colors = colors; }
         const theme::EditorPalette& Theme() const { return m_colors; }
         IDWriteFactory* DWrite() const { return m_dwrite.Get(); }
+        // What the kit draws with on the target, in DIPs; null without DirectWrite.
+        Painter* KitPainter() const;
 
         ID2D1SolidColorBrush* Brush(const D2D1_COLOR_F& color);
         // Cached one-line formats, vertically centred, that end in "..." when the text doesn't fit.
@@ -153,6 +156,7 @@ namespace sd
 
     private:
         ID2D1RenderTarget* m_target = nullptr;
+        unsigned m_targets = 0;   // how many there have been: pictures made for one are no use on the next
         theme::EditorPalette m_colors{};
         Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
         std::wstring m_textFamily, m_iconFamily;
@@ -215,17 +219,7 @@ namespace sd
         // closing instead.
         virtual void RequestClose() { Close(); }
 
-        struct Button
-        {
-            std::wstring text;
-            wchar_t icon = 0;          // a glyph of the icon font, drawn before the text
-            bool primary = false;
-            bool enabled = true;
-            D2D1_RECT_F rect{};        // DIPs, set by the subclass's layout
-            std::function<void()> action;
-            bool visible = true;       // hidden buttons are neither drawn nor clicked
-            bool flat = false;         // an icon alone with no box, like the tool bar's undo and redo (DrawIconButton)
-        };
+        using Button = kit::Button;
 
         // ---- For subclasses ----------------------------------------------------------------------
         // Between BeginDraw and EndDraw, after the window is cleared to Theme().window.
@@ -274,6 +268,6 @@ namespace sd
         Microsoft::WRL::ComPtr<ID2D1Factory> m_d2d;
         Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_rt;
         unsigned m_generation = 0;
-        int m_hot = -1, m_pressed = -1;   // buttons
+        kit::ButtonRow m_row;   // what the mouse does to the buttons
     };
 }

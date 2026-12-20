@@ -58,6 +58,7 @@ add_library(shiftdrop_core STATIC
   src/HistoryStore.cpp
   src/HistoryView.cpp
   src/EditorChrome.cpp
+  src/KitButtons.cpp
   src/KitDrawing.cpp
   src/ImageRecipe.cpp
   src/JobQueue.cpp

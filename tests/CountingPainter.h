@@ -44,6 +44,11 @@ namespace sd::test
             ++pictures;
             return true;
         }
+        void DrawPicture(const Picture&, const D2D1_RECT_F&, float) override { ++pictures; }
+        void DrawPicture(const Picture&, const Matrix&, bool) override { ++pictures; }
+        void FillShape(const Shape&, const Picture&) override { ++shapes; }
+        void OutlineBox(const D2D1_RECT_F&, const D2D1_COLOR_F&, float, std::span<const float>) override {}
+        bool HasFont(const std::wstring&) override { return true; }
         void Text(const std::wstring& text, const Font&, const D2D1_RECT_F&, const D2D1_COLOR_F&, float alpha) override
         {
             if (alpha > 0.f)
