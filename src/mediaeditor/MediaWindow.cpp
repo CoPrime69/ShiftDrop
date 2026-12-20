@@ -16,7 +16,7 @@ namespace sd::mediatools
         {
         public:
             // An opaque target: text in ClearType like the rest of Windows, and frames shown without alpha.
-            MediaWindow(EditorRequest request, EditorDone done) : ViewWindow(true), m_tool(request.tool), m_title(request.title)
+            MediaWindow(EditorRequest request, EditorDone done) : ViewWindow(true), m_tool(request.tool)
             {
                 auto view = std::make_unique<MediaView>(std::move(request), std::move(done), *this);
                 m_media = view.get();
@@ -86,16 +86,15 @@ namespace sd::mediatools
             {
                 return sd::PickFiles(Hwnd(), title, kind, patterns, files);
             }
-            void Tell(const std::wstring& text) override
+            void Tell(const std::wstring& title, const std::wstring& text) override
             {
-                MessageBoxW(Hwnd(), text.c_str(), m_title.c_str(), MB_ICONWARNING);
+                MessageBoxW(Hwnd(), text.c_str(), title.c_str(), MB_ICONWARNING);
             }
             void Beep() override { MessageBeep(MB_OK); }
             void Hide() override { ShowWindow(Hwnd(), SW_HIDE); }
 
             MediaView* m_media = nullptr;   // m_view
             EditorTool m_tool;
-            std::wstring m_title;
         };
 
         void OpenMediaWindow(HWND, EditorRequest request, EditorDone done)

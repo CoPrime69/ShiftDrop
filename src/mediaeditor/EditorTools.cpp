@@ -1706,7 +1706,7 @@ namespace sd::mediatools
         Frame picture;
         if (!LoadPreviewPicture(paths.front(), 1600, picture))
         {
-            m_host.Tell(L"This picture could not be opened.");
+            m_host.Tell(m_req.title, L"This picture could not be opened.");
             return;
         }
         m_image = paths.front();

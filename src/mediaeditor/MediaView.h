@@ -35,7 +35,7 @@ namespace sd::mediatools
         virtual bool PasteText(std::wstring& text) = 0;
         // `patterns`: "*.png;*.jpg"
         virtual bool PickFiles(const std::wstring& title, const std::wstring& kind, const std::wstring& patterns, std::vector<std::wstring>& files) = 0;
-        virtual void Tell(const std::wstring& text) = 0;          // and waits until it is read
+        virtual void Tell(const std::wstring& title, const std::wstring& text) = 0;   // and waits until it is read
         virtual void Beep() = 0;                                  // what was asked for can't be done
         virtual void Hide() = 0;
     };

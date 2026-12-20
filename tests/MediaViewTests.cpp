@@ -87,7 +87,7 @@ namespace
             files = picks;
             return !files.empty();
         }
-        void Tell(const std::wstring& text) override { told = text; }
+        void Tell(const std::wstring& title, const std::wstring& text) override { told = title + L": " + text; }
         void Beep() override { ++beeps; }
         void Hide() override { hidden = true; }
 
@@ -291,6 +291,23 @@ TEST(MediaView, ClipsAreJoinedInTheirOrder)
     e.Gone();
     EXPECT_EQ(e.handed, (std::vector<std::wstring>{ L"b.mp4", L"a.mp4" }));
     EXPECT_EQ(e.params["tool"], "video.join");
+}
+
+TEST(MediaView, APictureThatCantBeReadIsToldUnderTheToolsName)
+{
+    TestFiles media;
+    Editor e(EditorTool::TrimAudio, { L"song.mp3" });
+    e.Loaded();
+    for (int i = 1; i <= 9 && !e.Says(L"Background"); ++i)
+        e.Key(static_cast<unsigned>('0' + i), Editor::kCtrl);   // to the Visualizer
+    e.picks = { L"no such picture.png" };
+    for (int i = 0; i < 40 && e.told.empty() && e.Open(); ++i)
+    {
+        e.Key(VK_TAB);
+        if (e.Says(L"Choose a picture\u2026"))
+            e.Click({ 1200 - chrome::kPanelWidth + 100, chrome::kToolBarHeight + 60.f + static_cast<float>(i) * 10 });
+    }
+    EXPECT_EQ(e.told, std::wstring(ToolTitle(EditorTool::AudioVisualizer)) + L": This picture could not be opened.");
 }
 
 TEST(MediaView, PartsOfASongAreBleeped)
