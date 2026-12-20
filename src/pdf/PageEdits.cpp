@@ -239,7 +239,8 @@ namespace sd::pdf
         }
         result.dpiX = image.dpiX;
         result.dpiY = image.dpiY;
-        const auto& png = canvas::EditedFormatFor(L".png");
+        const std::wstring extension = L".png";
+        const auto& png = canvas::EditedFormatFor(extension);
         if (FAILED(canvas::SaveRasterToFile(result, png, canvas::EditedQuality(png), out, error)))
             return false;
         changed = true;
