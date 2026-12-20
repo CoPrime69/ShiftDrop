@@ -482,6 +482,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinKitDrawingTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinPanelDrawingTests.cpp
+    tests/platform/win/WinPhotoDrawingTests.cpp
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp
     tests/platform/win/WinShelfDrawingTests.cpp
