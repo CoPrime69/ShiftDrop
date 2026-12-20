@@ -76,6 +76,8 @@ namespace sd::test
             GetClientRect(m_hwnd, &client);
             ASSERT_EQ(client.right, std::lround(width * m_scale));
             ASSERT_EQ(client.bottom, std::lround(height * m_scale));
+            // Painted once at least, as any window that is seen has been.
+            RedrawWindow(m_hwnd, nullptr, nullptr, RDW_INVALIDATE | RDW_UPDATENOW);
         }
 
         // Runs what is waiting for this thread, but not the PC's own mouse.
@@ -198,6 +200,9 @@ namespace sd::test
             });
             open();
             KillTimer(nullptr, late);
+            MSG left;   // keys it closed before it took: they are not the next one's
+            while (PeekMessageW(&left, m_hwnd, WM_KEYFIRST, WM_KEYLAST, PM_REMOVE))
+                ;
             return std::move(s_menu.items);
         }
         void RightClick(float x, float y)
@@ -254,7 +259,7 @@ namespace sd::test
             std::replace(items.begin(), items.end(), '\t', ' ');
             s_menu.items.push_back(items);
             const size_t n = s_menu.items.size() - 1;
-            for (const UINT key : n < s_menu.keys.size() ? s_menu.keys[n] : std::vector<UINT>{ VK_ESCAPE, VK_ESCAPE })
+            for (const UINT key : n < s_menu.keys.size() ? s_menu.keys[n] : std::vector<UINT>{ VK_ESCAPE })
                 PostMessageW(hwnd, WM_KEYDOWN, key, 0);
         }
         struct MenuLog
