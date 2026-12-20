@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 // The picture editor, on every platform: the picture, fit to the window, with zoom and pan; the tool's
@@ -26,6 +27,8 @@ namespace sd::canvas
         virtual ~ViewHost() = default;
         virtual Painter& ViewPainter() = 0;   // measures text at any time, and draws while the view paints
         virtual const theme::EditorPalette& Colours() const = 0;
+        virtual float Scale() const = 0;      // the screen's pixels in a DIP
+        virtual void SetTitle(const std::wstring& title) = 0;
         virtual void Redraw() = 0;
         // Runs what it is given on the UI thread, soon, if the window is still there then. Can be kept
         // and called by any thread.
@@ -40,8 +43,6 @@ namespace sd::canvas
     class EditorHost : public ViewHost
     {
     public:
-        virtual float Scale() const = 0;      // the screen's pixels in a DIP
-        virtual void SetTitle(const std::wstring& title) = 0;
         virtual void Grow() = 0;              // from the small window of a tool's check to the editor's size
         virtual void Blink(bool on) = 0;      // redraws now and then while a caret shows
         virtual bool PickColour(uint32_t& rgb) = 0;
@@ -82,12 +83,16 @@ namespace sd::canvas
         virtual void Down(D2D1_POINT_2F at, Press button, int clicks, Modifiers modifiers) = 0;
         virtual void Move(D2D1_POINT_2F at, Modifiers modifiers) = 0;
         virtual void Up(D2D1_POINT_2F at, Press button, Modifiers modifiers) = 0;
+        virtual void RightDown(D2D1_POINT_2F, Modifiers) {}
+        // A right click, once the button is up, or the menu key (no place). False: there is no menu there.
+        virtual bool ContextMenu(std::optional<D2D1_POINT_2F>) { return false; }
         virtual void Leave() = 0;
         virtual void CaptureLost(bool toUs) = 0;   // `toUs`: by taking it again
         static constexpr int kNotch = 120;         // of a mouse wheel; a precise one sends less at a time
         virtual void Wheel(D2D1_POINT_2F, int /*delta*/, Modifiers) {}
         virtual CursorShape CursorAt(D2D1_POINT_2F at, Modifiers modifiers) = 0;
         virtual void Key(unsigned vk, Modifiers modifiers) = 0;
+        virtual bool SysKey(unsigned, Modifiers) { return false; }   // with Alt, or F10; false: it is the window's own
         virtual void KeyUp(unsigned) {}
         virtual void Char(wchar_t, Modifiers) {}
     };

@@ -1,22 +1,18 @@
 // Merge PDFs (and Edit PDF with several files): the dropped PDFs in Explorer's order, top to
 // bottom; drag (or Alt+Up/Down) to change the order, Delete to leave one out, Enter to merge.
-// More... shows every page in the page view (OrganizeWindow.h), whose Back comes back here with the
+// More... shows every page in the page view (PageView.h), whose Back comes back here with the
 // page edits kept, and with the PDFs its Add files... brought in at the end of the list.
-#include "FormatText.h"
-#include "Log.h"
-#include "PathUtil.h"
-#include "Theme.h"
-#include "UiThread.h"
+#include "pdf/MergeView.h"
 #include "EditorChrome.h"
-#include "EditorFrame.h"
-#include "pdf/OrganizeWindow.h"
+#include "FormatText.h"
+#include "KitButtons.h"
+#include "KitDrawing.h"
+#include "PathUtil.h"
 #include "pdf/PageEdits.h"
 #include "pdf/PdfDoc.h"
-#include "pdf/PdfEditors.h"
 #include "pdf/PdfModule.h"
 #include "pdf/ScrollList.h"
-
-#include <windowsx.h>
+#include "platform/WinTypes.h"
 
 #include <algorithm>
 #include <atomic>
@@ -29,12 +25,8 @@ namespace sd::pdf
 {
     namespace
     {
-        constexpr UINT kPagesCounted = WM_APP + 1;   // lParam: Counted*, ours to delete
-
         // DIPs
         constexpr float kMargin = 16.f, kHeader = 56.f, kRowH = 50.f, kFooter = chrome::kFooterHeight, kButtonW = 104.f, kButtonH = 32.f;
-
-        using Done = std::function<void(std::vector<std::wstring>, PagePlan)>;
 
         struct Item
         {
@@ -50,36 +42,34 @@ namespace sd::pdf
             long long pages = -2;
         };
 
-        class MergeWindow final : public EditorFrame
+        class MergeView final : public canvas::HostedView
         {
         public:
-            MergeWindow(const std::vector<std::wstring>& files, const std::vector<std::wstring>& names, bool edit, Done done)
-                : m_files(files), m_names(names), m_edit(edit), m_done(std::move(done))
+            MergeView(MergeRequest request, PageHost& host)
+                : m_host(host), m_files(std::move(request.files)), m_names(std::move(request.names)), m_edit(request.edit), m_done(std::move(request.done))
             {
-                for (uint32_t i = 0; i < files.size(); ++i)
-                    m_items.push_back(MakeItem(i, files[i]));
+                for (uint32_t i = 0; i < m_files.size(); ++i)
+                    m_items.push_back(MakeItem(i, m_files[i]));
                 m_planOrder = Order();
                 // In ButtonId order.
-                m_buttons.push_back(Button{ L"More…", 0, false, true, {}, [this] { More(); } });
-                m_buttons.push_back(Button{ L"Cancel", 0, false, true, {}, [this] { Cancel(); } });
-                m_buttons.push_back(Button{ L"Merge", 0, true, true, {}, [this] { Finish(); } });
+                m_buttons.push_back(kit::Button{ L"More…", 0, false, true, {}, [this] { More(); } });
+                m_buttons.push_back(kit::Button{ L"Cancel", 0, false, true, {}, [this] { Cancel(); } });
+                m_buttons.push_back(kit::Button{ L"Merge", 0, true, true, {}, [this] { Finish(); } });
             }
 
-            // `pages`: start with every page in the page view (Edit PDF); the list shows after Back.
-            bool Open(bool pages)
+            std::wstring Title() const override { return m_edit ? (m_names.empty() ? L"Edit PDFs" : L"Edit files") : L"Merge PDFs"; }
+
+            // Edit PDF starts with every page in the page view; the list shows after Back.
+            void Start() override
             {
-                if (!Create(Title(), 560, 460, 380, 300, !pages))
-                    return false;
                 StartCounting(m_items);
-                if (pages && !More())
-                    Present();
-                return true;
+                if (m_edit && !More())
+                    m_host.Show(true);
             }
 
         private:
             enum ButtonId { kMore, kCancel, kMerge };
 
-            std::wstring Title() const { return m_edit ? (m_names.empty() ? L"Edit PDFs" : L"Edit files") : L"Merge PDFs"; }
             size_t MinFiles() const { return m_edit ? 1 : 2; }   // a merge needs two files
 
             std::vector<uint32_t> Order() const
@@ -100,29 +90,33 @@ namespace sd::pdf
             void StartCounting(const std::vector<Item>& items)
             {
                 // Page counts read on a worker (QPDF opens each file); posted back one by one.
-                std::thread([hwnd = Hwnd(), items, stop = m_stop] {
+                std::thread([this, post = m_host.Post(), items, stop = m_stop] {
                     for (const auto& item : items)
                     {
                         if (stop->load())
                             return;
                         std::vector<uint32_t> counts;
                         std::wstring error;
-                        auto counted = std::make_unique<Counted>();
-                        counted->file = item.file;
+                        Counted counted{ item.file };
                         try
                         {
                             if (CountPages({ item.path }, counts, error) && !counts.empty())
-                                counted->pages = counts.front();
+                                counted.pages = counts.front();
                         }
                         catch (...)
                         {
                         }
-                        PostOwned(hwnd, kPagesCounted, std::move(counted));
+                        post([this, counted] {
+                            for (auto& i : m_items)
+                                if (i.file == counted.file)
+                                    i.pages = counted.pages;
+                            m_host.Redraw();
+                        });
                     }
                 }).detach();
             }
 
-            void OnClosing() override
+            void Closing() override
             {
                 m_stop->store(true);
                 // The edited pages go with the export when it uses them; otherwise nothing reads them now.
@@ -159,38 +153,37 @@ namespace sd::pdf
                 request.changed = PagesChanged();
                 request.editFolder = m_editFolder;
                 // The list stays (hidden) while the pages are up; it goes only with them.
-                const HWND hwnd = Hwnd();
-                request.save = [this, hwnd](PageViewResult result) {
-                    if (!IsWindow(hwnd))
+                request.save = [this, closed = m_stop](PageViewResult result) {
+                    if (closed->load())
                         return;
                     TakePages(std::move(result));
                     if (!Finish())   // deletes this when it goes ahead
                     {
-                        ShowWindow(hwnd, SW_SHOWNORMAL);
-                        Invalidate();
+                        m_host.Show(false);
+                        m_host.Redraw();
                     }
                 };
-                request.back = [this, hwnd](PageViewResult result) {
-                    if (!IsWindow(hwnd))
+                request.back = [this, closed = m_stop](PageViewResult result) {
+                    if (closed->load())
                         return;
                     TakePages(std::move(result));
                     m_notice.clear();
-                    Present();
-                    Invalidate();
+                    m_host.Show(true);
+                    m_host.Redraw();
                 };
-                request.cancelled = [this, hwnd] {
-                    if (!IsWindow(hwnd))
+                request.cancelled = [this, closed = m_stop] {
+                    if (closed->load())
                         return;
                     m_editFolder.clear();   // the page view removed it
-                    Close();                // deletes this
+                    m_host.Close();         // deletes this
                 };
-                if (!OpenPageView(std::move(request)))
+                if (!m_host.OpenPages(std::move(request)))
                 {
                     m_notice = L"The pages cannot be shown.";
-                    Invalidate();
+                    m_host.Redraw();
                     return false;
                 }
-                ShowWindow(hwnd, SW_HIDE);
+                m_host.Hide();
                 return true;
             }
 
@@ -225,7 +218,7 @@ namespace sd::pdf
                     plan = InListOrder(m_plan, order);
                 if (order.size() < MinFiles() || (m_hasPlan && plan.empty()))
                 {
-                    MessageBeep(MB_OK);   // nothing left to write
+                    m_host.Beep();   // nothing left to write
                     return false;
                 }
                 std::vector<std::wstring> ordered;
@@ -233,16 +226,16 @@ namespace sd::pdf
                     ordered.push_back(m_files[f]);
                 m_exported = EditedPages(plan) > 0;   // the export removes the edited pages once written
                 auto done = std::move(m_done);
-                Close();   // deletes this
+                m_host.Close();   // deletes this
                 done(std::move(ordered), std::move(plan));
                 return true;
             }
 
             void Cancel()
             {
-                if (PagesChanged() && !ConfirmDiscard(Hwnd(), Title()))
+                if (PagesChanged() && !m_host.ConfirmDiscard(Title()))
                     return;
-                Close();   // deletes this
+                m_host.Close();   // deletes this
             }
 
             // The list changed: the page plan follows the files' new order.
@@ -258,22 +251,23 @@ namespace sd::pdf
                 }
                 m_planOrder = order;
                 EnsureVisible(m_focus);
-                Invalidate();
+                m_host.Redraw();
             }
 
-            D2D1_RECT_F ListRect(D2D1_SIZE_F size) const { return D2D1::RectF(kMargin, kHeader, size.width - kMargin, size.height - kFooter); }
+            D2D1_RECT_F ListRect(D2D1_SIZE_F size) const { return D2D1_RECT_F{ kMargin, kHeader, size.width - kMargin, size.height - kFooter }; }
             float ListHeight() const
             {
-                const auto list = ListRect(ClientDip());
+                const auto list = ListRect(m_size);
                 return list.bottom - list.top;
             }
 
             void Layout(D2D1_SIZE_F size) override
             {
+                m_size = size;
                 const float y = size.height - kFooter + (kFooter - kButtonH) / 2.f;
-                m_buttons[kMerge].rect = D2D1::RectF(size.width - kMargin - kButtonW, y, size.width - kMargin, y + kButtonH);
-                m_buttons[kCancel].rect = D2D1::RectF(m_buttons[kMerge].rect.left - 8.f - kButtonW, y, m_buttons[kMerge].rect.left - 8.f, y + kButtonH);
-                m_buttons[kMore].rect = D2D1::RectF(m_buttons[kCancel].rect.left - 8.f - kButtonW, y, m_buttons[kCancel].rect.left - 8.f, y + kButtonH);
+                m_buttons[kMerge].rect = D2D1_RECT_F{ size.width - kMargin - kButtonW, y, size.width - kMargin, y + kButtonH };
+                m_buttons[kCancel].rect = D2D1_RECT_F{ m_buttons[kMerge].rect.left - 8.f - kButtonW, y, m_buttons[kMerge].rect.left - 8.f, y + kButtonH };
+                m_buttons[kMore].rect = D2D1_RECT_F{ m_buttons[kCancel].rect.left - 8.f - kButtonW, y, m_buttons[kCancel].rect.left - 8.f, y + kButtonH };
                 const auto list = ListRect(size);
                 m_scroll.cellWidth = std::max(1.f, list.right - list.left);
                 m_scroll.rowHeight = kRowH;
@@ -283,7 +277,7 @@ namespace sd::pdf
 
             void EnsureVisible(size_t index) { m_scroll.Reveal(index, m_items.size(), ListHeight()); }
 
-            void Move(int delta)
+            void MoveFile(int delta)
             {
                 if (m_items.empty())
                     return;
@@ -296,7 +290,7 @@ namespace sd::pdf
             {
                 if (m_items.size() <= MinFiles())
                 {
-                    MessageBeep(MB_OK);
+                    m_host.Beep();
                     return;
                 }
                 const auto next = RemoveItems(m_items, { m_focus });
@@ -316,7 +310,7 @@ namespace sd::pdf
                 return std::format(L"{} · {}", pages, SizeText(item.bytes));
             }
 
-            void Paint(ID2D1RenderTarget* rt, D2D1_SIZE_F size) override
+            void Paint(D2D1_SIZE_F size) override
             {
                 const auto& c = Theme();
                 long long total = 0;
@@ -330,7 +324,7 @@ namespace sd::pdf
                 if (m_hasPlan)
                     total = static_cast<long long>(InListOrder(m_plan, Order()).size());
                 const std::wstring heading = m_edit ? std::format(L"Edit {} {}, top to bottom", m_items.size(), m_names.empty() ? L"PDFs" : L"files") : std::format(L"Merge {} PDFs, top to bottom", m_items.size());
-                DrawText(heading, TextFormat(chrome::kPanelTitle, DWRITE_FONT_WEIGHT_SEMI_BOLD), D2D1::RectF(kMargin, 8.f, size.width - kMargin, 34.f), c.text);
+                P().Text(heading, kit::LineFont(chrome::kPanelTitle, true), D2D1_RECT_F{ kMargin, 8.f, size.width - kMargin, 34.f }, c.text);
                 std::wstring hint = L"Drag to reorder · Alt+↑/↓ moves · Delete leaves one out · More… (Alt+M) shows every page";
                 bool notice = true;
                 if (!m_notice.empty())
@@ -339,138 +333,154 @@ namespace sd::pdf
                     hint = L"Some pages sit among another file's. Moving a file here puts its pages back together.";
                 else
                     notice = false;
-                DrawText(hint, TextFormat(12.f), D2D1::RectF(kMargin, 32.f, size.width - kMargin, 50.f), notice ? c.text : c.textDim);
+                P().Text(hint, kit::LineFont(12.f), D2D1_RECT_F{ kMargin, 32.f, size.width - kMargin, 50.f }, notice ? c.text : c.textDim);
 
                 const auto list = ListRect(size);
-                rt->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+                P().Clip(list);
                 const auto [first, end] = m_scroll.Visible(m_items.size(), list.bottom - list.top);
                 for (size_t i = first; i < end; ++i)
                 {
                     const float top = list.top + static_cast<float>(i) * kRowH - m_scroll.offset;
                     // Each file a card: its place, its tag, its name over its pages and size (the kit's Merge list).
-                    const auto row = D2D1::RectF(list.left, top + 3.f, list.right, top + kRowH - 3.f);
+                    const auto row = D2D1_RECT_F{ list.left, top + 3.f, list.right, top + kRowH - 3.f };
                     const bool dragged = m_drag.dragging && i == m_focus;
-                    FillRound(row, i == m_focus ? (dragged ? theme::WithAlpha(c.accentSoft, 0.5f) : c.accentSoft) : c.control, kControlRadius);
-                    StrokeRound(row, i == m_focus ? c.accent : c.controlLine, 1.f, kControlRadius);
+                    kit::FillRound(P(), row, i == m_focus ? (dragged ? theme::WithAlpha(c.accentSoft, 0.5f) : c.accentSoft) : c.control, kit::kControlRadius);
+                    kit::StrokeRound(P(), row, i == m_focus ? c.accent : c.controlLine, 1.f, kit::kControlRadius);
                     const auto& item = m_items[i];
-                    DrawText(std::format(L"{}", i + 1), TextFormat(12.f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING),
-                             D2D1::RectF(row.left, row.top, row.left + 24.f, row.bottom), c.textDim);
+                    P().Text(std::format(L"{}", i + 1), kit::LineFont(12.f, false, kit::Side::Right), D2D1_RECT_F{ row.left, row.top, row.left + 24.f, row.bottom }, c.textDim);
                     // The file's tag, as its pages carry it in the page view.
                     const auto letter = FileTagLetter(item.file);
                     const float cy = (row.top + row.bottom) / 2.f, tagW = std::max(20.f, 10.f + 7.f * static_cast<float>(letter.size()));
-                    const auto tag = D2D1::RectF(row.left + 34.f, cy - 10.f, row.left + 34.f + tagW, cy + 10.f);
-                    if (auto* b = Brush(FileTagColor(item.file)))
-                        rt->FillRoundedRectangle(D2D1::RoundedRect(tag, 4.f, 4.f), b);
-                    DrawText(letter, TextFormat(11.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER), tag, D2D1::ColorF(1, 1, 1, 1));
-                    DrawText(Name(item), TextFormat(13.f), D2D1::RectF(tag.right + 10.f, cy - 17.f, row.right - 12.f, cy + 1.f), c.text);
-                    DrawText(Details(item), TextFormat(11.5f), D2D1::RectF(tag.right + 10.f, cy, row.right - 12.f, cy + 16.f), c.textDim);
+                    const auto tag = D2D1_RECT_F{ row.left + 34.f, cy - 10.f, row.left + 34.f + tagW, cy + 10.f };
+                    P().FillRounded(tag, 4.f, FileTagColor(item.file), 1.f);
+                    P().Text(letter, kit::LineFont(11.f, true, kit::Side::Middle), tag, D2D1_COLOR_F{ 1, 1, 1, 1 });
+                    P().Text(Name(item), kit::LineFont(13.f), D2D1_RECT_F{ tag.right + 10.f, cy - 17.f, row.right - 12.f, cy + 1.f }, c.text);
+                    P().Text(Details(item), kit::LineFont(11.5f), D2D1_RECT_F{ tag.right + 10.f, cy, row.right - 12.f, cy + 16.f }, c.textDim);
                 }
                 if (m_drag.dragging)
                 {
                     const float y = list.top + static_cast<float>(m_insert) * kRowH - m_scroll.offset;
-                    if (auto* b = Brush(c.accent))
-                        rt->FillRectangle(D2D1::RectF(list.left + 4.f, y - 1.5f, list.right - 4.f, y + 1.5f), b);
+                    P().FillBox(D2D1_RECT_F{ list.left + 4.f, y - 1.5f, list.right - 4.f, y + 1.5f }, c.accent);
                 }
-                rt->PopAxisAlignedClip();
+                P().Unclip();
 
                 const std::wstring summary = counting && !m_hasPlan ? std::wstring(L"Counting pages…") : total == 1 ? std::wstring(L"1 page in all") : std::format(L"{} pages in all", total);
-                DrawFooterBar(D2D1::RectF(0, size.height - kFooter, size.width, size.height), summary, m_buttons[kMore].rect.left);
+                kit::DrawFooterBar(P(), Theme(), D2D1_RECT_F{ 0, size.height - kFooter, size.width, size.height }, summary, m_buttons[kMore].rect.left, -1.f);
                 m_buttons[kMerge].text = m_edit && m_items.size() == 1 ? L"Save" : L"Merge";
                 m_buttons[kMerge].enabled = m_items.size() >= MinFiles() && (!m_hasPlan || total > 0);
-                DrawButtons();
+                m_row.Draw(P(), Theme(), m_buttons);
             }
 
-            bool OnMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result) override
+            void Key(unsigned vk, canvas::Modifiers held) override
             {
-                result = 0;
-                switch (msg)
-                {
-                case kPagesCounted:
-                {
-                    std::unique_ptr<Counted> counted(reinterpret_cast<Counted*>(lParam));
-                    for (auto& i : m_items)
-                        if (i.file == counted->file)
-                            i.pages = counted->pages;
-                    Invalidate();
-                    return true;
-                }
-                case WM_KEYDOWN:
-                case WM_SYSKEYDOWN:
-                    return OnKey(static_cast<UINT>(wParam), msg == WM_SYSKEYDOWN);
-                case WM_LBUTTONDOWN:
-                {
-                    const auto p = DipFromLParam(lParam);
-                    const auto list = ListRect(ClientDip());
-                    const auto row = m_scroll.ItemAt(p.x - list.left, p.y - list.top, m_items.size());
-                    if (row >= 0 && p.y >= list.top && p.y < list.bottom)
-                    {
-                        m_focus = static_cast<size_t>(row);
-                        m_drag.Press(p.x, p.y);
-                        SetCapture(Hwnd());
-                        Invalidate();
-                    }
-                    return true;
-                }
-                case WM_MOUSEMOVE:
-                    if (m_drag.pressed)
-                    {
-                        const auto p = DipFromLParam(lParam);
-                        m_drag.Move(p.x, p.y, static_cast<float>(GetSystemMetrics(SM_CYDRAG)) / Scale());
-                        if (m_drag.dragging)
-                        {
-                            const auto list = ListRect(ClientDip());
-                            m_scroll.EdgeScroll(p.y - list.top, list.bottom - list.top, m_items.size());
-                            m_insert = m_scroll.InsertAt(p.x - list.left, p.y - list.top, m_items.size());
-                            Invalidate();
-                        }
-                    }
-                    return true;
-                case WM_LBUTTONUP:
-                    if (m_drag.pressed)
-                    {
-                        const bool dragged = m_drag.dragging;
-                        m_drag.Reset();
-                        ReleaseCapture();
-                        if (dragged)
-                        {
-                            m_focus = MoveItems(m_items, { m_focus }, m_insert).front();
-                            ListChanged();
-                        }
-                        Invalidate();
-                    }
-                    return true;
-                case WM_CAPTURECHANGED:
-                    if (m_drag.pressed && reinterpret_cast<HWND>(lParam) != Hwnd())
-                    {
-                        m_drag.Reset();
-                        Invalidate();
-                    }
-                    return false;
-                case WM_LBUTTONDBLCLK:
-                    return true;
-                case WM_MOUSEWHEEL:
-                    m_scroll.Wheel(GET_WHEEL_DELTA_WPARAM(wParam), 2.f, m_items.size(), ListHeight());
-                    Invalidate();
-                    return true;
-                default:
-                    return false;
-                }
+                m_held = held;
+                OnKey(vk, false);   // may delete this
+            }
+            bool SysKey(unsigned vk, canvas::Modifiers held) override
+            {
+                m_held = held;
+                return OnKey(vk, true);   // may delete this
             }
 
-            bool OnKey(UINT key, bool alt)
+            void Down(D2D1_POINT_2F p, Press button, int clicks, canvas::Modifiers) override
             {
-                const bool move = alt || Ctrl();
+                if (button != Press::Main || clicks == 2)
+                    return;
+                if (m_row.Down(m_buttons, p))
+                {
+                    if (m_row.Held())
+                    {
+                        m_host.Capture(true);
+                        m_host.Redraw();
+                    }
+                    return;
+                }
+                const auto list = ListRect(m_size);
+                const auto row = m_scroll.ItemAt(p.x - list.left, p.y - list.top, m_items.size());
+                if (row >= 0 && p.y >= list.top && p.y < list.bottom)
+                {
+                    m_focus = static_cast<size_t>(row);
+                    m_drag.Press(p.x, p.y);
+                    m_host.Capture(true);
+                    m_host.Redraw();
+                }
+            }
+            void Move(D2D1_POINT_2F p, canvas::Modifiers) override
+            {
+                if (m_row.Move(m_buttons, p))
+                    m_host.Redraw();
+                if (m_row.Held() || !m_drag.pressed)
+                    return;
+                m_drag.Move(p.x, p.y, m_host.DragDistance().height);
+                if (m_drag.dragging)
+                {
+                    const auto list = ListRect(m_size);
+                    m_scroll.EdgeScroll(p.y - list.top, list.bottom - list.top, m_items.size());
+                    m_insert = m_scroll.InsertAt(p.x - list.left, p.y - list.top, m_items.size());
+                    m_host.Redraw();
+                }
+            }
+            void Up(D2D1_POINT_2F p, Press button, canvas::Modifiers) override
+            {
+                if (button != Press::Main)
+                    return;
+                if (m_row.Held())
+                {
+                    const auto action = m_row.Up(m_buttons, p);
+                    m_host.Capture(false);
+                    m_host.Redraw();
+                    if (action)
+                        action();   // may close the window: nothing after this touches members
+                    return;
+                }
+                if (!m_drag.pressed)
+                    return;
+                const bool dragged = m_drag.dragging;
+                m_drag.Reset();
+                m_host.Capture(false);
+                if (dragged)
+                {
+                    m_focus = MoveItems(m_items, { m_focus }, m_insert).front();
+                    ListChanged();
+                }
+                m_host.Redraw();
+            }
+            void Leave() override
+            {
+                if (m_row.Leave())
+                    m_host.Redraw();
+            }
+            void CaptureLost(bool toUs) override
+            {
+                if (m_row.Cancel())
+                    m_host.Redraw();
+                if (m_drag.pressed && !toUs)
+                {
+                    m_drag.Reset();
+                    m_host.Redraw();
+                }
+            }
+            void Wheel(D2D1_POINT_2F, int delta, canvas::Modifiers) override
+            {
+                m_scroll.Wheel(delta, 2.f, m_items.size(), ListHeight());
+                m_host.Redraw();
+            }
+            canvas::CursorShape CursorAt(D2D1_POINT_2F, canvas::Modifiers) override { return canvas::CursorShape::Arrow; }
+
+            bool OnKey(unsigned key, bool alt)
+            {
+                const bool move = alt || m_held.ctrl;
                 switch (key)
                 {
                 case VK_UP:
                     if (move)
-                        Move(-1);
+                        MoveFile(-1);
                     else if (m_focus > 0)
                         --m_focus;
                     break;
                 case VK_DOWN:
                     if (move)
-                        Move(+1);
+                        MoveFile(+1);
                     else if (m_focus + 1 < m_items.size())
                         ++m_focus;
                     break;
@@ -495,17 +505,26 @@ namespace sd::pdf
                     Cancel();   // may delete this
                     return true;
                 default:
-                    return false;   // Alt+F4 and the rest go to Windows
+                    return false;   // Alt+F4 and the rest are the window's
                 }
                 EnsureVisible(m_focus);
-                Invalidate();
+                m_host.Redraw();
                 return true;
             }
 
+            Painter& P() const { return m_host.ViewPainter(); }
+            const theme::EditorPalette& Theme() const { return m_host.Colours(); }
+
+            PageHost& m_host;
+            D2D1_SIZE_F m_size{};
+            canvas::Modifiers m_held;   // with the key that is being handled
+            std::vector<kit::Button> m_buttons;
+            kit::ButtonRow m_row;
+
             std::vector<std::wstring> m_files;   // as dropped; Item::file and the plan point here
-            std::vector<std::wstring> m_names;   // what each is called (OpenMerge's `names`)
+            std::vector<std::wstring> m_names;   // what each is called (MergeRequest)
             bool m_edit = false;
-            Done m_done;
+            std::function<void(std::vector<std::wstring>, PagePlan)> m_done;
             std::vector<Item> m_items;
             std::shared_ptr<std::atomic<bool>> m_stop = std::make_shared<std::atomic<bool>>(false);
 
@@ -520,38 +539,10 @@ namespace sd::pdf
             ScrollList m_scroll;
             DragGesture m_drag;
         };
-
-        void OpenMerge(HWND, const std::vector<std::wstring>& files, const std::vector<std::wstring>& names, bool pageView, Done done)
-        {
-            if (pageView && files.size() == 1)
-            {
-                // Edit PDF with one file: straight to its pages; Save writes "name (edited).pdf".
-                PageViewRequest request;
-                request.kind = PageViewKind::Edit;
-                request.files = files;
-                request.names = names;
-                // Files added there come after it, in the page view's order.
-                request.save = [done = std::move(done)](PageViewResult result) {
-                    std::vector<std::wstring> ordered;
-                    for (const auto f : result.order)
-                        ordered.push_back(result.files[f]);
-                    done(std::move(ordered), InListOrder(result.plan, result.order));
-                };
-                if (!OpenPageView(std::move(request)))
-                    log::Warn(L"edit: the window could not open");
-                return;
-            }
-            auto window = std::make_unique<MergeWindow>(files, names, pageView, std::move(done));
-            if (window->Open(pageView))
-                window.release();   // owns itself now
-            else
-                log::Warn(L"merge: the window could not open");
-        }
     }
 
-    void InstallEditors()
+    std::unique_ptr<canvas::HostedView> MakeMergeView(MergeRequest request, PageHost& host)
     {
-        Editors().organize = &OpenOrganize;
-        Editors().merge = &OpenMerge;
+        return std::make_unique<MergeView>(std::move(request), host);
     }
 }

@@ -187,6 +187,8 @@ add_library(shiftdrop_core STATIC
   src/canvas/Editor.cpp
   src/canvas/EditorView.cpp      # the picture editor itself; its window is the platform's
   src/canvas/SignatureView.cpp   # the signature pad, the same way
+  src/pdf/MergeView.cpp          # Merge PDFs' list
+  src/pdf/PageView.cpp           # and every page of the PDFs
   src/canvas/Geometry.cpp
   src/canvas/PictureEngine.cpp   # what Crop, Redact and the photo tools share: the files they take, edited copies
   src/canvas/Raster.cpp
@@ -342,8 +344,8 @@ target_link_libraries(shiftdrop_winrt PUBLIC shiftdrop_core windowsapp)
 
 # The PDF editor windows (Merge, Organize): app-only UI on the editors' frame (src/EditorFrame.cpp).
 add_library(shiftdrop_pdf_ui OBJECT
-  src/pdf/MergeWindow.cpp
-  src/pdf/OrganizeWindow.cpp
+  src/pdf/PageEditors.cpp
+  src/pdf/PageWindows.cpp
 )
 target_compile_options(shiftdrop_pdf_ui PRIVATE ${SHIFTDROP_OPTIONS})
 target_link_libraries(shiftdrop_pdf_ui PUBLIC shiftdrop_core d2d1 dwrite dwmapi)
@@ -452,6 +454,7 @@ if(SHIFTDROP_TESTS)
     tests/CropTests.cpp
     tests/RedactTests.cpp
     tests/SignatureViewTests.cpp
+    tests/PageViewTests.cpp
     tests/ShareSafeTests.cpp
     tests/ArchiveTests.cpp
     tests/SandboxTests.cpp
@@ -507,8 +510,8 @@ if(SHIFTDROP_TESTS)
     src/PanelWindow.cpp
     src/canvas/EditorWindow.cpp
     src/canvas/SignaturePad.cpp
-    src/pdf/MergeWindow.cpp
-    src/pdf/OrganizeWindow.cpp
+    src/pdf/PageEditors.cpp
+    src/pdf/PageWindows.cpp
     src/shelf/ShelfWindow.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})

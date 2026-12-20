@@ -7,9 +7,9 @@
 #include <string>
 #include <vector>
 
-// The PDF editor windows (MergeWindow.cpp, OrganizeWindow.cpp) are UI code built into the app
-// only, which puts them in here at startup (InstallEditors, OrganizeWindow.h). The engine opens them through these hooks and
-// falls back to "no changes" where they are absent (unit tests).
+// The PDF editors (MergeView.h, PageView.h) have windows, which only the app has: it puts them in here at
+// startup (InstallEditors, PageEditors.h). The engine opens them through these hooks and falls back to
+// "no changes" where they are absent (unit tests).
 namespace sd::pdf
 {
     struct EditorHooks

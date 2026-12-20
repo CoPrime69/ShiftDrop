@@ -46,12 +46,6 @@ namespace sd::canvas
 
         private:
             // ---- EditorHost -------------------------------------------------------------------------
-            float Scale() const override { return EditorFrame::Scale(); }
-            void SetTitle(const std::wstring& title) override
-            {
-                if (Hwnd())
-                    SetWindowTextW(Hwnd(), title.c_str());
-            }
             void Grow() override
             {
                 // On the same monitor.

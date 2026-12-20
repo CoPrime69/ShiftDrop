@@ -1,32 +1,28 @@
-// The page view (OrganizeWindow.h): Organize PDF Pages, and the pages of Merge PDFs and Edit PDF.
-// Every page of the files as a thumbnail grid rendered by Windows.Data.Pdf on a worker; drag to
+// The page view (PageView.h): Organize PDF Pages, and the pages of Merge PDFs and Edit PDF.
+// Every page of the files as a thumbnail grid rendered (PageRenderer.h) on a worker; drag to
 // reorder, R / Shift+R rotate, Ctrl+D duplicates, Delete leaves out, Ctrl+Z undoes. Merge and Edit
 // add a large preview of the selected page, per-page Edit through the existing picture editors
 // (PageEdits.h) and Add files... for more PDFs.
-#include "Ask.h"
-#include "FileMove.h"
-#include "Log.h"
+#include "pdf/PageView.h"
+#include "EditorChrome.h"
+#include "KitButtons.h"
+#include "KitDrawing.h"
 #include "PathUtil.h"
 #include "Strings.h"
-#include "Theme.h"
-#include "UiThread.h"
-#include "Utf.h"
+#include "Workers.h"
 #include "canvas/Editor.h"
-#include "EditorChrome.h"
-#include "EditorFrame.h"
-#include "pdf/OrganizeWindow.h"
 #include "pdf/PageEdits.h"
 #include "pdf/PageRenderer.h"
 #include "pdf/PdfDoc.h"
-#include "pdf/PdfEditors.h"
 #include "pdf/PdfModule.h"
 #include "pdf/ScrollList.h"
 #include "pdf/Wic.h"
-
-#include <windowsx.h>
+#include "platform/WinTypes.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -37,22 +33,13 @@ namespace sd::pdf
 {
     namespace
     {
-        constexpr UINT kCounted = WM_APP + 1;      // lParam: Counted*, ours to delete
-        constexpr UINT kRendered = WM_APP + 2;     // lParam: RenderedPage*, ours to delete
-        constexpr UINT kEditReady = WM_APP + 3;    // lParam: EditBatch*, ours to delete
-        constexpr UINT kEditApplied = WM_APP + 4;  // wParam: serial; lParam: nlohmann::json*, ours to delete
-        constexpr UINT kEditClosed = WM_APP + 5;   // wParam: serial
-        constexpr UINT kEditDone = WM_APP + 6;     // lParam: EditBatch*, ours to delete
-        constexpr UINT kAdded = WM_APP + 7;        // lParam: Added*, ours to delete
-
         // DIPs
         constexpr float kMargin = 16.f, kToolbar = 56.f, kHint = 22.f, kFooter = chrome::kFooterHeight;
         constexpr float kCellW = 164.f, kCellH = 204.f, kThumbBox = 136.f;
         constexpr float kButtonW = 104.f, kButtonH = 32.f, kNavH = 44.f, kCaptionH = 30.f, kAddFilesW = 112.f;
-        constexpr size_t kMaxBitmaps = 240;   // device bitmaps kept beyond the ones on screen
+        constexpr size_t kMaxBitmaps = 240;   // pictures the painter keeps beyond the ones on screen
 
-
-        enum MenuId : UINT
+        enum MenuId : int
         {
             kMenuToolFirst = 100,   // + index into PageTools()
             kMenuRevert = 200,
@@ -78,14 +65,15 @@ namespace sd::pdf
             std::vector<std::wstring> failed;  // "name.pdf: why", for the ones that can't
         };
 
-        // Rendered pixels and their device bitmap, rebuilt when the window's device changes.
+        // Rendered pixels and the painter's form of them.
         struct PagePicture
         {
-            Bitmap pixels;
+            std::shared_ptr<const Bitmap> pixels;
             double widthPt = 0, heightPt = 0;
-            Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap;
-            unsigned generation = 0;
+            std::shared_ptr<Painter::Picture> drawn;
             uint64_t used = 0;   // the paint that last drew it
+
+            bool Empty() const { return !pixels || pixels->Empty(); }
         };
 
         // ---- Editing pages ------------------------------------------------------------------------
@@ -183,14 +171,21 @@ namespace sd::pdf
                 }
         }
 
+        Painter::Font TagFont()
+        {
+            auto font = kit::LineFont(10.5f, false, kit::Side::Middle);
+            font.bold = true;
+            return font;
+        }
+
         bool In(const D2D1_RECT_F& r, D2D1_POINT_2F p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }
 
-        // ---- The window ---------------------------------------------------------------------------
+        // ---- The view -----------------------------------------------------------------------------
 
-        class PageView final : public EditorFrame
+        class PageView final : public canvas::HostedView
         {
         public:
-            explicit PageView(PageViewRequest request) : m_request(std::move(request))
+            PageView(PageViewRequest request, PageHost& host) : m_host(host), m_request(std::move(request))
             {
                 if (m_request.order.empty())
                     for (uint32_t i = 0; i < m_request.files.size(); ++i)
@@ -199,7 +194,7 @@ namespace sd::pdf
                 m_notice = m_request.notice;
                 const bool organize = Organizing();
                 const auto button = [&](const wchar_t* text, wchar_t icon, bool primary, std::function<void()> action) {
-                    m_buttons.push_back(Button{ text, icon, primary, true, {}, std::move(action) });
+                    m_buttons.push_back(kit::Button{ text, icon, primary, true, {}, std::move(action) });
                 };
                 // In ButtonId order.
                 button(L"Rotate left", 0, false, [this] { Rotate(-90); });
@@ -218,7 +213,7 @@ namespace sd::pdf
                 m_shownBefore = m_request.order.size();
             }
 
-            std::wstring Title() const
+            std::wstring Title() const override
             {
                 const auto& files = m_request.files;
                 switch (m_request.kind)
@@ -241,16 +236,15 @@ namespace sd::pdf
                 return {};
             }
 
-            bool Open()
+            void Start() override
             {
-                const auto title = Title();
-                if (!(Organizing() ? Create(title, 900, 640, 560, 400) : Create(title, 1240, 820, 760, 500)))
-                    return false;
-                m_queue.SetTarget([hwnd = Hwnd()](std::unique_ptr<RenderedPage> page) {
-                    return PostOwned(hwnd, kRendered, std::move(page)) || IsWindow(hwnd);
+                m_queue.SetTarget([this, post = m_host.Post(), alive = m_alive](std::unique_ptr<RenderedPage> page) {
+                    if (!alive->load())
+                        return false;
+                    post([this, page = std::shared_ptr<RenderedPage>(std::move(page))] { OnRendered(std::move(*page)); });
+                    return true;
                 });
                 StartCounting();
-                return true;
             }
 
         private:
@@ -266,10 +260,10 @@ namespace sd::pdf
             void StartCounting()
             {
                 // QPDF counts the pages on a worker; the thumbnails follow, the ones on screen first.
-                RunMtaDetached([hwnd = Hwnd(), files = m_request.files, order = m_request.order, sweep = !Organizing()] {
+                RunMtaDetached([this, post = m_host.Post(), files = m_request.files, order = m_request.order, sweep = !Organizing()] {
                     if (sweep)
                         RemoveOldEditFolders();   // left by an earlier run that stopped mid-edit
-                    auto counted = std::make_unique<Counted>();
+                    auto counted = std::make_shared<Counted>();
                     counted->counts.assign(files.size(), 0);
                     std::vector<std::wstring> shown;
                     for (const auto f : order)
@@ -285,28 +279,28 @@ namespace sd::pdf
                     }
                     for (size_t i = 0; counted->ok && i < order.size() && i < counts.size(); ++i)
                         counted->counts[order[i]] = counts[i];
-                    PostOwned(hwnd, kCounted, std::move(counted));
+                    post([this, counted] { OnCounted(*counted); });
                 });
             }
 
-            void OnCounted(std::unique_ptr<Counted> counted)
+            void OnCounted(const Counted& counted)
             {
-                if (!counted->ok)
+                if (!counted.ok)
                 {
-                    m_error = counted->error.empty() ? std::wstring(L"unknown error") : counted->error;
-                    Invalidate();
+                    m_error = counted.error.empty() ? std::wstring(L"unknown error") : counted.error;
+                    m_host.Redraw();
                     return;
                 }
                 std::string problem;
-                PagePlan plan = m_request.plan.empty() ? AllPages(counted->counts, m_request.order) : m_request.plan;
+                PagePlan plan = m_request.plan.empty() ? AllPages(counted.counts, m_request.order) : m_request.plan;
                 if (!m_request.plan.empty() && !CheckPlan(InListOrder(plan, m_request.order), [&] {
                         std::vector<uint32_t> c;
                         for (const auto f : m_request.order)
-                            c.push_back(counted->counts[f]);
+                            c.push_back(counted.counts[f]);
                         return c;
                     }(), problem))
                 {
-                    plan = AllPages(counted->counts, m_request.order);   // the files changed meanwhile: start over
+                    plan = AllPages(counted.counts, m_request.order);   // the files changed meanwhile: start over
                     m_notice = L"The files changed since the pages were last edited, so every page is back as it is in the files.";
                 }
                 m_loaded = true;
@@ -316,8 +310,9 @@ namespace sd::pdf
                 Relayout();
             }
 
-            void OnClosing() override
+            void Closing() override
             {
+                m_alive->store(false);
                 if (m_leaving)
                     return;
                 // Closed without saving or going back: nothing will read the edited pages now.
@@ -338,7 +333,7 @@ namespace sd::pdf
             {
                 if (m_plan.empty() || !m_loaded || Busy())
                 {
-                    MessageBeep(MB_OK);
+                    m_host.Beep();
                     return;
                 }
                 if (!m_editFolder.empty() && EditedPages(m_plan) == 0)
@@ -367,7 +362,7 @@ namespace sd::pdf
                 for (size_t i = 0; i < m_request.order.size(); ++i)
                     if (i < m_shownBefore || PagesKept(result.plan, m_request.order[i]) > 0)
                         result.order.push_back(m_request.order[i]);
-                Close();   // deletes this
+                m_host.Close();   // deletes this
                 if (then)
                     then(std::move(result));
             }
@@ -376,9 +371,9 @@ namespace sd::pdf
             {
                 if (Busy())
                     return;
-                if (HasChanges() && !ConfirmDiscard(Hwnd(), Organizing() ? L"Organize pages" : m_request.kind == PageViewKind::Merge ? L"Merge PDFs" : L"Edit PDF"))
+                if (HasChanges() && !m_host.ConfirmDiscard(Organizing() ? L"Organize pages" : m_request.kind == PageViewKind::Merge ? L"Merge PDFs" : L"Edit PDF"))
                     return;
-                Close();   // deletes this
+                m_host.Close();   // deletes this
             }
 
             // ---- Add files... (Merge and Edit) --------------------------------------------------
@@ -387,11 +382,11 @@ namespace sd::pdf
             {
                 if (Organizing() || !m_loaded || Busy())
                 {
-                    MessageBeep(MB_OK);
+                    m_host.Beep();
                     return;
                 }
                 std::vector<std::wstring> picked;
-                if (!PickFiles(Hwnd(), L"Add PDFs", L"PDF files", L"*.pdf", picked))
+                if (!m_host.PickPdfs(picked))
                     return;
                 // A file already here is not added twice: Duplicate copies its pages instead.
                 std::vector<std::wstring> fresh;
@@ -405,15 +400,15 @@ namespace sd::pdf
                 {
                     m_notice = picked.size() == 1 ? L"That PDF is already here. Duplicate (Ctrl+D) copies pages."
                                                   : L"Those PDFs are already here. Duplicate (Ctrl+D) copies pages.";
-                    Invalidate();
+                    m_host.Redraw();
                     return;
                 }
                 m_adding = true;
                 m_status = fresh.size() == 1 ? std::format(L"Adding {}…", FileName(fresh.front())) : std::format(L"Adding {} PDFs…", fresh.size());
-                Invalidate();
+                m_host.Redraw();
                 // QPDF counts the pages on a worker, one file at a time so one bad file leaves the rest.
-                RunMtaDetached([hwnd = Hwnd(), fresh = std::move(fresh)] {
-                    auto added = std::make_unique<Added>();
+                RunMtaDetached([this, post = m_host.Post(), fresh = std::move(fresh)] {
+                    auto added = std::make_shared<Added>();
                     for (const auto& f : fresh)
                     {
                         std::vector<uint32_t> counts;
@@ -435,51 +430,51 @@ namespace sd::pdf
                         else
                             added->failed.push_back(std::format(L"{}: {}", FileName(f), error.empty() ? std::wstring(L"it has no pages") : error));
                     }
-                    PostOwned(hwnd, kAdded, std::move(added));
+                    post([this, added] { OnAdded(*added); });
                 });
             }
 
-            void OnAdded(std::unique_ptr<Added> added)
+            void OnAdded(const Added& added)
             {
                 m_adding = false;
                 m_status.clear();
-                if (!added->files.empty())
+                if (!added.files.empty())
                 {
                     // The new files' pages go after every page there is, file by file, as Merge lists
                     // them; one undo takes them all out again.
                     Remember();
                     const size_t first = m_plan.size();
-                    std::vector<uint32_t> counts(m_request.files.size() + added->files.size(), 0), order;
-                    for (size_t i = 0; i < added->files.size(); ++i)
+                    std::vector<uint32_t> counts(m_request.files.size() + added.files.size(), 0), order;
+                    for (size_t i = 0; i < added.files.size(); ++i)
                     {
                         const auto file = static_cast<uint32_t>(m_request.files.size());
-                        m_request.files.push_back(added->files[i]);
+                        m_request.files.push_back(added.files[i]);
                         m_request.order.push_back(file);
-                        counts[file] = added->counts[i];
+                        counts[file] = added.counts[i];
                         order.push_back(file);
                     }
                     const auto pages = AllPages(counts, order);
                     m_plan.insert(m_plan.end(), pages.begin(), pages.end());
                     Select({ first });
-                    SetWindowTextW(Hwnd(), Title().c_str());
-                    Layout(ClientDip());   // Several() may have changed the buttons
+                    m_host.SetTitle(Title());
+                    Layout(m_size);   // Several() may have changed the buttons
                     Changed();
                 }
                 const size_t pages = [&] {
                     size_t n = 0;
-                    for (const auto c : added->counts)
+                    for (const auto c : added.counts)
                         n += c;
                     return n;
                 }();
                 std::wstring notice;
-                if (!added->files.empty())
-                    notice = added->files.size() == 1 ? std::format(L"Added {} ({}). ", FileName(added->files.front()), pages == 1 ? std::wstring(L"1 page") : std::format(L"{} pages", pages))
-                                                      : std::format(L"Added {} PDFs ({} pages). ", added->files.size(), pages);
-                if (!added->failed.empty())
-                    notice += added->failed.size() == 1 ? std::format(L"Not added: {}", added->failed.front())
-                                                        : std::format(L"{} not added, such as {}", added->failed.size(), added->failed.front());
+                if (!added.files.empty())
+                    notice = added.files.size() == 1 ? std::format(L"Added {} ({}). ", FileName(added.files.front()), pages == 1 ? std::wstring(L"1 page") : std::format(L"{} pages", pages))
+                                                      : std::format(L"Added {} PDFs ({} pages). ", added.files.size(), pages);
+                if (!added.failed.empty())
+                    notice += added.failed.size() == 1 ? std::format(L"Not added: {}", added.failed.front())
+                                                        : std::format(L"{} not added, such as {}", added.failed.size(), added.failed.front());
                 m_notice = std::wstring(Trim(notice));
-                Invalidate();
+                m_host.Redraw();
             }
 
             // ---- Edits of the plan --------------------------------------------------------------
@@ -523,7 +518,7 @@ namespace sd::pdf
                     m_status.clear();
                 ClampScroll();
                 EnsureVisible(m_focus);
-                Invalidate();
+                m_host.Redraw();
             }
 
             void Rotate(int degrees)
@@ -575,7 +570,7 @@ namespace sd::pdf
             {
                 if (!SelectionEdited())
                 {
-                    MessageBeep(MB_OK);
+                    m_host.Beep();
                     return;
                 }
                 Remember();
@@ -587,7 +582,7 @@ namespace sd::pdf
             {
                 if (m_undo.empty())
                 {
-                    MessageBeep(MB_OK);
+                    m_host.Beep();
                     return;
                 }
                 m_plan = std::move(m_undo.back().first);
@@ -616,7 +611,7 @@ namespace sd::pdf
                 const size_t cols = m_scroll.columns;
                 const float x = GridLeft() + static_cast<float>(i % cols) * kCellW;
                 const float y = m_grid.top + static_cast<float>(i / cols) * kCellH - m_scroll.offset;
-                return D2D1::RectF(x, y, x + kCellW, y + kCellH);
+                return D2D1_RECT_F{ x, y, x + kCellW, y + kCellH };
             }
 
             bool GridShown() const { return !m_big; }
@@ -635,12 +630,13 @@ namespace sd::pdf
 
             void Relayout()
             {
-                Layout(ClientDip());
-                Invalidate();
+                Layout(m_size);
+                m_host.Redraw();
             }
 
             void Layout(D2D1_SIZE_F size) override
             {
+                m_size = size;
                 const bool organize = Organizing();
                 for (auto& b : m_buttons)
                     b.visible = true;
@@ -650,18 +646,18 @@ namespace sd::pdf
                 const float ty = (kToolbar - kButtonH) / 2.f;
                 for (int i = kRotateLeft; i <= kUndo; ++i)
                 {
-                    m_buttons[i].rect = D2D1::RectF(x, ty, x + widths[i], ty + kButtonH);
+                    m_buttons[i].rect = D2D1_RECT_F{ x, ty, x + widths[i], ty + kButtonH };
                     x += widths[i] + 8.f;
                 }
                 // The footer: Back, Cancel and Save / Merge and export at the bottom right.
                 const float by = size.height - kFooter + (kFooter - kButtonH) / 2.f;
                 const float saveW = organize || !Several() ? kButtonW : 152.f;   // Several() can change: Add files...
-                m_buttons[kSave].rect = D2D1::RectF(size.width - kMargin - saveW, by, size.width - kMargin, by + kButtonH);
-                m_buttons[kCancel].rect = D2D1::RectF(m_buttons[kSave].rect.left - 8.f - kButtonW, by, m_buttons[kSave].rect.left - 8.f, by + kButtonH);
-                m_buttons[kBack].rect = D2D1::RectF(m_buttons[kCancel].rect.left - 8.f - kButtonW, by, m_buttons[kCancel].rect.left - 8.f, by + kButtonH);
+                m_buttons[kSave].rect = D2D1_RECT_F{ size.width - kMargin - saveW, by, size.width - kMargin, by + kButtonH };
+                m_buttons[kCancel].rect = D2D1_RECT_F{ m_buttons[kSave].rect.left - 8.f - kButtonW, by, m_buttons[kSave].rect.left - 8.f, by + kButtonH };
+                m_buttons[kBack].rect = D2D1_RECT_F{ m_buttons[kCancel].rect.left - 8.f - kButtonW, by, m_buttons[kCancel].rect.left - 8.f, by + kButtonH };
                 m_buttons[kBack].visible = static_cast<bool>(m_request.back);
                 // Add files... at the left of the footer, in Merge and Edit.
-                m_buttons[kAddFiles].rect = D2D1::RectF(kMargin, by, kMargin + kAddFilesW, by + kButtonH);
+                m_buttons[kAddFiles].rect = D2D1_RECT_F{ kMargin, by, kMargin + kAddFilesW, by + kButtonH };
                 m_buttons[kAddFiles].visible = !organize;
                 m_buttons[kSave].text = organize || !Several() ? L"Save" : L"Merge and export";
 
@@ -670,22 +666,22 @@ namespace sd::pdf
                 {
                     for (int i : { kEdit, kRevert, kPrev, kNext })
                         m_buttons[i].visible = false;
-                    m_grid = D2D1::RectF(kMargin, top, size.width - kMargin, bottom);
+                    m_grid = D2D1_RECT_F{ kMargin, top, size.width - kMargin, bottom };
                     m_previewRect = {};
                 }
                 else
                 {
                     const float previewW = std::clamp((size.width - 2.f * kMargin) * 0.4f, 300.f, 620.f);
-                    m_previewRect = m_big ? D2D1::RectF(kMargin, top, size.width - kMargin, bottom)
-                                          : D2D1::RectF(size.width - kMargin - previewW, top, size.width - kMargin, bottom);
+                    m_previewRect = m_big ? D2D1_RECT_F{ kMargin, top, size.width - kMargin, bottom }
+                                          : D2D1_RECT_F{ size.width - kMargin - previewW, top, size.width - kMargin, bottom };
                     // The grid keeps its place while the large view is up, so it comes back where it was.
-                    m_grid = D2D1::RectF(kMargin, top, size.width - kMargin - previewW - 12.f, bottom);
-                    m_buttons[kRevert].rect = D2D1::RectF(size.width - kMargin - 84.f, ty, size.width - kMargin, ty + kButtonH);
-                    m_buttons[kEdit].rect = D2D1::RectF(m_buttons[kRevert].rect.left - 8.f - 124.f, ty, m_buttons[kRevert].rect.left - 8.f, ty + kButtonH);
+                    m_grid = D2D1_RECT_F{ kMargin, top, size.width - kMargin - previewW - 12.f, bottom };
+                    m_buttons[kRevert].rect = D2D1_RECT_F{ size.width - kMargin - 84.f, ty, size.width - kMargin, ty + kButtonH };
+                    m_buttons[kEdit].rect = D2D1_RECT_F{ m_buttons[kRevert].rect.left - 8.f - 124.f, ty, m_buttons[kRevert].rect.left - 8.f, ty + kButtonH };
                     const float ny = m_previewRect.bottom - kNavH + (kNavH - kButtonH) / 2.f;
                     const float cx = (m_previewRect.left + m_previewRect.right) / 2.f;
-                    m_buttons[kPrev].rect = D2D1::RectF(cx - 56.f - 96.f, ny, cx - 56.f, ny + kButtonH);
-                    m_buttons[kNext].rect = D2D1::RectF(cx + 56.f, ny, cx + 56.f + 96.f, ny + kButtonH);
+                    m_buttons[kPrev].rect = D2D1_RECT_F{ cx - 56.f - 96.f, ny, cx - 56.f, ny + kButtonH };
+                    m_buttons[kNext].rect = D2D1_RECT_F{ cx + 56.f, ny, cx + 56.f + 96.f, ny + kButtonH };
                 }
                 m_scroll.cellWidth = kCellW;
                 m_scroll.rowHeight = kCellH;
@@ -731,7 +727,7 @@ namespace sd::pdf
                 m_requestedRevision = m_revision;
                 std::vector<RenderJob> jobs;
                 std::set<PageKey> queued;
-                const auto px = static_cast<uint32_t>(std::lround(kThumbBox * Scale()));
+                const auto px = static_cast<uint32_t>(std::lround(kThumbBox * m_host.Scale()));
                 const auto want = [&](size_t i) {
                     auto key = KeyFor(m_plan[i]);
                     if (key.path.empty() || m_thumbs.contains(key) || !queued.insert(key).second)
@@ -754,36 +750,31 @@ namespace sd::pdf
 
             // Draws `picture` (or a white placeholder of `aspect`, width / height, showing
             // `placeholder`) turned by `rotation` and fitted in `box`; returns where the page landed.
-            D2D1_RECT_F DrawPage(ID2D1RenderTarget* rt, PagePicture* picture, float aspect, int rotation, const D2D1_RECT_F& box,
-                                 std::wstring_view placeholder, bool selected)
+            D2D1_RECT_F DrawPage(PagePicture* picture, float aspect, int rotation, const D2D1_RECT_F& box,
+                                 const std::wstring& placeholder, bool selected)
             {
                 const auto& c = Theme();
-                ID2D1Bitmap* bitmap = nullptr;
-                if (picture && !picture->pixels.Empty())
+                const Painter::Picture* bitmap = nullptr;
+                if (picture && !picture->Empty())
                 {
                     picture->used = m_paint;
-                    if (!picture->bitmap || picture->generation != DeviceGeneration())
-                    {
-                        picture->bitmap.Reset();
-                        const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+                    if (!picture->drawn)
                         // Opaque pixels: straight and premultiplied alpha are the same.
-                        if (SUCCEEDED(rt->CreateBitmap(D2D1::SizeU(picture->pixels.width, picture->pixels.height), picture->pixels.bgra.data(),
-                                                       picture->pixels.width * 4, props, &picture->bitmap)))
-                            picture->generation = DeviceGeneration();
-                    }
-                    bitmap = picture->bitmap.Get();
+                        picture->drawn = P().MakePicture(Painter::Source{ picture->pixels->width, picture->pixels->height,
+                                                                          [pixels = picture->pixels](uint32_t* to) { std::memcpy(to, pixels->bgra.data(), pixels->bgra.size()); } });
+                    if (picture->drawn && P().CanDraw(*picture->drawn))
+                        bitmap = picture->drawn.get();
                 }
                 float bw = aspect, bh = 1.f;
                 if (bitmap)
                 {
-                    const auto s = bitmap->GetPixelSize();
-                    bw = static_cast<float>(s.width);
-                    bh = static_cast<float>(s.height);
+                    bw = static_cast<float>(picture->pixels->width);
+                    bh = static_cast<float>(picture->pixels->height);
                 }
-                auto centre = D2D1::Point2F((box.left + box.right) / 2.f, (box.top + box.bottom) / 2.f);
+                auto centre = D2D1_POINT_2F{ (box.left + box.right) / 2.f, (box.top + box.bottom) / 2.f };
                 const bool sideways = rotation == 90 || rotation == 270;
                 float fit = std::min((box.right - box.left) / (sideways ? bh : bw), (box.bottom - box.top) / (sideways ? bw : bh));
-                const float s = Scale();
+                const float s = m_host.Scale();
                 if (bitmap && std::abs(fit * s - 1.f) < 0.02f)
                 {
                     // A render made for this size (the preview, a thumbnail): one picture pixel per
@@ -794,51 +785,43 @@ namespace sd::pdf
                     centre.y += (std::round((centre.y - dy) * s) - (centre.y - dy) * s) / s;
                 }
                 const float hw = bw * fit / 2.f, hh = bh * fit / 2.f;
-                const auto page = D2D1::RectF(centre.x - hw, centre.y - hh, centre.x + hw, centre.y + hh);
-                D2D1_MATRIX_3X2_F old;
-                rt->GetTransform(&old);
-                rt->SetTransform(D2D1::Matrix3x2F::Rotation(static_cast<float>(rotation), centre) * old);
-                if (auto* b = Brush(c.paper))
-                    rt->FillRectangle(page, b);
+                const auto page = D2D1_RECT_F{ centre.x - hw, centre.y - hh, centre.x + hw, centre.y + hh };
+                P().Save();
+                P().Turn(static_cast<float>(rotation), centre);
+                P().FillBox(page, c.paper);
                 if (bitmap)
-                    rt->DrawBitmap(bitmap, page, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                    P().DrawPicture(*bitmap, page, 1.f);
                 else
-                    DrawText(placeholder, TextFormat(20.f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER), page, c.paperFaint);
-                if (auto* b = Brush(selected ? c.accent : c.line))
-                    rt->DrawRectangle(page, b, selected ? 2.f : 1.f);
-                rt->SetTransform(old);
-                return sideways ? D2D1::RectF(centre.x - hh, centre.y - hw, centre.x + hh, centre.y + hw) : page;
+                    P().Text(placeholder, kit::LineFont(20.f, false, kit::Side::Middle), page, c.paperFaint);
+                P().OutlineBox(page, selected ? c.accent : c.line, selected ? 2.f : 1.f);
+                P().Restore();
+                return sideways ? D2D1_RECT_F{ centre.x - hh, centre.y - hw, centre.x + hh, centre.y + hw } : page;
             }
 
-            void DrawTag(ID2D1RenderTarget* rt, uint32_t file, const D2D1_RECT_F& tag)
+            void DrawTag(uint32_t file, const D2D1_RECT_F& tag)
             {
-                if (auto* b = Brush(FileTagColor(file)))
-                    rt->FillRoundedRectangle(D2D1::RoundedRect(tag, 4.f, 4.f), b);
-                DrawText(FileTagLetter(file), TextFormat(10.5f, DWRITE_FONT_WEIGHT_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER), tag, D2D1::ColorF(1, 1, 1, 1));
+                P().FillRounded(tag, 4.f, FileTagColor(file), 1.f);
+                P().Text(FileTagLetter(file), TagFont(), tag, D2D1_COLOR_F{ 1, 1, 1, 1 });
             }
 
-            void DrawCell(ID2D1RenderTarget* rt, size_t i, const D2D1_RECT_F& cell)
+            void DrawCell(size_t i, const D2D1_RECT_F& cell)
             {
                 const auto& c = Theme();
                 const auto& ref = m_plan[i];
                 const bool selected = i < m_selected.size() && m_selected[i];
                 if (selected)
-                    if (auto* b = Brush(m_drag.dragging ? theme::WithAlpha(c.accentSoft, 0.5f) : c.accentSoft))
-                        rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cell.left + 4.f, cell.top + 4.f, cell.right - 4.f, cell.bottom - 4.f), 6.f, 6.f), b);
+                    P().FillRounded(D2D1_RECT_F{ cell.left + 4.f, cell.top + 4.f, cell.right - 4.f, cell.bottom - 4.f }, 6.f, m_drag.dragging ? theme::WithAlpha(c.accentSoft, 0.5f) : c.accentSoft, 1.f);
                 if (i == m_focus && m_showFocus)
-                    if (auto* b = Brush(c.textDim))
-                        rt->DrawRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(cell.left + 4.5f, cell.top + 4.5f, cell.right - 4.5f, cell.bottom - 4.5f), 6.f, 6.f), b, 1.f);
+                    P().OutlineRounded(D2D1_RECT_F{ cell.left + 4.5f, cell.top + 4.5f, cell.right - 4.5f, cell.bottom - 4.5f }, 6.f, c.textDim, 1.f, 1.f);
 
-                const auto box = D2D1::RectF(cell.left + (kCellW - kThumbBox) / 2.f, cell.top + 12.f, cell.left + (kCellW + kThumbBox) / 2.f, cell.top + 12.f + kThumbBox);
+                const auto box = D2D1_RECT_F{ cell.left + (kCellW - kThumbBox) / 2.f, cell.top + 12.f, cell.left + (kCellW + kThumbBox) / 2.f, cell.top + 12.f + kThumbBox };
                 const bool organize = Organizing();
-                const auto page = DrawPage(rt, Thumbnail(ref), Aspect(ref), ref.rotation, box, std::format(L"{}", organize ? ref.page + 1 : i + 1), selected);
+                const auto page = DrawPage(Thumbnail(ref), Aspect(ref), ref.rotation, box, std::format(L"{}", organize ? ref.page + 1 : i + 1), selected);
                 if (!ref.edited.empty())
                 {
                     // An edited page carries a small pencil badge on its top-right corner.
-                    if (auto* b = Brush(c.accent))
-                        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(page.right - 2.f, page.top + 2.f), 10.f, 10.f), b);
-                    const wchar_t pencil[2] = { 0xE70F, 0 };
-                    DrawText(pencil, IconFormat(11.f), D2D1::RectF(page.right - 12.f, page.top - 8.f, page.right + 8.f, page.top + 12.f), c.onAccent);
+                    P().FillCircle(D2D1_POINT_2F{ page.right - 2.f, page.top + 2.f }, 10.f, c.accent);
+                    kit::DrawGlyph(P(), 0xE70F, 11.f, { page.right - 12.f, page.top - 8.f, page.right + 8.f, page.top + 12.f }, c.onAccent);
                 }
 
                 std::wstring from = std::format(L"page {}", ref.page + 1);
@@ -852,39 +835,35 @@ namespace sd::pdf
                     // Organize: where the page comes from ("Page 3", or "B · page 3" with several files).
                     const std::wstring label = m_request.files.size() > 1 ? std::format(L"{} · {}", FileTagLetter(ref.file), from)
                                                                           : L"P" + from.substr(1);
-                    DrawText(label, TextFormat(12.f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER),
-                             D2D1::RectF(cell.left + 6.f, textTop + 2.f, cell.right - 6.f, cell.bottom - 8.f), selected ? c.text : c.textDim);
+                    P().Text(label, kit::LineFont(12.f, false, kit::Side::Middle), D2D1_RECT_F{ cell.left + 6.f, textTop + 2.f, cell.right - 6.f, cell.bottom - 8.f }, selected ? c.text : c.textDim);
                     return;
                 }
                 // Merge and Edit: its page number in the result, then the file's tag and its page there.
-                DrawText(std::format(L"{}", i + 1), TextFormat(13.f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER),
-                         D2D1::RectF(cell.left + 6.f, textTop, cell.right - 6.f, textTop + 18.f), c.text);
+                P().Text(std::format(L"{}", i + 1), kit::LineFont(13.f, true, kit::Side::Middle), D2D1_RECT_F{ cell.left + 6.f, textTop, cell.right - 6.f, textTop + 18.f }, c.text);
                 const float lineTop = textTop + 19.f, lineBottom = lineTop + 18.f;
                 if (!Several())
                 {
-                    DrawText(from, TextFormat(12.f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER),
-                             D2D1::RectF(cell.left + 6.f, lineTop, cell.right - 6.f, lineBottom), c.textDim);
+                    P().Text(from, kit::LineFont(12.f, false, kit::Side::Middle), D2D1_RECT_F{ cell.left + 6.f, lineTop, cell.right - 6.f, lineBottom }, c.textDim);
                     return;
                 }
                 const float tagW = 10.f + 7.f * static_cast<float>(FileTagLetter(ref.file).size());
-                const float total = std::min(kCellW - 16.f, tagW + 6.f + TextWidth(from, 12.f));
+                const float total = std::min(kCellW - 16.f, tagW + 6.f + P().TextWidth(from, kit::LineFont(12.f)));
                 const float left = (cell.left + cell.right - total) / 2.f;
-                const auto tag = D2D1::RectF(left, lineTop + 2.f, left + tagW, lineBottom - 2.f);
-                DrawTag(rt, ref.file, tag);
-                DrawText(from, TextFormat(12.f), D2D1::RectF(tag.right + 6.f, lineTop, cell.right - 6.f, lineBottom), c.textDim);
+                const auto tag = D2D1_RECT_F{ left, lineTop + 2.f, left + tagW, lineBottom - 2.f };
+                DrawTag(ref.file, tag);
+                P().Text(from, kit::LineFont(12.f), D2D1_RECT_F{ tag.right + 6.f, lineTop, cell.right - 6.f, lineBottom }, c.textDim);
             }
 
-            void PaintGrid(ID2D1RenderTarget* rt)
+            void PaintGrid()
             {
                 const auto& c = Theme();
                 // White pages on the picture's well (the kit's page view).
-                if (auto* b = Brush(c.stage))
-                    rt->FillRoundedRectangle(D2D1::RoundedRect(m_grid, 6.f, 6.f), b);
-                rt->PushAxisAlignedClip(m_grid, D2D1_ANTIALIAS_MODE_ALIASED);
+                P().FillRounded(m_grid, 6.f, c.stage, 1.f);
+                P().Clip(m_grid);
                 // Only the rows on screen are drawn: a 1,000-page plan paints as fast as a short one.
                 const auto [first, end] = m_scroll.Visible(m_plan.size(), m_grid.bottom - m_grid.top);
                 for (size_t i = first; i < end; ++i)
-                    DrawCell(rt, i, CellRect(i));
+                    DrawCell(i, CellRect(i));
                 if (m_drag.dragging && !m_plan.empty())
                 {
                     const size_t cols = m_scroll.columns, at = m_insert;
@@ -892,25 +871,24 @@ namespace sd::pdf
                     const bool rowEnd = at > 0 && (at % cols == 0 || at == m_plan.size());
                     const auto cell = CellRect(rowEnd ? at - 1 : at);
                     const float x = rowEnd ? cell.right : cell.left;
-                    if (auto* b = Brush(c.accent))
-                        rt->FillRectangle(D2D1::RectF(x - 2.f, cell.top + 8.f, x + 2.f, cell.bottom - 8.f), b);
+                    P().FillBox(D2D1_RECT_F{ x - 2.f, cell.top + 8.f, x + 2.f, cell.bottom - 8.f }, c.accent);
                 }
-                rt->PopAxisAlignedClip();
+                P().Unclip();
                 const wchar_t* empty = !m_loaded ? (m_error.empty() ? L"Reading pages…" : L"")
                                        : m_plan.empty() ? L"No pages left. Undo (Ctrl+Z) brings them back."
                                                         : L"";
-                DrawText(empty, TextFormat(14.f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER), m_grid, c.textDim);
+                P().Text(empty, kit::LineFont(14.f, false, kit::Side::Middle), m_grid, c.textDim);
                 if (!m_loaded && !m_error.empty())
-                    DrawText(L"This PDF cannot be opened: " + m_error, TextFormat(14.f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER), m_grid, c.textDim);
+                    P().Text(L"This PDF cannot be opened: " + m_error, kit::LineFont(14.f, false, kit::Side::Middle), m_grid, c.textDim);
 
-                // Device bitmaps of pages far off screen go (their pixels stay, so they come back at once).
+                // The painter's pictures of pages far off screen go (their pixels stay, so they come back at once).
                 size_t bitmaps = 0;
                 for (const auto& [key, t] : m_thumbs)
-                    bitmaps += t.bitmap ? 1 : 0;
+                    bitmaps += t.drawn ? 1 : 0;
                 if (bitmaps > kMaxBitmaps)
                     for (auto& [key, t] : m_thumbs)
                         if (t.used + 2 < m_paint)
-                            t.bitmap.Reset();
+                            t.drawn.reset();
             }
 
             // ---- The preview (Merge and Edit) ---------------------------------------------------
@@ -918,7 +896,7 @@ namespace sd::pdf
             D2D1_RECT_F PreviewPageBox() const
             {
                 const auto& r = m_previewRect;
-                return D2D1::RectF(r.left + 16.f, r.top + kCaptionH + 8.f, r.right - 16.f, r.bottom - kNavH - 8.f);
+                return D2D1_RECT_F{ r.left + 16.f, r.top + kCaptionH + 8.f, r.right - 16.f, r.bottom - kNavH - 8.f };
             }
 
             void RequestPreview()
@@ -929,19 +907,18 @@ namespace sd::pdf
                 const auto box = PreviewPageBox();
                 // As many pixels as the preview covers on this screen; a new size (DPI, window, the
                 // page's real shape once known) asks again.
-                RenderJob job{ KeyFor(ref), PreviewSide(Aspect(ref), ref.rotation, box.right - box.left, box.bottom - box.top, Scale()), true };
+                RenderJob job{ KeyFor(ref), PreviewSide(Aspect(ref), ref.rotation, box.right - box.left, box.bottom - box.top, m_host.Scale()), true };
                 if (job.key.path.empty() || (job.key == m_previewWanted.key && job.maxSide == m_previewWanted.maxSide))
                     return;
                 m_previewWanted = job;
                 m_queue.Preview(std::move(job));
             }
 
-            void PaintPreview(ID2D1RenderTarget* rt)
+            void PaintPreview()
             {
                 const auto& c = Theme();
                 const auto& r = m_previewRect;
-                if (auto* b = Brush(c.panel))
-                    rt->FillRoundedRectangle(D2D1::RoundedRect(r, 6.f, 6.f), b);
+                P().FillRounded(r, 6.f, c.panel, 1.f);
                 if (m_plan.empty())
                     return;
                 const size_t k = std::min(m_focus, m_plan.size() - 1);
@@ -957,16 +934,15 @@ namespace sd::pdf
                 if (Several())
                 {
                     const float tagW = 10.f + 7.f * static_cast<float>(FileTagLetter(ref.file).size());
-                    DrawTag(rt, ref.file, D2D1::RectF(textLeft, r.top + 9.f, textLeft + tagW, r.top + 25.f));
+                    DrawTag(ref.file, D2D1_RECT_F{ textLeft, r.top + 9.f, textLeft + tagW, r.top + 25.f });
                     textLeft += tagW + 6.f;
                 }
-                DrawText(from, TextFormat(12.f), D2D1::RectF(textLeft, r.top + 2.f, r.right - 16.f, r.top + kCaptionH), c.textDim);
+                P().Text(from, kit::LineFont(12.f), D2D1_RECT_F{ textLeft, r.top + 2.f, r.right - 16.f, r.top + kCaptionH }, c.textDim);
 
                 // The large render once it is in; the thumbnail, scaled up, until then.
-                DrawPage(rt, KeyFor(ref) == m_previewKey && !m_preview.pixels.Empty() ? &m_preview : Thumbnail(ref), Aspect(ref), ref.rotation, PreviewPageBox(), std::format(L"{}", k + 1), false);
+                DrawPage(KeyFor(ref) == m_previewKey && !m_preview.Empty() ? &m_preview : Thumbnail(ref), Aspect(ref), ref.rotation, PreviewPageBox(), std::format(L"{}", k + 1), false);
                 // Previous · k of N · Next
-                DrawText(std::format(L"{} of {}", k + 1, m_plan.size()), TextFormat(13.f, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_CENTER),
-                         D2D1::RectF(m_buttons[kPrev].rect.right, m_buttons[kPrev].rect.top, m_buttons[kNext].rect.left, m_buttons[kNext].rect.bottom), c.text);
+                P().Text(std::format(L"{} of {}", k + 1, m_plan.size()), kit::LineFont(13.f, false, kit::Side::Middle), D2D1_RECT_F{ m_buttons[kPrev].rect.right, m_buttons[kPrev].rect.top, m_buttons[kNext].rect.left, m_buttons[kNext].rect.bottom }, c.text);
             }
 
             void Step(int delta)
@@ -974,7 +950,7 @@ namespace sd::pdf
                 const long long to = static_cast<long long>(m_focus) + delta;
                 if (m_plan.empty() || to < 0 || to >= static_cast<long long>(m_plan.size()))
                 {
-                    MessageBeep(MB_OK);
+                    m_host.Beep();
                     return;
                 }
                 FocusTo(to, false);
@@ -985,30 +961,30 @@ namespace sd::pdf
                 if (Organizing())
                     return;
                 m_big = big;
-                Layout(ClientDip());
+                Layout(m_size);
                 EnsureVisible(m_focus);
-                Invalidate();
+                m_host.Redraw();
             }
 
             // ---- Paint --------------------------------------------------------------------------
 
-            void Paint(ID2D1RenderTarget* rt, D2D1_SIZE_F size) override
+            void Paint(D2D1_SIZE_F size) override
             {
                 ++m_paint;
                 const auto& c = Theme();
-                DrawToolBar(D2D1::RectF(0, 0, size.width, kToolbar));
+                kit::DrawToolBar(P(), Theme(), D2D1_RECT_F{ 0, 0, size.width, kToolbar });
                 if (GridShown())
-                    PaintGrid(rt);
+                    PaintGrid();
                 if (!Organizing())
                 {
-                    PaintPreview(rt);
+                    PaintPreview();
                     std::wstring hint = m_big ? L"← → turn the pages · R turns · Delete leaves out · Enter or Esc shows all pages"
                                               : std::format(L"Drag pages to reorder{} · Alt+arrows move · R turns · Delete leaves out · right-click to edit · "
                                                             L"double-click to view large",
                                                             Several() ? L", across files too" : L"");
                     if (!m_notice.empty())
                         hint = m_notice;
-                    DrawText(hint, TextFormat(12.f), D2D1::RectF(kMargin, kToolbar - 4.f, size.width - kMargin, kToolbar + kHint - 4.f), m_notice.empty() ? c.textDim : c.text);
+                    P().Text(hint, kit::LineFont(12.f), D2D1_RECT_F{ kMargin, kToolbar - 4.f, size.width - kMargin, kToolbar + kHint - 4.f }, m_notice.empty() ? c.textDim : c.text);
                 }
 
                 std::wstring status;
@@ -1036,7 +1012,7 @@ namespace sd::pdf
                     status = m_status;
                 const float left = m_buttons[kBack].visible ? m_buttons[kBack].rect.left : m_buttons[kCancel].rect.left;
                 const float statusLeft = m_buttons[kAddFiles].visible ? m_buttons[kAddFiles].rect.right + 12.f : -1.f;
-                DrawFooterBar(D2D1::RectF(0, size.height - kFooter, size.width, size.height), status, left, statusLeft);
+                kit::DrawFooterBar(P(), Theme(), D2D1_RECT_F{ 0, size.height - kFooter, size.width, size.height }, status, left, statusLeft);
 
                 const bool any = m_loaded && !m_plan.empty() && !Busy();
                 for (int i = kRotateLeft; i <= kDelete; ++i)
@@ -1048,7 +1024,7 @@ namespace sd::pdf
                 m_buttons[kPrev].enabled = any && m_focus > 0;
                 m_buttons[kNext].enabled = any && m_focus + 1 < m_plan.size();
                 m_buttons[kBack].enabled = m_buttons[kSave].enabled = any;
-                DrawButtons();
+                m_row.Draw(P(), Theme(), m_buttons);
                 RequestThumbnails();
                 RequestPreview();
             }
@@ -1058,55 +1034,45 @@ namespace sd::pdf
             void ShowEditMenu()
             {
                 const auto& r = m_buttons[kEdit].rect;
-                POINT pt{ static_cast<LONG>(r.left * Scale()), static_cast<LONG>(r.bottom * Scale()) };
-                ClientToScreen(Hwnd(), &pt);
-                ShowMenu(pt, true);
+                ShowMenu({ r.left, r.bottom }, true);
             }
 
             // The right-click menu (and, `editOnly`, the Edit page button's): for the selected pages.
-            void ShowMenu(POINT pt, bool editOnly)
+            void ShowMenu(D2D1_POINT_2F at, bool editOnly)
             {
                 if (m_plan.empty() || Busy() || !m_loaded)
                     return;
                 const auto selection = Selection();
                 const bool canEdit = !Organizing() && RenderingAvailable() && canvas::HasEditorWindow();
-                HMENU tools = CreatePopupMenu();
+                std::vector<MenuItem> tools, menu;
                 for (size_t i = 0; i < PageTools().size(); ++i)
-                    AppendMenuW(tools, MF_STRING | (canEdit ? 0 : MF_GRAYED), kMenuToolFirst + i, PageTools()[i].label);
-                HMENU menu = tools;
-                if (!editOnly)
+                    tools.push_back({ kMenuToolFirst + static_cast<int>(i), PageTools()[i].label, canEdit });
+                if (editOnly)
                 {
-                    menu = CreatePopupMenu();
-                    if (!Organizing())
-                    {
-                        const std::wstring edit = selection.size() > 1 ? std::format(L"Edit {} pages", selection.size()) : std::wstring(L"Edit page");
-                        AppendMenuW(menu, MF_POPUP | (canEdit ? 0 : MF_GRAYED), reinterpret_cast<UINT_PTR>(tools), edit.c_str());
-                    }
-                    else
-                        DestroyMenu(tools);
+                    menu = std::move(tools);
+                    menu.push_back({});
                 }
-                else
-                    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+                else if (!Organizing())
+                    menu.push_back({ 0, selection.size() > 1 ? std::format(L"Edit {} pages", selection.size()) : std::wstring(L"Edit page"), canEdit, std::move(tools) });
                 if (!Organizing())
-                    AppendMenuW(menu, MF_STRING | (SelectionEdited() ? 0 : MF_GRAYED), kMenuRevert, L"Revert to the original");
+                    menu.push_back({ kMenuRevert, L"Revert to the original", SelectionEdited() });
                 if (!editOnly)
                 {
                     if (!Organizing())
-                        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                    AppendMenuW(menu, MF_STRING, kMenuRotateRight, L"Rotate right\tR");
-                    AppendMenuW(menu, MF_STRING, kMenuRotateLeft, L"Rotate left\tShift+R");
-                    AppendMenuW(menu, MF_STRING, kMenuDuplicate, L"Duplicate\tCtrl+D");
-                    AppendMenuW(menu, MF_STRING, kMenuDelete, Organizing() ? L"Delete\tDel" : L"Leave out\tDel");
+                        menu.push_back({});
+                    menu.push_back({ kMenuRotateRight, L"Rotate right\tR" });
+                    menu.push_back({ kMenuRotateLeft, L"Rotate left\tShift+R" });
+                    menu.push_back({ kMenuDuplicate, L"Duplicate\tCtrl+D" });
+                    menu.push_back({ kMenuDelete, Organizing() ? L"Delete\tDel" : L"Leave out\tDel" });
                     if (!Organizing())
                     {
-                        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-                        AppendMenuW(menu, MF_STRING, kMenuViewLarge, L"View large\tEnter");
+                        menu.push_back({});
+                        menu.push_back({ kMenuViewLarge, L"View large\tEnter" });
                     }
                 }
-                const auto picked = static_cast<UINT>(TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_TOPALIGN, pt.x, pt.y, Hwnd(), nullptr));
-                DestroyMenu(menu);   // and the submenu with it
-                if (picked >= kMenuToolFirst && picked < kMenuToolFirst + PageTools().size())
-                    StartEdit(PageTools()[picked - kMenuToolFirst].tool);
+                const int picked = m_host.Menu(menu, at);
+                if (picked >= kMenuToolFirst && picked < kMenuToolFirst + static_cast<int>(PageTools().size()))
+                    StartEdit(PageTools()[static_cast<size_t>(picked - kMenuToolFirst)].tool);
                 else if (picked == kMenuRevert)
                     Revert();
                 else if (picked == kMenuRotateRight)
@@ -1125,10 +1091,8 @@ namespace sd::pdf
             // it started from.
             void SetBusy(bool busy)
             {
-                EnableWindow(Hwnd(), busy ? FALSE : TRUE);
-                if (!busy)
-                    SetForegroundWindow(Hwnd());
-                Invalidate();
+                m_host.Enable(!busy);
+                m_host.Redraw();
             }
 
             void StartEdit(PageTool tool)
@@ -1140,7 +1104,7 @@ namespace sd::pdf
                 if (m_editFolder.empty())
                 {
                     m_status = L"Pages cannot be edited: the temporary folder cannot be written.";
-                    Invalidate();
+                    m_host.Redraw();
                     return;
                 }
                 auto batch = std::make_unique<EditBatch>();
@@ -1166,9 +1130,9 @@ namespace sd::pdf
                 m_editSerial = batch->serial;
                 m_status = batch->items.size() == 1 ? std::wstring(L"Opening the page…") : std::format(L"Opening {} pages…", batch->items.size());
                 SetBusy(true);
-                RunMtaDetached([hwnd = Hwnd(), batch = std::shared_ptr<EditBatch>(std::move(batch))] {
-                    PreparePictures(*batch);   // Windows' PDF renderer blocks: on a worker
-                    PostOwned(hwnd, kEditReady, std::make_unique<EditBatch>(std::move(*batch)));
+                RunMtaDetached([this, post = m_host.Post(), batch = std::shared_ptr<EditBatch>(std::move(batch))] {
+                    PreparePictures(*batch);   // rendering blocks: on a worker
+                    post([this, batch] { OnEditReady(std::make_unique<EditBatch>(std::move(*batch))); });
                 });
             }
 
@@ -1187,18 +1151,17 @@ namespace sd::pdf
                 for (const auto& item : batch->items)
                     request.files.push_back(item.picture);
                 request.tool = MakePageTool(batch->tool, request.files);
-                const HWND hwnd = Hwnd();
                 const unsigned serial = batch->serial;
-                request.apply = [hwnd, serial](nlohmann::json params) {
-                    PostOwned(hwnd, kEditApplied, std::make_unique<nlohmann::json>(std::move(params)), serial);
+                request.apply = [this, post = m_host.Post(), serial](nlohmann::json params) {
+                    post([this, serial, params = std::move(params)] { OnEditApplied(serial, params); });
                 };
-                request.closed = [hwnd, serial] { PostMessageW(hwnd, kEditClosed, serial, 0); };
+                request.closed = [this, post = m_host.Post(), serial] { post([this, serial] { OnEditClosed(serial); }); };
                 m_pending = std::move(batch);
                 m_status.clear();
-                Invalidate();
+                m_host.Redraw();
                 if (!request.tool || !canvas::OpenEditorWindow(std::move(request)))
                 {
-                    // A window that failed to open has posted kEditClosed; by then no edit is in
+                    // A window that failed to open has posted its closing; by then no edit is in
                     // progress, so it does nothing.
                     RemoveRenders(*m_pending);
                     m_pending.reset();
@@ -1206,16 +1169,16 @@ namespace sd::pdf
                 }
             }
 
-            void OnEditApplied(unsigned serial, std::unique_ptr<nlohmann::json> params)
+            void OnEditApplied(unsigned serial, const nlohmann::json& params)
             {
                 if (serial != m_editSerial || !m_pending)
                     return;
                 m_applying = true;
                 m_status = L"Saving the edit…";
-                Invalidate();
-                RunMtaDetached([hwnd = Hwnd(), batch = std::shared_ptr<EditBatch>(std::move(m_pending)), params = std::move(*params)] {
+                m_host.Redraw();
+                RunMtaDetached([this, post = m_host.Post(), batch = std::shared_ptr<EditBatch>(std::move(m_pending)), params] {
                     SaveEdits(*batch, params);
-                    PostOwned(hwnd, kEditDone, std::make_unique<EditBatch>(std::move(*batch)));
+                    post([this, batch] { OnEditDone(std::make_unique<EditBatch>(std::move(*batch))); });
                 });
             }
 
@@ -1283,25 +1246,25 @@ namespace sd::pdf
                     return;
                 const auto to = static_cast<size_t>(std::clamp<long long>(target, 0, static_cast<long long>(m_plan.size()) - 1));
                 m_focus = to;
-                if (Shift())
+                if (m_held.shift)
                     SelectRange(m_anchor, to);
-                else if (!Ctrl())
+                else if (!m_held.ctrl)
                     Select({ to });
                 m_showFocus = showFocus;
                 EnsureVisible(m_focus);
-                Invalidate();
+                m_host.Redraw();
             }
 
-            bool OnKey(UINT key, bool alt)
+            bool OnKey(unsigned key, bool alt)
             {
-                const bool ctrl = Ctrl(), shift = Shift();
+                const bool ctrl = m_held.ctrl, shift = m_held.shift;
                 if (key == VK_ESCAPE)
                 {
                     if (m_drag.dragging)
                     {
                         m_drag.Reset();
-                        ReleaseCapture();
-                        Invalidate();
+                        m_host.Capture(false);
+                        m_host.Redraw();
                     }
                     else if (m_big)
                         SetBig(false);
@@ -1387,14 +1350,14 @@ namespace sd::pdf
                         else
                             Select({ m_focus });
                         m_anchor = m_focus;
-                        Invalidate();
+                        m_host.Redraw();
                     }
                     return true;
                 case 'A':
                     if (!ctrl)
                         return false;
                     m_selected.assign(m_plan.size(), true);
-                    Invalidate();
+                    m_host.Redraw();
                     return true;
                 case 'R':
                     if (alt || ctrl)
@@ -1432,7 +1395,7 @@ namespace sd::pdf
                     MenuAtFocus();
                     return true;
                 default:
-                    return false;   // Alt+F4 and the rest go to Windows
+                    return false;   // Alt+F4 and the rest are the window's
                 }
             }
 
@@ -1441,176 +1404,185 @@ namespace sd::pdf
                 if (m_focus >= m_plan.size())
                     return;
                 const auto r = m_big ? m_previewRect : CellRect(m_focus);
-                POINT pt{ static_cast<LONG>((r.left + 40.f) * Scale()), static_cast<LONG>((r.top + 40.f) * Scale()) };
-                ClientToScreen(Hwnd(), &pt);
-                ShowMenu(pt, false);
+                ShowMenu({ r.left + 40.f, r.top + 40.f }, false);
             }
 
-            D2D1_POINT_2F FromScreen(LPARAM lParam) const
+            void OnRendered(RenderedPage page)
             {
-                POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-                ScreenToClient(Hwnd(), &pt);
-                return D2D1::Point2F(static_cast<float>(pt.x) / Scale(), static_cast<float>(pt.y) / Scale());
+                PagePicture picture{ std::make_shared<const Bitmap>(std::move(page.pixels)), page.widthPt, page.heightPt, nullptr, 0 };
+                if (page.job.preview)
+                {
+                    if (page.job.key != m_previewWanted.key || picture.Empty())
+                        return;   // the selection moved on meanwhile
+                    // An earlier size of the wanted page is still sharper than the thumbnail; the
+                    // wanted size follows it.
+                    m_previewKey = page.job.key;
+                    m_preview = std::move(picture);
+                }
+                else
+                    m_thumbs[page.job.key] = std::move(picture);
+                m_host.Redraw();
             }
 
-            bool OnMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result) override
+            void Key(unsigned vk, canvas::Modifiers held) override
             {
-                result = 0;
-                switch (msg)
+                m_held = held;
+                if (!Editing())
+                    OnKey(vk, false);   // may delete this
+            }
+            bool SysKey(unsigned vk, canvas::Modifiers held) override
+            {
+                m_held = held;
+                return Editing() || OnKey(vk, true);   // may delete this
+            }
+
+            void Down(D2D1_POINT_2F p, Press button, int clicks, canvas::Modifiers held) override
+            {
+                m_held = held;
+                if (button != Press::Main)
+                    return;
+                if (clicks == 2)
                 {
-                case kCounted:
-                    OnCounted(std::unique_ptr<Counted>(reinterpret_cast<Counted*>(lParam)));
-                    return true;
-                case kRendered:
-                {
-                    std::unique_ptr<RenderedPage> page(reinterpret_cast<RenderedPage*>(lParam));
-                    if (page->job.preview)
-                    {
-                        if (page->job.key != m_previewWanted.key || page->pixels.Empty())
-                            return true;   // the selection moved on meanwhile
-                        // An earlier size of the wanted page is still sharper than the thumbnail; the
-                        // wanted size follows it.
-                        m_previewKey = page->job.key;
-                        m_preview = PagePicture{ std::move(page->pixels), page->widthPt, page->heightPt, nullptr, 0, 0 };
-                    }
-                    else
-                        m_thumbs[page->job.key] = PagePicture{ std::move(page->pixels), page->widthPt, page->heightPt, nullptr, 0, 0 };
-                    Invalidate();
-                    return true;
-                }
-                case kEditReady:
-                    OnEditReady(std::unique_ptr<EditBatch>(reinterpret_cast<EditBatch*>(lParam)));
-                    return true;
-                case kEditApplied:
-                    OnEditApplied(static_cast<unsigned>(wParam), std::unique_ptr<nlohmann::json>(reinterpret_cast<nlohmann::json*>(lParam)));
-                    return true;
-                case kEditClosed:
-                    OnEditClosed(static_cast<unsigned>(wParam));
-                    return true;
-                case kEditDone:
-                    OnEditDone(std::unique_ptr<EditBatch>(reinterpret_cast<EditBatch*>(lParam)));
-                    return true;
-                case kAdded:
-                    OnAdded(std::unique_ptr<Added>(reinterpret_cast<Added*>(lParam)));
-                    return true;
-                case WM_KEYDOWN:
-                case WM_SYSKEYDOWN:
-                    if (Editing())
-                        return true;
-                    return OnKey(static_cast<UINT>(wParam), msg == WM_SYSKEYDOWN);
-                case WM_LBUTTONDOWN:
-                case WM_RBUTTONDOWN:
-                    return OnPress(msg, DipFromLParam(lParam));
-                case WM_CONTEXTMENU:
-                {
-                    if (lParam == -1)
-                    {
-                        MenuAtFocus();   // Shift+F10 or the menu key
-                        return true;
-                    }
-                    const auto p = FromScreen(lParam);
-                    if (ItemAt(p) < 0 && !(m_big && In(m_previewRect, p)))
-                        return false;
-                    ShowMenu(POINT{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) }, false);
-                    return true;
-                }
-                case WM_MOUSEMOVE:
-                    if (!m_drag.pressed)
-                        return false;
-                    {
-                        const auto p = DipFromLParam(lParam);
-                        if (m_drag.Move(p.x, p.y, static_cast<float>(GetSystemMetrics(SM_CXDRAG)) / Scale()) && m_focus < m_selected.size())
-                            m_selected[m_focus] = true;
-                        if (m_drag.dragging)
-                        {
-                            m_scroll.EdgeScroll(p.y - m_grid.top, m_grid.bottom - m_grid.top, m_plan.size());
-                            m_insert = m_scroll.InsertAt(p.x - GridLeft(), p.y - m_grid.top, m_plan.size());
-                            Invalidate();
-                        }
-                    }
-                    return true;
-                case WM_LBUTTONUP:
-                    if (!m_drag.pressed)
-                        return false;
-                    {
-                        const bool dragged = m_drag.dragging;
-                        m_drag.Reset();
-                        ReleaseCapture();
-                        if (dragged)
-                            MoveSelection(m_insert);
-                        else if (m_clickedSelected)
-                            Select({ m_focus });
-                        Invalidate();
-                    }
-                    return true;
-                case WM_CAPTURECHANGED:
-                    if (m_drag.pressed && reinterpret_cast<HWND>(lParam) != Hwnd())
-                    {
-                        m_drag.Reset();
-                        Invalidate();
-                    }
-                    return false;
-                case WM_LBUTTONDBLCLK:
-                {
-                    const auto p = DipFromLParam(lParam);
                     if (!Organizing() && (ItemAt(p) >= 0 || In(m_previewRect, p)))
                     {
                         if (const auto at = ItemAt(p); at >= 0)
                             FocusTo(at, false);
                         SetBig(!m_big);   // double-click a page: view it large; again: back to all pages
                     }
-                    return true;
+                    return;
                 }
-                case WM_MOUSEWHEEL:
+                if (m_row.Down(m_buttons, p))
                 {
-                    const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
-                    if (m_big)
-                        Step(delta > 0 ? -1 : +1);
-                    else if (GridContains(FromScreen(lParam)))
+                    if (m_row.Held())
                     {
-                        m_scroll.Wheel(delta, 0.5f, m_plan.size(), m_grid.bottom - m_grid.top);
-                        Invalidate();
+                        m_host.Capture(true);
+                        m_host.Redraw();
                     }
+                    return;
+                }
+                OnPress(p, false);
+            }
+            void RightDown(D2D1_POINT_2F p, canvas::Modifiers held) override
+            {
+                m_held = held;
+                OnPress(p, true);
+            }
+            bool ContextMenu(std::optional<D2D1_POINT_2F> at) override
+            {
+                if (!at)
+                {
+                    MenuAtFocus();   // Shift+F10 or the menu key
                     return true;
                 }
-                default:
+                if (ItemAt(*at) < 0 && !(m_big && In(m_previewRect, *at)))
                     return false;
+                ShowMenu(*at, false);
+                return true;
+            }
+
+            void Move(D2D1_POINT_2F p, canvas::Modifiers held) override
+            {
+                m_held = held;
+                if (m_row.Move(m_buttons, p))
+                    m_host.Redraw();
+                if (m_row.Held() || !m_drag.pressed)
+                    return;
+                if (m_drag.Move(p.x, p.y, m_host.DragDistance().width) && m_focus < m_selected.size())
+                    m_selected[m_focus] = true;
+                if (m_drag.dragging)
+                {
+                    m_scroll.EdgeScroll(p.y - m_grid.top, m_grid.bottom - m_grid.top, m_plan.size());
+                    m_insert = m_scroll.InsertAt(p.x - GridLeft(), p.y - m_grid.top, m_plan.size());
+                    m_host.Redraw();
                 }
             }
 
-            bool OnPress(UINT msg, D2D1_POINT_2F p)
+            void Up(D2D1_POINT_2F p, Press button, canvas::Modifiers held) override
+            {
+                m_held = held;
+                if (button != Press::Main)
+                    return;
+                if (m_row.Held())
+                {
+                    const auto action = m_row.Up(m_buttons, p);
+                    m_host.Capture(false);
+                    m_host.Redraw();
+                    if (action)
+                        action();   // may close the window: nothing after this touches members
+                    return;
+                }
+                if (!m_drag.pressed)
+                    return;
+                const bool dragged = m_drag.dragging;
+                m_drag.Reset();
+                m_host.Capture(false);
+                if (dragged)
+                    MoveSelection(m_insert);
+                else if (m_clickedSelected)
+                    Select({ m_focus });
+                m_host.Redraw();
+            }
+
+            void Leave() override
+            {
+                if (m_row.Leave())
+                    m_host.Redraw();
+            }
+            void CaptureLost(bool toUs) override
+            {
+                if (m_row.Cancel())
+                    m_host.Redraw();
+                if (m_drag.pressed && !toUs)
+                {
+                    m_drag.Reset();
+                    m_host.Redraw();
+                }
+            }
+            void Wheel(D2D1_POINT_2F at, int delta, canvas::Modifiers held) override
+            {
+                m_held = held;
+                if (m_big)
+                    Step(delta > 0 ? -1 : +1);
+                else if (GridContains(at))
+                {
+                    m_scroll.Wheel(delta, 0.5f, m_plan.size(), m_grid.bottom - m_grid.top);
+                    m_host.Redraw();
+                }
+            }
+            canvas::CursorShape CursorAt(D2D1_POINT_2F, canvas::Modifiers) override { return canvas::CursorShape::Arrow; }
+
+            void OnPress(D2D1_POINT_2F p, bool right)
             {
                 if (!GridContains(p) || !m_loaded)
-                    return false;
-                SetFocus(Hwnd());
+                    return;
                 const auto at = ItemAt(p);
                 m_clickedSelected = false;
                 if (at < 0)
                 {
-                    if (msg == WM_LBUTTONDOWN && !Ctrl())
+                    if (!right && !m_held.ctrl)
                     {
                         m_selected.assign(m_plan.size(), false);
-                        Invalidate();
+                        m_host.Redraw();
                     }
-                    return true;
+                    return;
                 }
                 const auto i = static_cast<size_t>(at);
-                if (msg == WM_RBUTTONDOWN)
+                if (right)
                 {
                     // A right-click outside the selection selects just that page; inside, the menu
                     // works on the whole selection.
                     if (!m_selected[i])
                         Select({ i });
                     m_focus = i;
-                    Invalidate();
-                    return false;   // DefWindowProc turns the button-up into WM_CONTEXTMENU
+                    m_host.Redraw();
+                    return;   // its menu comes when the button is up
                 }
-                if (Ctrl())
+                if (m_held.ctrl)
                 {
                     m_selected[i] = !m_selected[i];
                     m_anchor = i;
                 }
-                else if (Shift())
+                else if (m_held.shift)
                     SelectRange(m_anchor, i);
                 else if (m_selected[i])
                     m_clickedSelected = true;   // keep the group for a drag; a plain click narrows it on release
@@ -1619,12 +1591,21 @@ namespace sd::pdf
                 m_focus = i;
                 m_showFocus = false;
                 m_drag.Press(p.x, p.y);
-                SetCapture(Hwnd());
-                Invalidate();
-                return true;
+                m_host.Capture(true);
+                m_host.Redraw();
             }
 
             // ---- State --------------------------------------------------------------------------
+
+            Painter& P() const { return m_host.ViewPainter(); }
+            const theme::EditorPalette& Theme() const { return m_host.Colours(); }
+
+            PageHost& m_host;
+            D2D1_SIZE_F m_size{};
+            canvas::Modifiers m_held;   // with the mouse or the key that is being handled
+            std::vector<kit::Button> m_buttons;
+            kit::ButtonRow m_row;
+            std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
 
             PageViewRequest m_request;
             size_t m_shownBefore = 0;   // files the request showed; the rest of m_request.order came by Add files...
@@ -1662,23 +1643,9 @@ namespace sd::pdf
 
     }
 
-    void OpenOrganize(HWND, const std::vector<std::wstring>& files, std::function<void(PagePlan)> done)
+    std::unique_ptr<canvas::HostedView> MakePageView(PageViewRequest request, PageHost& host)
     {
-        PageViewRequest request;
-        request.kind = PageViewKind::Organize;
-        request.files = files;
-        request.save = [done = std::move(done)](PageViewResult result) { done(std::move(result.plan)); };
-        if (!OpenPageView(std::move(request)))
-            log::Warn(L"organize: the window could not open");
-    }
-
-    bool OpenPageView(PageViewRequest request)
-    {
-        auto window = std::make_unique<PageView>(std::move(request));
-        if (!window->Open())
-            return false;
-        window.release();   // owns itself now
-        return true;
+        return std::make_unique<PageView>(std::move(request), host);
     }
 
     std::wstring ShownName(const PageViewRequest& request, uint32_t file)
@@ -1686,16 +1653,6 @@ namespace sd::pdf
         if (file < request.names.size() && !request.names[file].empty())
             return request.names[file];
         return file < request.files.size() ? FileName(request.files[file]) : std::wstring();
-    }
-
-    bool ConfirmDiscard(HWND window, const std::wstring& title)
-    {
-        ask::Question q;
-        q.title = title;
-        q.heading = L"Close without saving?";
-        q.text = L"Your changes to the pages will be lost.";
-        q.choices = { { 1, L"Close without saving", L"" } };
-        return ask::ChooseNow(window, q) == 1;   // modal over the window
     }
 
     D2D1_COLOR_F FileTagColor(uint32_t file)

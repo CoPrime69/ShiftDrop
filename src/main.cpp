@@ -51,7 +51,7 @@
 #include "SettingsWindow.h"
 #include "AskWindow.h"
 #include "ocr/Ocr.h"
-#include "pdf/OrganizeWindow.h"
+#include "pdf/PageEditors.h"
 #include "rename/RenameWindow.h"
 #include "shelf/Carry.h"
 #include "shelf/ShelfWindow.h"

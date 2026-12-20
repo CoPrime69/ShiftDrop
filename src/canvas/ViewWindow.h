@@ -8,10 +8,11 @@
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 
-// A window on the editors' frame (EditorFrame.h) with a shared view in it (HostedView): the picture editor's
-// and the signature pad's. It gives the view the mouse and the keys, and does what every view asks of its
+// A window on the editors' frame (EditorFrame.h) with a shared view in it (HostedView): the picture editor's,
+// the signature pad's and the PDF editors'. It gives the view the mouse and the keys, and does what every view asks of its
 // window; `Host` is what the view in it takes one for.
 namespace sd::canvas
 {
@@ -43,6 +44,12 @@ namespace sd::canvas
         // ---- ViewHost -----------------------------------------------------------------------------
         Painter& ViewPainter() override { return *KitPainter(); }   // Create() fails without one
         const theme::EditorPalette& Colours() const override { return Theme(); }
+        float Scale() const override { return EditorFrame::Scale(); }
+        void SetTitle(const std::wstring& title) override
+        {
+            if (Hwnd())
+                SetWindowTextW(Hwnd(), title.c_str());
+        }
         void Redraw() override { Invalidate(); }
         ViewHost::Poster Post() override
         {
@@ -159,6 +166,15 @@ namespace sd::canvas
                     return false;
                 m_view->Key(static_cast<UINT>(wParam), Held());   // may close the window
                 return true;
+            case WM_SYSKEYDOWN:
+                return m_view->SysKey(static_cast<UINT>(wParam), Held());   // may close the window
+            case WM_RBUTTONDOWN:
+                m_view->RightDown(DipFromLParam(lParam), Held());
+                return false;   // DefWindowProc turns the button-up into WM_CONTEXTMENU
+            case WM_CONTEXTMENU:
+                if (lParam == -1)
+                    return m_view->ContextMenu(std::nullopt);
+                return m_view->ContextMenu(FromScreen({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) }));
             case WM_KEYUP:
                 if (IsMediaKey(wParam))
                     return false;

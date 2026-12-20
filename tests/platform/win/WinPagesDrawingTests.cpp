@@ -6,7 +6,7 @@
 #include "EditorWindows.h"
 #include "PdfTestUtil.h"
 #include "canvas/EditorWindow.h"
-#include "pdf/OrganizeWindow.h"
+#include "pdf/PageEditors.h"
 #include "pdf/PageEdits.h"
 #include "pdf/PageRenderer.h"
 #include "pdf/PdfEditors.h"
