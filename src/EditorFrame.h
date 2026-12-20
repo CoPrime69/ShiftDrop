@@ -185,7 +185,7 @@ namespace sd
 // (canvas) and the video and audio timeline editor. An ordinary resizable top-level window drawn
 // with Direct2D in DIPs at the monitor's DPI, in the editor palette (theme::EditorColors, light or
 // dark like the rest of the app, title bar included), with the control kit above (its brushes, text
-// formats and controls), and push buttons drawn and hit-tested here. Modeless: each window owns itself
+// formats and controls). What is in it is a view's (canvas/ViewWindow.h). Modeless: each window owns itself
 // and deletes itself when it is destroyed. UI thread only.
 namespace sd
 {
@@ -220,8 +220,6 @@ namespace sd
         // closing instead.
         virtual void RequestClose() { Close(); }
 
-        using Button = kit::Button;
-
         // ---- For subclasses ----------------------------------------------------------------------
         // Between BeginDraw and EndDraw, after the window is cleared to Theme().window.
         virtual void Paint(ID2D1RenderTarget* rt, D2D1_SIZE_F size) = 0;
@@ -245,11 +243,6 @@ namespace sd
         // Device-dependent resources (brushes, bitmaps) must be rebuilt when this changes.
         unsigned DeviceGeneration() const { return m_generation; }
 
-        std::vector<Button> m_buttons;
-        void DrawButtons();
-        // The button under a point, or -1.
-        int ButtonAt(D2D1_POINT_2F p) const;
-
         static bool Ctrl() { return GetKeyState(VK_CONTROL) < 0; }
         static bool Shift() { return GetKeyState(VK_SHIFT) < 0; }
         static bool Alt() { return GetKeyState(VK_MENU) < 0; }
@@ -269,6 +262,5 @@ namespace sd
         Microsoft::WRL::ComPtr<ID2D1Factory> m_d2d;
         Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_rt;
         unsigned m_generation = 0;
-        kit::ButtonRow m_row;   // what the mouse does to the buttons
     };
 }

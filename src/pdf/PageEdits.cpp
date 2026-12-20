@@ -17,6 +17,8 @@
 #include "redact/RedactTool.h"
 #include "platform/WinTypes.h"
 #include "Utf.h"
+#include "platform/Clock.h"
+#include "platform/Process.h"
 
 #include <algorithm>
 #include <atomic>
@@ -87,7 +89,7 @@ namespace sd::pdf
         std::error_code ec;
         for (int attempt = 0; attempt < 8; ++attempt)
         {
-            const auto folder = root / std::format(L"{}-{}-{}", GetCurrentProcessId(), GetTickCount64(), ++serial);
+            const auto folder = root / std::format(L"{}-{}-{}", platform::CurrentProcessId(), platform::MonotonicMilliseconds(), ++serial);
             std::filesystem::create_directories(root, ec);
             if (std::filesystem::create_directory(folder, ec))
                 return folder.wstring();

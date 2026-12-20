@@ -214,12 +214,6 @@ namespace sd
         return theme::TextWidth(m_dwrite.Get(), text, TextFormat(sizeDip, weight));
     }
 
-    void EditorFrame::DrawButtons()
-    {
-        if (Target() && KitPainter())
-            m_row.Draw(*KitPainter(), Theme(), m_buttons);
-    }
-
     // ---- Controls ------------------------------------------------------------------------------------
 
     void ControlKit::FillRound(const D2D1_RECT_F& r, const D2D1_COLOR_F& color, float radius)
@@ -481,8 +475,6 @@ namespace sd
             kit::DrawMiniWheel(*m_painter, centre, radius, tiles, hot, p, std::wstring(centreText), std::wstring(detail));
     }
 
-    int EditorFrame::ButtonAt(D2D1_POINT_2F p) const { return kit::ButtonRow::At(m_buttons, p); }
-
     bool EditorFrame::EnsureTarget()
     {
         if (m_rt)
@@ -584,46 +576,6 @@ namespace sd
         case WM_DWMCOLORIZATIONCOLORCHANGED:   // the accent colour
             LoadColors();
             Invalidate();
-            break;
-        case WM_MOUSEMOVE:
-            if (m_row.Move(m_buttons, DipFromLParam(lParam)))
-            {
-                Invalidate();
-                TRACKMOUSEEVENT track{ sizeof(track), TME_LEAVE, m_hwnd, 0 };
-                TrackMouseEvent(&track);
-            }
-            if (m_row.Held())
-                return 0;
-            break;
-        case WM_MOUSELEAVE:
-            if (m_row.Leave())
-                Invalidate();
-            break;
-        case WM_LBUTTONDOWN:
-            if (m_row.Down(m_buttons, DipFromLParam(lParam)))
-            {
-                if (m_row.Held())
-                {
-                    SetCapture(m_hwnd);
-                    Invalidate();
-                }
-                return 0;
-            }
-            break;
-        case WM_LBUTTONUP:
-            if (m_row.Held())
-            {
-                const auto action = m_row.Up(m_buttons, DipFromLParam(lParam));
-                ReleaseCapture();
-                Invalidate();
-                if (action)
-                    action();   // may close the window: nothing after this touches members
-                return 0;
-            }
-            break;
-        case WM_CAPTURECHANGED:
-            if (m_row.Cancel())
-                Invalidate();
             break;
         case WM_CLOSE:
             RequestClose();   // may delete this
