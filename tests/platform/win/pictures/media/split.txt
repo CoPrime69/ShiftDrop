@@ -1,0 +1,2 @@
+params {"every":0.0,"mode":"exact","parts":0,"perFile":{"C:\\Clips\\clip.mp4":{"points":[4.0,5.966667,12.966667,15.966667]}},"tool":"video.split"}
+file C:\Clips\clip.mp4
