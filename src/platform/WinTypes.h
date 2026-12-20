@@ -44,8 +44,13 @@ inline constexpr UINT VK_NUMPAD0 = 0x60;
 inline constexpr UINT VK_NUMPAD1 = 0x61;
 inline constexpr UINT VK_ADD = 0x6B;
 inline constexpr UINT VK_SUBTRACT = 0x6D;
+inline constexpr UINT VK_F2 = 0x71;
 inline constexpr UINT VK_OEM_PLUS = 0xBB;
+inline constexpr UINT VK_OEM_COMMA = 0xBC;
 inline constexpr UINT VK_OEM_MINUS = 0xBD;
+inline constexpr UINT VK_OEM_PERIOD = 0xBE;
+inline constexpr UINT VK_OEM_4 = 0xDB;   // [
+inline constexpr UINT VK_OEM_6 = 0xDD;   // ]
 
 inline constexpr HRESULT S_OK = 0;
 inline constexpr HRESULT E_NOTIMPL = static_cast<HRESULT>(0x80004001u);
