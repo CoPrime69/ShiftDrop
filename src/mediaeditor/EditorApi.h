@@ -1,7 +1,7 @@
 #pragma once
 #include "Ffmpeg.h"
+#include "platform/WinTypes.h"
 
-#include <windows.h>
 #include <nlohmann/json.hpp>
 
 #include <functional>
@@ -58,7 +58,7 @@ namespace sd::mediatools
     using EditorOpener = void (*)(HWND owner, EditorRequest request, EditorDone done);
 
     void SetEditorOpener(EditorOpener opener);
-    // The app's: puts its window there, when it starts (EditorWindow.cpp).
+    // The app's: puts its window there, when it starts (MediaWindow.cpp on Windows).
     void InstallEditorWindow();
     // False when no editor is linked in (tests).
     bool OpenEditor(HWND owner, EditorRequest request, EditorDone done);

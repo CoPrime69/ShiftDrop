@@ -1,28 +1,24 @@
-#include "mediaeditor/EditorWindow.h"
+#include "mediaeditor/MediaView.h"
 #include "EditorChrome.h"
-#include "Brand.h"
+#include "KitDrawing.h"
 #include "Log.h"
 #include "PathUtil.h"
 #include "Utf.h"
+#include "platform/WinTypes.h"
 #include "videotools/VideoTools.h"
-
-#include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
 #include <format>
 
-using Microsoft::WRL::ComPtr;
-
 namespace sd::mediatools
 {
+    using canvas::CursorShape;
     using theme::WithAlpha;
 
     namespace
     {
-        constexpr UINT kLoadedMsg = WM_APP + 41;
-        constexpr UINT kCloseMsg = WM_APP + 42;   // closing is posted, so no handler runs on a deleted editor
-        constexpr UINT_PTR kTimerThumbs = 2, kTimerPlay = 3;
+        constexpr int kTimerThumbs = 2, kTimerPlay = 3;
 
         // Layout, in DIPs.
         constexpr float kHeaderH = chrome::kToolBarHeight, kFooterH = chrome::kFooterHeight, kPanelW = chrome::kPanelWidth, kPad = 16;
@@ -32,23 +28,10 @@ namespace sd::mediatools
         enum : int { kIdPlay = 1, kIdTime, kIdBack, kIdForward, kIdZoomOut, kIdZoomIn, kIdFit, kIdSkip, kIdCancel, kIdPrimary, kIdTools = 50 };
     }
 
-    void InstallEditorWindow() { SetEditorOpener(&EditorWindow::Open); }
 
     // ---- Lifetime -------------------------------------------------------------------------------------
 
-    void EditorWindow::Open(HWND, EditorRequest request, EditorDone done)
-    {
-        auto window = std::make_unique<EditorWindow>(std::move(request), std::move(done));
-        if (!window->Start())
-        {
-            log::Error(L"media editor: could not open the window for '{}'", window->m_req.title);
-            return;
-        }
-        window.release();   // owns itself now: deleted when its window goes
-    }
-
-    // An opaque target: text in ClearType like the rest of Windows, and frames shown without alpha.
-    EditorWindow::EditorWindow(EditorRequest request, EditorDone done) : EditorFrame(true), m_req(std::move(request)), m_done(std::move(done))
+    MediaView::MediaView(EditorRequest request, EditorDone done, MediaHost& host) : m_host(host), m_req(std::move(request)), m_done(std::move(done))
     {
         m_startTool = m_req.tool;
         for (const auto& path : m_req.files)
@@ -99,37 +82,26 @@ namespace sd::mediatools
         m_image = Widen(p.value("image", std::string()));
     }
 
-    EditorWindow::~EditorWindow()
+    MediaView::~MediaView()
     {
         // Threads first (they use the temp folder), then the folder goes with m_temp.
         m_playback.reset();
         m_loader.reset();
     }
 
-    bool EditorWindow::Start()
+    // Sized for the tool.
+    D2D1_SIZE_F MediaViewSize(EditorTool tool)
     {
-        if (!m_painter.Init(DWrite(), [this](float size, DWRITE_FONT_WEIGHT weight, bool icon) { return icon ? IconFormat(size) : TextFormat(size, weight); }))
-            return false;
-        const float dashes[] = { 4.f, 3.f };
-        Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10.f,
-                                                                 D2D1_DASH_STYLE_CUSTOM, 0.f),
-                                     dashes, 2, &m_dash);
+        if (tool == EditorTool::JoinVideos)
+            return { 960.f, 640.f };
+        if (tool == EditorTool::AudioVisualizer)
+            return { 1040.f, 660.f };
+        return IsVideoTool(tool) ? D2D1_SIZE_F{ 1200.f, 780.f } : D2D1_SIZE_F{ 1080.f, 660.f };
+    }
 
-        // Sized for the tool, within 94% x 92% of the work area of the monitor it opens on.
-        const auto monitor = CursorMonitor();
-        const float scale = static_cast<float>(monitor.dpi) / 96.f;
-        float wantW = Video() ? 1200.f : 1080.f, wantH = Video() ? 780.f : 660.f;
-        if (m_req.tool == EditorTool::JoinVideos)
-            wantW = 960, wantH = 640;
-        if (m_req.tool == EditorTool::AudioVisualizer)
-            wantW = 1040, wantH = 660;
-        const auto& work = monitor.work;
-        const int w = static_cast<int>(std::min(wantW, static_cast<float>(work.right - work.left) * 0.94f / scale));
-        const int h = static_cast<int>(std::min(wantH, static_cast<float>(work.bottom - work.top) * 0.92f / scale));
-        if (!Create(WindowTitle(), w, h, 820, 540, false))
-            return false;
-
-        m_loader = std::make_unique<MediaLoader>(m_req.ffmpeg, &m_temp, Hwnd(), kLoadedMsg);
+    void MediaView::Start()
+    {
+        m_loader = std::make_unique<MediaLoader>(m_req.ffmpeg, &m_temp, [this, post = m_host.Post()] { post([this] { OnLoaded(); }); });
         if (HasTimeline())
             m_playback = std::make_unique<Playback>(m_req.ffmpeg, &m_temp);
         // Probe the first file first: it is the one shown.
@@ -137,19 +109,24 @@ namespace sd::mediatools
             if (!m_files[static_cast<size_t>(i)].path.empty())
                 m_loader->Probe(i, m_files[static_cast<size_t>(i)].path);
 
-        Layout(ClientDip());
-        Present();
+        Layout();
+        Rebuild();
         log::Info(L"media editor: {} with {} file(s)", m_req.title, m_req.files.size());
-        return true;
     }
 
-    void EditorWindow::RequestClose()
+    void MediaView::Closing()
     {
-        if (Hwnd())
-            PostMessageW(Hwnd(), kCloseMsg, 0, 0);
+        StopPlay();
+        m_playback.reset();
+        m_loader.reset();   // stops ffmpeg and waits for the threads
     }
 
-    void EditorWindow::Layout(D2D1_SIZE_F size)
+    void MediaView::RequestClose()
+    {
+        m_host.Post()([this] { m_host.Close(); });   // deletes this editor
+    }
+
+    void MediaView::Layout(D2D1_SIZE_F size)
     {
         m_w = size.width;
         m_h = size.height;
@@ -157,117 +134,111 @@ namespace sd::mediatools
         Rebuild();
     }
 
-    void EditorWindow::OnDpiChanged()
+    void MediaView::ScaleChanged()
     {
         m_thumbs.clear();   // thumbnails were sized for the old DPI
         if (Cur().ready)
             FileReady();
     }
 
-    bool EditorWindow::OnMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result)
+    int MediaView::Pixels(float dip) const { return static_cast<int>(std::lround(dip * m_host.Scale())); }
+
+    // ---- From the window ------------------------------------------------------------------------------
+
+    void MediaView::Down(D2D1_POINT_2F at, Press button, int clicks, canvas::Modifiers held)
     {
-        const HWND hwnd = Hwnd();
-        result = 0;
-        switch (msg)
+        m_held = held;
+        if (button != Press::Main)
+            return;
+        m_host.Capture(true);
+        OnMouseDown(at.x, at.y, clicks == 2);
+    }
+
+    void MediaView::Move(D2D1_POINT_2F at, canvas::Modifiers held)
+    {
+        m_held = held;
+        OnMouseMove(at.x, at.y);
+    }
+
+    void MediaView::Up(D2D1_POINT_2F at, Press button, canvas::Modifiers held)
+    {
+        m_held = held;
+        if (button != Press::Main)
+            return;
+        OnMouseUp(at.x, at.y);
+        m_host.Capture(false);
+    }
+
+    void MediaView::CaptureLost(bool toUs)
+    {
+        if (m_drag != Drag::None && !toUs)
+            EndDrag();
+    }
+
+    void MediaView::Deactivated()
+    {
+        if (m_drag != Drag::None)
+            EndDrag();
+    }
+
+    void MediaView::Leave()
+    {
+        if (m_hover || m_hoverX >= 0)
         {
-        case WM_LBUTTONDOWN:
-        case WM_LBUTTONDBLCLK:
-            SetFocus(hwnd);
-            SetCapture(hwnd);
-            OnMouseDown(Dip(GET_X_LPARAM(lParam)), Dip(GET_Y_LPARAM(lParam)), msg == WM_LBUTTONDBLCLK);
-            return true;
-        case WM_MOUSEMOVE:
+            m_hover = 0;
+            m_hoverX = -1;
+            m_host.Redraw();
+        }
+    }
+
+    void MediaView::Wheel(D2D1_POINT_2F at, int delta, canvas::Modifiers held)
+    {
+        m_held = held;
+        OnWheel(at.x, at.y, delta, false);
+    }
+
+    void MediaView::WheelAcross(D2D1_POINT_2F at, int delta, canvas::Modifiers held)
+    {
+        m_held = held;
+        OnWheel(at.x, at.y, delta, true);
+    }
+
+    void MediaView::Key(unsigned vk, canvas::Modifiers held)
+    {
+        m_held = held;
+        OnKey(vk);
+    }
+
+    bool MediaView::SysKey(unsigned vk, canvas::Modifiers held)
+    {
+        m_held = held;
+        return OnKey(vk);
+    }
+
+    void MediaView::Tick(int timer)
+    {
+        if (timer == kTimerThumbs)
         {
-            TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hwnd, 0 };
-            TrackMouseEvent(&tme);
-            OnMouseMove(Dip(GET_X_LPARAM(lParam)), Dip(GET_Y_LPARAM(lParam)));
-            return true;
+            m_host.StopTimer(kTimerThumbs);
+            RequestThumbs();
         }
-        case WM_LBUTTONUP:
-            OnMouseUp(Dip(GET_X_LPARAM(lParam)), Dip(GET_Y_LPARAM(lParam)));
-            if (GetCapture() == hwnd)
-                ReleaseCapture();
-            return true;
-        case WM_CAPTURECHANGED:
-            if (m_drag != Drag::None && reinterpret_cast<HWND>(lParam) != hwnd)
-                EndDrag();
-            return true;
-        case WM_MOUSELEAVE:
-            if (m_hover || m_hoverX >= 0)
-            {
-                m_hover = 0;
-                m_hoverX = -1;
-                Invalidate();
-            }
-            return true;
-        case WM_MOUSEWHEEL:
-        case WM_MOUSEHWHEEL:
-        {
-            POINT pt{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
-            ScreenToClient(hwnd, &pt);
-            OnWheel(Dip(pt.x), Dip(pt.y), GET_WHEEL_DELTA_WPARAM(wParam), msg == WM_MOUSEHWHEEL);
-            return true;
-        }
-        case WM_SETCURSOR:
-            if (LOWORD(lParam) == HTCLIENT)
-            {
-                POINT pt{};
-                GetCursorPos(&pt);
-                ScreenToClient(hwnd, &pt);
-                SetCursor(LoadCursorW(nullptr, CursorAt(Dip(pt.x), Dip(pt.y))));
-                result = TRUE;
-                return true;
-            }
-            break;
-        case WM_KEYDOWN:
-        case WM_SYSKEYDOWN:
-            if (OnKey(static_cast<UINT>(wParam)))
-                return true;
-            break;
-        case WM_CHAR:
-            OnChar(static_cast<wchar_t>(wParam));
-            return true;
-        case WM_TIMER:
-            if (wParam == kTimerThumbs)
-            {
-                KillTimer(hwnd, kTimerThumbs);
-                RequestThumbs();
-            }
-            else if (wParam == kTimerPlay)
-                OnPlayTick();
-            return true;
-        case kLoadedMsg:
-            OnLoaded();
-            return true;
-        case kCloseMsg:
-            Close();   // deletes this editor
-            return true;
-        case WM_ACTIVATE:
-            if (LOWORD(wParam) == WA_INACTIVE && m_drag != Drag::None)
-                EndDrag();
-            break;
-        case WM_DESTROY:
-            StopPlay();
-            m_playback.reset();
-            m_loader.reset();   // stops ffmpeg and waits for the threads
-            return true;
-        }
-        return false;
+        else if (timer == kTimerPlay)
+            OnPlayTick();
     }
 
     // ---- Tool traits ----------------------------------------------------------------------------------
 
-    bool EditorWindow::HasTimeline() const { return m_req.tool != EditorTool::JoinVideos && m_req.tool != EditorTool::AudioVisualizer; }
+    bool MediaView::HasTimeline() const { return m_req.tool != EditorTool::JoinVideos && m_req.tool != EditorTool::AudioVisualizer; }
 
-    bool EditorWindow::HasStage() const { return (Video() && HasTimeline()) || m_req.tool == EditorTool::AudioVisualizer; }
+    bool MediaView::HasStage() const { return (Video() && HasTimeline()) || m_req.tool == EditorTool::AudioVisualizer; }
 
-    bool EditorWindow::UsesWaveform() const { return !Video(); }
+    bool MediaView::UsesWaveform() const { return !Video(); }
 
-    bool EditorWindow::CanPlay() const { return HasTimeline() && m_playback && Cur().ready; }
+    bool MediaView::CanPlay() const { return HasTimeline() && m_playback && Cur().ready; }
 
     // ---- Loading ----------------------------------------------------------------------------------------
 
-    void EditorWindow::OnLoaded()
+    void MediaView::OnLoaded()
     {
         if (!m_loader)
             return;
@@ -300,7 +271,7 @@ namespace sd::mediatools
                 if (m_req.tool == EditorTool::JoinVideos && f.ready && !f.joinThumbRequested)
                 {
                     f.joinThumbRequested = true;
-                    const int h = MulDiv(54, static_cast<int>(Dpi()), 96);
+                    const int h = Pixels(54.f);
                     m_loader->Thumbs(r.file, f.path, f.info, h * 2, h, { { std::min<int64_t>(500'000, f.info.DurationUs() / 3), 0, true } }, false);
                 }
                 if (m_req.tool == EditorTool::AudioVisualizer && r.file == 0 && f.ready)
@@ -311,9 +282,9 @@ namespace sd::mediatools
                 if (r.frame.w <= 0)
                     break;
                 if (m_req.tool == EditorTool::JoinVideos)
-                    f.joinThumb = { std::move(r.frame), nullptr, r.us };
+                    f.joinThumb = { std::move(r.frame), r.us };
                 else if (r.file == m_current)
-                    m_thumbs[r.key] = { std::move(r.frame), nullptr, r.us };
+                    m_thumbs[r.key] = { std::move(r.frame), r.us };
                 break;
             case LoadResult::Kind::Preview:
                 if (r.file == m_current)
@@ -322,9 +293,9 @@ namespace sd::mediatools
                     if (r.frame.w > 0 && r.key >= m_previewShown)
                     {
                         m_previewShown = r.key;
-                        m_preview = { std::move(r.frame), nullptr, r.us };
+                        m_preview = { std::move(r.frame), r.us };
                         if (m_req.tool == EditorTool::RedactVideo)
-                            m_blur = { Downscale(m_preview.frame, 24), nullptr, r.us };
+                            m_blur = { Downscale(*m_preview.frame, 24), r.us };
                     }
                     if (m_previewWanted)
                         RequestPreview();
@@ -341,10 +312,10 @@ namespace sd::mediatools
         }
         if (rebuild)
             Rebuild();
-        Invalidate();
+        m_host.Redraw();
     }
 
-    Frame EditorWindow::Downscale(const Frame& frame, int target)
+    Frame MediaView::Downscale(const Frame& frame, int target)
     {
         // Box-average to about `target` pixels across: drawn back up with linear filtering it reads as
         // a strong blur, close enough to what the redaction will look like.
@@ -373,7 +344,7 @@ namespace sd::mediatools
         return out;
     }
 
-    void EditorWindow::FileReady()
+    void MediaView::FileReady()
     {
         auto& f = Cur();
         m_thumbs.clear();
@@ -386,7 +357,7 @@ namespace sd::mediatools
         if (!f.ready)
         {
             Rebuild();
-            Invalidate();
+            m_host.Redraw();
             return;
         }
         m_view.durationUs = f.info.DurationUs();
@@ -396,7 +367,7 @@ namespace sd::mediatools
         if (Video())
         {
             const double aspect = f.info.height > 0 ? f.info.width * f.info.sar / f.info.height : 16.0 / 9;
-            m_thumbH = MulDiv(static_cast<int>(kFilmH), static_cast<int>(Dpi()), 96);
+            m_thumbH = Pixels(kFilmH);
             m_thumbW = std::clamp(static_cast<int>(std::lround(m_thumbH * aspect)), m_thumbH / 2, m_thumbH * 3);
             RequestThumbs();
             RequestPreview();
@@ -406,26 +377,26 @@ namespace sd::mediatools
         if (m_req.tool == EditorTool::BleepAudio || m_req.tool == EditorTool::RedactVideo || m_req.tool == EditorTool::SaveFrames)
             m_selected = -1;
         Rebuild();
-        Invalidate();
+        m_host.Redraw();
     }
 
-    void EditorWindow::ShowFile(int index)
+    void MediaView::ShowFile(int index)
     {
         StopPlay();
         CancelEdit();
         m_current = std::clamp(index, 0, static_cast<int>(m_files.size()) - 1);
-        SetWindowTextW(Hwnd(), WindowTitle().c_str());
+        m_host.SetTitle(Title());
         FileReady();
     }
 
-    std::wstring EditorWindow::WindowTitle() const
+    std::wstring MediaView::Title() const
     {
         // "demo-cut.mov · Video editor": the tool is on its tab.
         const std::wstring kind = Video() ? L"Video editor" : L"Audio editor";
         return m_files.empty() || Cur().name.empty() ? kind : Cur().name + L" \u00B7 " + kind;
     }
 
-    void EditorWindow::RequestWaveform(int index)
+    void MediaView::RequestWaveform(int index)
     {
         auto& f = m_files[static_cast<size_t>(index)];
         if (!f.ready || f.waveRequested || !m_loader)
@@ -434,7 +405,7 @@ namespace sd::mediatools
         m_loader->Waveform(index, f.path, f.info.DurationUs());
     }
 
-    void EditorWindow::RequestPreview()
+    void MediaView::RequestPreview()
     {
         if (!Video() || !HasTimeline() || !Cur().ready || !m_loader)
             return;
@@ -446,19 +417,19 @@ namespace sd::mediatools
         }
         m_previewWanted = false;
         m_previewInFlight = true;
-        const float scale = static_cast<float>(Dpi()) / 96.f;
+        const float scale = m_host.Scale();
         const int maxW = std::clamp(static_cast<int>(m_rcStage.w * scale), 64, 2560);
         const int maxH = std::clamp(static_cast<int>(m_rcStage.h * scale), 64, 1600);
         m_loader->Preview(m_current, Cur().path, Cur().info, m_playhead, maxW, maxH, ++m_previewSerial);
     }
 
-    EditorWindow::Strip EditorWindow::StripNow() const
+    MediaView::Strip MediaView::StripNow() const
     {
         Strip s;
         const int64_t dur = Duration();
         if (dur <= 0 || m_thumbW <= 0 || m_rcTrack.w <= 0)
             return s;
-        const float thumbDip = std::max(24.f, static_cast<float>(m_thumbW) * 96.f / static_cast<float>(Dpi()));
+        const float thumbDip = std::max(24.f, static_cast<float>(m_thumbW) / m_host.Scale());
         const int fitSlots = FilmstripSlots(m_rcTrack.w, thumbDip);
         const double zoom = m_view.usPerPx > 0 ? m_view.FitUsPerPx() / m_view.usPerPx : 1.0;
         s.level = std::clamp(static_cast<int>(std::floor(std::log2(std::max(1.0, zoom)) + 1e-9)), 0, 16);
@@ -470,12 +441,12 @@ namespace sd::mediatools
         return s;
     }
 
-    int64_t EditorWindow::SlotTime(const Strip& s, int64_t slot) const
+    int64_t MediaView::SlotTime(const Strip& s, int64_t slot) const
     {
         return std::min(LastFrameTime(Fps(), Duration()), static_cast<int64_t>((static_cast<double>(slot) + 0.5) * s.slotUs));
     }
 
-    void EditorWindow::RequestThumbs()
+    void MediaView::RequestThumbs()
     {
         if (!Video() || !HasTimeline() || !Cur().ready || !m_loader)
             return;
@@ -501,7 +472,7 @@ namespace sd::mediatools
 
     // ---- Moving through the files and finishing --------------------------------------------------------
 
-    void EditorWindow::Advance(bool skip)
+    void MediaView::Advance(bool skip)
     {
         StopPlay();
         CancelEdit();
@@ -527,7 +498,7 @@ namespace sd::mediatools
         Finish();
     }
 
-    void EditorWindow::Finish()
+    void MediaView::Finish()
     {
         // The recipe's own params hold for its own tool; another tool from the tool bar starts clean.
         nlohmann::json params = m_req.params.is_object() && m_req.tool == m_startTool ? m_req.params : nlohmann::json::object();
@@ -559,7 +530,7 @@ namespace sd::mediatools
                     files.push_back(f.path);
         }
         auto done = std::move(m_done);
-        ShowWindow(Hwnd(), SW_HIDE);
+        m_host.Hide();
         if (!files.empty() && done)
         {
             log::Info(L"media editor: {} confirmed for {} file(s)", m_req.title, files.size());
@@ -570,9 +541,9 @@ namespace sd::mediatools
 
     // ---- Layout and controls ------------------------------------------------------------------------------
 
-    RectF EditorWindow::TimelineRect() const { return { m_rcRuler.x, m_rcRuler.y, m_rcRuler.w, m_rcTrack.Bottom() - m_rcRuler.y }; }
+    RectF MediaView::TimelineRect() const { return { m_rcRuler.x, m_rcRuler.y, m_rcRuler.w, m_rcTrack.Bottom() - m_rcRuler.y }; }
 
-    void EditorWindow::Layout()
+    void MediaView::Layout()
     {
         const float W = std::max(m_w, 400.f), H = std::max(m_h, 300.f);
         m_rcHeader = { 0, 0, W, kHeaderH };
@@ -611,7 +582,7 @@ namespace sd::mediatools
         }
     }
 
-    void EditorWindow::Rebuild()
+    void MediaView::Rebuild()
     {
         m_controls.clear();
         m_texts.clear();
@@ -626,10 +597,10 @@ namespace sd::mediatools
             m_focus = 0;
         if (m_editId && !ControlById(m_editId))
             m_editId = 0;
-        Invalidate();
+        m_host.Redraw();
     }
 
-    void EditorWindow::BuildToolBar()
+    void MediaView::BuildToolBar()
     {
         const auto tools = SiblingTools(m_req.tool);
         const RectF& h = m_rcHeader;
@@ -642,7 +613,7 @@ namespace sd::mediatools
             c.kind = ui::Control::Kind::Tab;
             c.text = ToolName(tool);
             c.icon = ToolIcon(tool);
-            const float w = chrome::TabWidth(TextWidth(c.text, 12.f, DWRITE_FONT_WEIGHT_SEMI_BOLD));
+            const float w = chrome::TabWidth(P().TextWidth(c.text, kit::LineFont(12.f, true)));
             c.rect = { x, h.y + (h.h - chrome::kTabHeight) / 2, w, chrome::kTabHeight };
             c.on = tool == m_req.tool;
             c.tip = std::format(L"{} (Ctrl+{})", ToolTitle(tool), i + 1);
@@ -658,7 +629,7 @@ namespace sd::mediatools
         m_toolBarRight = x + 14;
     }
 
-    void EditorWindow::SwitchTool(EditorTool tool)
+    void MediaView::SwitchTool(EditorTool tool)
     {
         if (tool == m_req.tool || IsVideoTool(tool) != Video())
             return;
@@ -670,7 +641,7 @@ namespace sd::mediatools
         const bool wasPerFile = PerFile();
         m_req.tool = tool;
         m_req.title = ToolTitle(tool);
-        SetWindowTextW(Hwnd(), WindowTitle().c_str());
+        m_host.SetTitle(Title());
         if (HasTimeline() && !m_playback)
             m_playback = std::make_unique<Playback>(m_req.ffmpeg, &m_temp);
         // A fresh pass through the files; choices made so far stay (a trim range is still there on
@@ -691,7 +662,7 @@ namespace sd::mediatools
             if (tool == EditorTool::JoinVideos && f.ready && !f.joinThumbRequested)
             {
                 f.joinThumbRequested = true;
-                const int th = MulDiv(54, static_cast<int>(Dpi()), 96);
+                const int th = Pixels(54.f);
                 m_loader->Thumbs(i, f.path, f.info, th * 2, th, { { std::min<int64_t>(500'000, f.info.DurationUs() / 3), 0, true } }, false);
             }
         }
@@ -711,7 +682,7 @@ namespace sd::mediatools
         log::Info(L"media editor: switched to {}", m_req.title);
     }
 
-    void EditorWindow::BuildTransport()
+    void MediaView::BuildTransport()
     {
         using K = ui::Control::Kind;
         const RectF& t = m_rcTransport;
@@ -762,7 +733,7 @@ namespace sd::mediatools
         icon(kIdFit, ui::icon::Fit, L"Show the whole clip (0)", [this] { m_view.Fit(); ViewChanged(); Rebuild(); }, m_view.Zoomed());
     }
 
-    void EditorWindow::BuildFooter()
+    void MediaView::BuildFooter()
     {
         using K = ui::Control::Kind;
         const RectF& f = m_rcFooter;
@@ -772,7 +743,7 @@ namespace sd::mediatools
         primary.id = kIdPrimary;
         primary.kind = K::Primary;
         primary.text = PrimaryLabel();
-        const float pw = std::max(112.f, m_painter.TextWidth(primary.text, ui::Font::BodyStrong) + 40);
+        const float pw = std::max(112.f, ui::Painter(P()).TextWidth(primary.text, ui::Font::BodyStrong) + 40);
         primary.rect = { right - pw, y, pw, 34 };
         primary.enabled = PrimaryEnabled();
         primary.tip = L"Enter";
@@ -804,7 +775,7 @@ namespace sd::mediatools
         }
     }
 
-    const ui::Control* EditorWindow::ControlById(int id) const
+    const ui::Control* MediaView::ControlById(int id) const
     {
         for (const auto& c : m_controls)
             if (c.id == id)
@@ -812,7 +783,7 @@ namespace sd::mediatools
         return nullptr;
     }
 
-    int EditorWindow::ControlAt(float x, float y) const
+    int MediaView::ControlAt(float x, float y) const
     {
         for (auto it = m_controls.rbegin(); it != m_controls.rend(); ++it)
         {
@@ -826,47 +797,29 @@ namespace sd::mediatools
 
     // ---- Painting -----------------------------------------------------------------------------------------
 
-    void EditorWindow::DropBitmaps()
+    const sd::Painter::Picture* MediaView::PictureOf(Picture& picture)
     {
-        m_preview.bitmap.Reset();
-        m_blur.bitmap.Reset();
-        m_imagePicture.bitmap.Reset();
-        for (auto& [key, t] : m_thumbs)
-            t.bitmap.Reset();
-        for (auto& f : m_files)
-            f.joinThumb.bitmap.Reset();
+        if (!picture.drawn && picture.W() > 0)
+            picture.drawn = P().MakePicture(sd::Painter::Source{ static_cast<unsigned>(picture.W()), static_cast<unsigned>(picture.H()), [frame = picture.frame](uint32_t* to) {
+                                                                    for (const uint32_t pixel : frame->bgra)
+                                                                        *to++ = pixel | 0xFF000000u;   // frames are shown without alpha
+                                                                } });
+        return picture.drawn && P().CanDraw(*picture.drawn) ? picture.drawn.get() : nullptr;
     }
 
-    ID2D1Bitmap* EditorWindow::BitmapOf(Picture& picture)
+    void MediaView::DrawCover(const sd::Painter::Picture* picture, const RectF& slot)
     {
-        if (!picture.bitmap && picture.frame.w > 0 && Target())
-            Target()->CreateBitmap(D2D1::SizeU(static_cast<UINT32>(picture.frame.w), static_cast<UINT32>(picture.frame.h)), picture.frame.bgra.data(),
-                               static_cast<UINT32>(picture.frame.w) * 4,
-                               D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE)), &picture.bitmap);
-        return picture.bitmap.Get();
-    }
-
-    void EditorWindow::DrawCover(ui::Painter& p, ID2D1Bitmap* bitmap, const RectF& slot, float opacity)
-    {
-        if (!bitmap || slot.w <= 0 || slot.h <= 0)
+        if (!picture || slot.w <= 0 || slot.h <= 0)
             return;
-        const auto size = bitmap->GetPixelSize();
-        const float bw = static_cast<float>(size.width), bh = static_cast<float>(size.height);
+        const float bw = static_cast<float>(picture->Pixels().w), bh = static_cast<float>(picture->Pixels().h);
         const float scale = std::max(slot.w / bw, slot.h / bh);
         const float sw = slot.w / scale, sh = slot.h / scale;
-        const D2D1_RECT_F src{ (bw - sw) / 2, (bh - sh) / 2, (bw + sw) / 2, (bh + sh) / 2 };
-        p.Rt()->DrawBitmap(bitmap, ui::ToD2D(slot), opacity, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, src);
+        P().StretchPart(*picture, { (bw - sw) / 2, (bh - sh) / 2, (bw + sw) / 2, (bh + sh) / 2 }, ui::ToD2D(slot));
     }
 
-    void EditorWindow::Paint(ID2D1RenderTarget* rt, D2D1_SIZE_F)
+    void MediaView::Paint(D2D1_SIZE_F)
     {
-        if (m_device != DeviceGeneration())
-        {
-            DropBitmaps();
-            m_device = DeviceGeneration();
-        }
-        auto& p = m_painter;
-        p.Begin(rt, Theme(), m_device);
+        ui::Painter p(P());
         PaintHeader(p);
         // The picture's well above the timeline, which sits on the panel's surface (the kit's editor).
         {
@@ -882,7 +835,7 @@ namespace sd::mediatools
             else
                 p.Fill(left, Theme().stage);
         }
-        DrawSidePanel(ui::ToD2D(m_rcPanel), ToolName(m_req.tool));
+        kit::DrawSidePanel(P(), Theme(), ui::ToD2D(m_rcPanel), ToolName(m_req.tool));
         if (m_req.tool == EditorTool::JoinVideos)
             PaintJoinList(p);
         else if (m_req.tool == EditorTool::AudioVisualizer)
@@ -907,7 +860,7 @@ namespace sd::mediatools
             ui::DrawState s;
             s.hover = m_hover == c.id && c.enabled;
             s.pressed = m_pressed == c.id && m_hover == c.id;
-            s.focused = m_focus == c.id && GetFocus() == Hwnd();
+            s.focused = m_focus == c.id && m_host.HasFocus();
             s.invalid = m_invalidId == c.id;
             if (m_editId == c.id)
             {
@@ -919,20 +872,20 @@ namespace sd::mediatools
         }
     }
 
-    // The frame's control kit draws the controls; the labels, the field's text and caret, and the
+    // The control kit draws the controls; the labels, the field's text and caret, and the
     // list rows are this editor's own.
-    void EditorWindow::DrawControl(ui::Painter& p, const ui::Control& c, const ui::DrawState& s)
+    void MediaView::DrawControl(ui::Painter& p, const ui::Control& c, const ui::DrawState& s)
     {
         using Kind = ui::Control::Kind;
         const auto& k = Theme();
-        const float a = c.enabled ? 1.f : kDisabledAlpha;
-        const ControlState state{ c.enabled, s.hover, s.pressed, s.focused };
+        const float a = c.enabled ? 1.f : kit::kDisabledAlpha;
+        const kit::ControlState state{ c.enabled, s.hover, s.pressed, s.focused };
         const wchar_t glyph = c.glyph ? c.glyph[0] : 0;
         switch (c.kind)
         {
         case Kind::Button:
         case Kind::Primary:
-            DrawButton(ui::ToD2D(c.rect), c.text, glyph, c.kind == Kind::Primary, state);
+            kit::DrawButton(P(), Theme(), ui::ToD2D(c.rect), c.text, glyph, c.kind == Kind::Primary, state);
             break;
         case Kind::Icon:
             if (c.id == kIdPlay)
@@ -943,19 +896,19 @@ namespace sd::mediatools
                 p.Fill(round, theme::WithAlpha(s.pressed ? k.accent : s.hover ? k.accentHover : k.accent, a), d / 2);
                 p.Text(c.glyph ? c.glyph : L"", round, ui::Font::Icon, theme::WithAlpha(k.onAccent, a), 1);
                 if (s.focused)
-                    DrawFocusRing(ui::ToD2D(round), d / 2);
+                    kit::DrawFocusRing(P(), Theme(), ui::ToD2D(round), d / 2);
             }
             else
-                DrawIconButton(ui::ToD2D(c.rect), glyph, c.on, state);
+                kit::DrawIconButton(P(), Theme(), ui::ToD2D(c.rect), glyph, c.on, state);
             break;
         case Kind::Segment:
-            DrawSegment(ui::ToD2D(c.rect), c.text, c.on, static_cast<Part>(c.part), state);
+            kit::DrawSegment(P(), Theme(), ui::ToD2D(c.rect), c.text, c.on, static_cast<kit::Part>(c.part), state);
             break;
         case Kind::Chip:
-            DrawChip(ui::ToD2D(c.rect), c.text, c.on, state);
+            kit::DrawChip(P(), Theme(), ui::ToD2D(c.rect), c.text, c.on, state);
             break;
         case Kind::Tab:
-            DrawToolTab(ui::ToD2D(c.rect), c.icon, c.text, c.on, state);
+            kit::DrawToolTab(P(), Theme(), ui::ToD2D(c.rect), c.icon, c.text, c.on, state);
             break;
         case Kind::Toggle:
         {
@@ -963,7 +916,7 @@ namespace sd::mediatools
             const float labelHeight = p.ParagraphHeight(c.text, c.rect.w - 84, ui::Font::Body);
             p.Paragraph(c.text, { c.rect.x, c.rect.y + std::max(0.f, (c.rect.h - labelHeight) / 2), c.rect.w - 84, c.rect.h }, ui::Font::Body,
                         theme::WithAlpha(k.text, a));
-            DrawToggle(ui::ToD2D({ c.rect.Right() - 84, c.rect.y, 84, c.rect.h }), c.on, state);
+            kit::DrawToggle(P(), Theme(), ui::ToD2D({ c.rect.Right() - 84, c.rect.y, 84, c.rect.h }), c.on, state);
             break;
         }
         case Kind::Field:
@@ -975,7 +928,7 @@ namespace sd::mediatools
                 box = { c.rect.x + 64, c.rect.y, c.rect.w - 64, c.rect.h };
             }
             const bool editing = s.editText != nullptr;
-            DrawField(ui::ToD2D(box), editing, s.invalid, state);
+            kit::DrawField(P(), Theme(), ui::ToD2D(box), editing, s.invalid, state);
             const std::wstring& text = editing ? *s.editText : c.text;
             const RectF inner{ box.x + 10, box.y, box.w - 20, box.h };
             if (editing && s.selectAll && !text.empty())
@@ -991,31 +944,31 @@ namespace sd::mediatools
         case Kind::Slider:
             p.Text(c.text, { c.rect.x, c.rect.y, c.rect.w - 70, 20 }, ui::Font::Body, theme::WithAlpha(k.text, a));
             p.Text(c.detail, { c.rect.Right() - 70, c.rect.y, 70, 20 }, ui::Font::Number, theme::WithAlpha(k.textDim, a), 2);
-            DrawSlider(D2D1::RectF(c.rect.x + 7, c.rect.y + 30, c.rect.Right() - 7, c.rect.y + 34), static_cast<float>(c.value), 0.f, state);
+            kit::DrawSlider(P(), Theme(), D2D1_RECT_F{ c.rect.x + 7, c.rect.y + 30, c.rect.Right() - 7, c.rect.y + 34 }, static_cast<float>(c.value), 0.f, state);
             break;
         case Kind::Row:
         {
             if (c.on)
-                p.Fill(c.rect, k.accentSoft, kControlRadius);
+                p.Fill(c.rect, k.accentSoft, kit::kControlRadius);
             else if (s.hover)
-                p.Fill(c.rect, k.controlHover, kControlRadius);
+                p.Fill(c.rect, k.controlHover, kit::kControlRadius);
             if (c.on)
                 p.Fill({ c.rect.x, c.rect.y + 8, 3, c.rect.h - 16 }, k.accent, 1.5f);
             const float detailW = c.detail.empty() ? 0.f : std::min(c.rect.w * 0.6f, p.TextWidth(c.detail, ui::Font::Number) + 4);
             p.Text(c.text, { c.rect.x + 12, c.rect.y, c.rect.w - 24 - detailW - 8, c.rect.h }, ui::Font::Body, k.text);
             p.Text(c.detail, { c.rect.Right() - 12 - detailW, c.rect.y, detailW, c.rect.h }, ui::Font::Number, k.textDim, 2);
             if (s.focused)
-                DrawFocusRing(ui::ToD2D(c.rect), kControlRadius);
+                kit::DrawFocusRing(P(), Theme(), ui::ToD2D(c.rect), kit::kControlRadius);
             break;
         }
         }
     }
 
-    void EditorWindow::PaintHeader(ui::Painter& p)
+    void MediaView::PaintHeader(ui::Painter& p)
     {
         const auto& f = Cur();
         const RectF& h = m_rcHeader;
-        DrawToolBar(ui::ToD2D(h));
+        kit::DrawToolBar(P(), Theme(), ui::ToD2D(h));
         // The tool bar's tabs are on the left (controls); the file's details follow them.
         std::wstring sub;
         if (m_req.tool == EditorTool::JoinVideos)
@@ -1045,7 +998,7 @@ namespace sd::mediatools
         p.Text(sub, { m_toolBarRight, h.y, std::max(0.f, right - m_toolBarRight), h.h }, ui::Font::Small, Theme().textDim);
     }
 
-    PreviewMap EditorWindow::StageMap() const
+    PreviewMap MediaView::StageMap() const
     {
         const auto& f = Cur();
         PreviewMap map;
@@ -1057,7 +1010,7 @@ namespace sd::mediatools
         return map;
     }
 
-    void EditorWindow::PaintStage(ui::Painter& p)
+    void MediaView::PaintStage(ui::Painter& p)
     {
         const auto& f = Cur();
         p.Fill(m_rcStage, Theme().stage, 8);
@@ -1077,19 +1030,19 @@ namespace sd::mediatools
         }
         const auto map = StageMap();
         const D2D1_RECT_F shown = ui::ToD2D(map.shown);
-        if (ID2D1Bitmap* bmp = BitmapOf(m_preview))
-            Target()->DrawBitmap(bmp, shown, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        if (const sd::Painter::Picture* bmp = PictureOf(m_preview))
+            P().DrawPicture(*bmp, shown, 1.f);
         else
         {
-            p.Fill(map.shown, D2D1::ColorF(0, 0, 0, 1));
+            p.Fill(map.shown, D2D1_COLOR_F{ 0, 0, 0, 1 });
             // Until the exact frame arrives, the nearest thumbnail stands in.
             Picture* best = nullptr;
             for (auto& [key, t] : m_thumbs)
                 if (!best || std::llabs(t.us - m_playhead) < std::llabs(best->us - m_playhead))
                     best = &t;
             if (best)
-                if (ID2D1Bitmap* bmp = BitmapOf(*best))
-                    Target()->DrawBitmap(bmp, shown, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+                if (const sd::Painter::Picture* bmp = PictureOf(*best))
+                    P().DrawPicture(*bmp, shown, 1.f);
         }
         if (m_req.tool == EditorTool::CropVideo)
             PaintCropOverlay(p, map);
@@ -1097,7 +1050,7 @@ namespace sd::mediatools
             PaintAreas(p, map);
     }
 
-    void EditorWindow::Handles(ui::Painter& p, const RectF& r, bool edges)
+    void MediaView::Handles(ui::Painter& p, const RectF& r, bool edges)
     {
         const float s = 9;
         const D2D1_POINT_2F pts[8] = { { r.x, r.y }, { r.Right(), r.y }, { r.Right(), r.Bottom() }, { r.x, r.Bottom() },
@@ -1105,14 +1058,14 @@ namespace sd::mediatools
         for (int i = 0; i < (edges ? 8 : 4); ++i)
         {
             const RectF h{ pts[i].x - s / 2, pts[i].y - s / 2, s, s };
-            p.Fill(h, D2D1::ColorF(1, 1, 1, 1), 2);
-            p.Stroke(h, D2D1::ColorF(0, 0, 0, 0.55f), 1.f, 2);
+            p.Fill(h, D2D1_COLOR_F{ 1, 1, 1, 1 }, 2);
+            p.Stroke(h, D2D1_COLOR_F{ 0, 0, 0, 0.55f }, 1.f, 2);
         }
     }
 
     // ---- Timeline -------------------------------------------------------------------------------------------
 
-    void EditorWindow::PaintTimeline(ui::Painter& p)
+    void MediaView::PaintTimeline(ui::Painter& p)
     {
         const auto& f = Cur();
         const RectF& ruler = m_rcRuler;
@@ -1127,7 +1080,7 @@ namespace sd::mediatools
         // Ruler: labelled ticks at a round step, minor ticks between.
         const int64_t step = TickStepUs(m_view.usPerPx, 92);
         const int64_t minor = step / 5 >= 1000 ? step / 5 : step;
-        Target()->PushAxisAlignedClip(ui::ToD2D(ruler), D2D1_ANTIALIAS_MODE_ALIASED);
+        P().Clip(ui::ToD2D(ruler));
         for (int64_t t = (m_view.startUs / minor) * minor; t <= m_view.EndUs(); t += minor)
         {
             const float x = TX(t);
@@ -1136,15 +1089,15 @@ namespace sd::mediatools
             if (major)
                 p.Text(FormatRulerLabel(t, step), { x + 4, ruler.y, 90, ruler.h - 6 }, ui::Font::Small, Theme().textDim);
         }
-        Target()->PopAxisAlignedClip();
+        P().Unclip();
 
-        Target()->PushAxisAlignedClip(ui::ToD2D(track), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+        P().ClipTo(ui::ToD2D(track));
         if (UsesWaveform())
             PaintWaveform(p);
         else
             PaintFilmstrip(p);
         PaintTrackOverlay(p);
-        Target()->PopAxisAlignedClip();
+        P().Unclip();
 
         // Hover line and playhead.
         if (m_hoverX >= track.x && m_hoverX <= track.Right() && m_drag == Drag::None)
@@ -1170,7 +1123,7 @@ namespace sd::mediatools
         }
     }
 
-    void EditorWindow::PaintFilmstrip(ui::Painter& p)
+    void MediaView::PaintFilmstrip(ui::Painter& p)
     {
         const auto s = StripNow();
         if (!s.valid)
@@ -1190,13 +1143,13 @@ namespace sd::mediatools
                     pic = &it->second;
             }
             if (pic)
-                DrawCover(p, BitmapOf(*pic), slot);
+                DrawCover(PictureOf(*pic), slot);
             else
                 p.Fill(slot.Inset(1), WithAlpha(Theme().text, 0.04f));
         }
     }
 
-    void EditorWindow::PaintWaveform(ui::Painter& p)
+    void MediaView::PaintWaveform(ui::Painter& p)
     {
         const auto& f = Cur();
         const RectF& track = m_rcTrack;
@@ -1211,10 +1164,6 @@ namespace sd::mediatools
         const float mid = track.y + track.h / 2, amp = track.h / 2 - 8;
         const float gain = std::clamp(0.92f / std::max(0.01f, f.peaks->Peak()), 1.f, 8.f);
         p.Line(track.x, mid, track.Right(), mid, WithAlpha(Theme().text, 0.12f));
-        ComPtr<ID2D1PathGeometry> path;
-        ComPtr<ID2D1GeometrySink> sink;
-        if (FAILED(Factory()->CreatePathGeometry(&path)) || FAILED(path->Open(&sink)))
-            return;
         const int cols = static_cast<int>(std::ceil(track.w));
         std::vector<std::pair<float, float>> env(static_cast<size_t>(cols));
         for (int i = 0; i < cols; ++i)
@@ -1222,29 +1171,30 @@ namespace sd::mediatools
             const auto [lo, hi] = f.peaks->Span(m_view.TimeAt(i), m_view.TimeAt(i + 1));
             env[static_cast<size_t>(i)] = { std::max(0.6f, hi * gain * amp), std::max(0.6f, -lo * gain * amp) };
         }
-        sink->BeginFigure({ track.x, mid }, D2D1_FIGURE_BEGIN_FILLED);
+        sd::Painter::Figure outline{ { track.x, mid } };
         for (int i = 0; i < cols; ++i)
-            sink->AddLine({ track.x + i + 0.5f, mid - std::min(env[static_cast<size_t>(i)].first, amp + 6) });
+            outline.segments.push_back({ .to = { track.x + i + 0.5f, mid - std::min(env[static_cast<size_t>(i)].first, amp + 6) } });
         for (int i = cols - 1; i >= 0; --i)
-            sink->AddLine({ track.x + i + 0.5f, mid + std::min(env[static_cast<size_t>(i)].second, amp + 6) });
-        sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-        sink->Close();
+            outline.segments.push_back({ .to = { track.x + i + 0.5f, mid + std::min(env[static_cast<size_t>(i)].second, amp + 6) } });
+        const auto shape = P().MakeShape({ &outline, 1 });
+        if (!shape)
+            return;
         // Tools colour the waveform by range: the kept part of a trim, the bleeped parts.
         const auto ranges = EditableRanges();
         const bool keep = m_req.tool == EditorTool::TrimAudio;
-        Target()->FillGeometry(path.Get(), p.Brush(keep ? WithAlpha(Theme().text, 0.28f) : m_req.tool == EditorTool::BleepAudio ? Theme().textDim : Theme().accent));
+        P().FillShape(*shape, keep ? WithAlpha(Theme().text, 0.28f) : m_req.tool == EditorTool::BleepAudio ? Theme().textDim : Theme().accent, 1.f);
         for (const auto& r : ranges)
         {
             const float x0 = std::max(track.x, TX(r.start)), x1 = std::min(track.Right(), TX(r.end));
             if (x1 <= x0)
                 continue;
-            Target()->PushAxisAlignedClip(D2D1::RectF(x0, track.y, x1, track.Bottom()), D2D1_ANTIALIAS_MODE_ALIASED);
-            Target()->FillGeometry(path.Get(), p.Brush(keep ? Theme().accent : Theme().danger));
-            Target()->PopAxisAlignedClip();
+            P().Clip(D2D1_RECT_F{ x0, track.y, x1, track.Bottom() });
+            P().FillShape(*shape, keep ? Theme().accent : Theme().danger, 1.f);
+            P().Unclip();
         }
     }
 
-    void EditorWindow::SetPlayhead(int64_t us, bool follow)
+    void MediaView::SetPlayhead(int64_t us, bool follow)
     {
         if (!Cur().ready)
             return;
@@ -1266,10 +1216,10 @@ namespace sd::mediatools
             RequestPreview();
             Rebuild();
         }
-        Invalidate();
+        m_host.Redraw();
     }
 
-    void EditorWindow::ZoomBy(double factor, double x)
+    void MediaView::ZoomBy(double factor, double x)
     {
         if (!Cur().ready)
             return;
@@ -1278,16 +1228,16 @@ namespace sd::mediatools
         Rebuild();
     }
 
-    void EditorWindow::ViewChanged()
+    void MediaView::ViewChanged()
     {
-        if (Hwnd() && Video())
-            SetTimer(Hwnd(), kTimerThumbs, 120, nullptr);
-        Invalidate();
+        if (Video())
+            m_host.StartTimer(kTimerThumbs, 120);
+        m_host.Redraw();
     }
 
     // ---- Input --------------------------------------------------------------------------------------------
 
-    void EditorWindow::OnMouseDown(float x, float y, bool doubleClick)
+    void MediaView::OnMouseDown(float x, float y, bool doubleClick)
     {
         if (m_editId)
         {
@@ -1296,8 +1246,8 @@ namespace sd::mediatools
             {
                 m_editAll = doubleClick;
                 const float textX = c->rect.x + (c->detail.empty() ? 0.f : 64.f) + 10;
-                m_editCaret = m_painter.CharAt(m_editText, x - textX, ui::Font::Number);
-                Invalidate();
+                m_editCaret = ui::Painter(P()).CharAt(m_editText, x - textX, ui::Font::Number);
+                m_host.Redraw();
                 return;
             }
             if (!CommitEdit(false))
@@ -1324,7 +1274,7 @@ namespace sd::mediatools
                 const auto slide = c->slide;   // sliding rebuilds the controls
                 slide(std::clamp((x - c->rect.x - 7) / std::max(1.f, c->rect.w - 14), 0.f, 1.f));
             }
-            Invalidate();
+            m_host.Redraw();
             return;
         }
         m_focus = 0;   // a click on the timeline or the picture gives the keys back to them
@@ -1358,10 +1308,10 @@ namespace sd::mediatools
         }
         if ((m_rcStage.Contains(x, y) || m_rcList.Contains(x, y)) && StageMouseDown(x, y))
             return;
-        Invalidate();
+        m_host.Redraw();
     }
 
-    void EditorWindow::OnMouseMove(float x, float y)
+    void MediaView::OnMouseMove(float x, float y)
     {
         if (m_drag == Drag::None || m_drag == Drag::Pressed)
         {
@@ -1371,13 +1321,13 @@ namespace sd::mediatools
             {
                 m_hover = hover;
                 m_hoverX = hoverX;
-                Invalidate();
+                m_host.Redraw();
             }
             return;
         }
         if (std::abs(x - m_downX) > 3 || std::abs(y - m_downY) > 3)
             m_dragMoved = true;
-        SetCursor(LoadCursorW(nullptr, CursorAt(x, y)));
+        m_host.ShowCursor(CursorAt(x, y));
         switch (m_drag)
         {
         case Drag::Slider:
@@ -1405,10 +1355,10 @@ namespace sd::mediatools
             DragTo(x, y);
             break;
         }
-        Invalidate();
+        m_host.Redraw();
     }
 
-    void EditorWindow::OnMouseUp(float x, float y)
+    void MediaView::OnMouseUp(float x, float y)
     {
         if (m_drag == Drag::Pressed)
         {
@@ -1421,7 +1371,7 @@ namespace sd::mediatools
                     const auto click = c->click;   // the click may rebuild the controls
                     click();
                 }
-            Invalidate();
+            m_host.Redraw();
             return;
         }
         if (m_drag != Drag::None)
@@ -1429,9 +1379,9 @@ namespace sd::mediatools
         m_pressed = 0;
     }
 
-    void EditorWindow::OnWheel(float x, float y, int delta, bool horizontal)
+    void MediaView::OnWheel(float x, float y, int delta, bool horizontal)
     {
-        const bool shift = GetKeyState(VK_SHIFT) < 0;
+        const bool shift = m_held.shift;
         if (HasTimeline() && Cur().ready && (TimelineRect().Contains(x, y) || m_rcScroll.Contains(x, y)))
         {
             if (horizontal || shift)
@@ -1446,7 +1396,7 @@ namespace sd::mediatools
         if (m_rcList.Contains(x, y))
         {
             m_listScroll = std::max(0.f, m_listScroll - delta / 120.f * 60);
-            Invalidate();
+            m_host.Redraw();
             return;
         }
         if (const int id = ControlAt(x, y))
@@ -1457,15 +1407,15 @@ namespace sd::mediatools
             }
     }
 
-    void EditorWindow::Focus(int id)
+    void MediaView::Focus(int id)
     {
         m_focus = id;
         if (const auto* c = ControlById(id); c && c->kind == ui::Control::Kind::Field)
             StartEdit(*c);
-        Invalidate();
+        m_host.Redraw();
     }
 
-    void EditorWindow::MoveFocus(bool back)
+    void MediaView::MoveFocus(bool back)
     {
         // The timeline (id 0) is the first stop, then every enabled control in layout order.
         std::vector<int> order{ 0 };
@@ -1478,7 +1428,7 @@ namespace sd::mediatools
         Focus(order[i]);
     }
 
-    void EditorWindow::StartEdit(const ui::Control& c)
+    void MediaView::StartEdit(const ui::Control& c)
     {
         m_editId = c.id;
         m_focus = c.id;
@@ -1486,10 +1436,10 @@ namespace sd::mediatools
         m_editCaret = m_editText.size();
         m_editAll = true;
         m_invalidId = 0;
-        Invalidate();
+        m_host.Redraw();
     }
 
-    bool EditorWindow::CommitEdit(bool keepOnError)
+    bool MediaView::CommitEdit(bool keepOnError)
     {
         if (!m_editId)
             return true;
@@ -1500,14 +1450,14 @@ namespace sd::mediatools
         m_editId = 0;
         if (commit && !commit(text))
         {
-            MessageBeep(MB_OK);
+            m_host.Beep();
             if (keepOnError && ControlById(id))
             {
                 m_editId = id;
                 m_editText = text;
                 m_editAll = true;
                 m_invalidId = id;
-                Invalidate();
+                m_host.Redraw();
             }
             return false;
         }
@@ -1516,16 +1466,16 @@ namespace sd::mediatools
         return true;
     }
 
-    void EditorWindow::CancelEdit()
+    void MediaView::CancelEdit()
     {
         if (!m_editId)
             return;
         m_editId = 0;
         m_invalidId = 0;
-        Invalidate();
+        m_host.Redraw();
     }
 
-    void EditorWindow::OnChar(wchar_t ch)
+    void MediaView::OnChar(wchar_t ch)
     {
         if (!m_editId || ch < 32 || ch == 127)
             return;
@@ -1538,12 +1488,12 @@ namespace sd::mediatools
         if (m_editText.size() < 32)
             m_editText.insert(m_editCaret++, 1, ch);
         m_invalidId = 0;
-        Invalidate();
+        m_host.Redraw();
     }
 
-    bool EditorWindow::OnKey(UINT vk)
+    bool MediaView::OnKey(unsigned vk)
     {
-        const bool shift = GetKeyState(VK_SHIFT) < 0, ctrl = GetKeyState(VK_CONTROL) < 0;
+        const bool shift = m_held.shift, ctrl = m_held.ctrl;
         if (m_editId)
         {
             switch (vk)
@@ -1598,31 +1548,24 @@ namespace sd::mediatools
             case 'V':
                 if (!ctrl)
                     return false;
-                if (OpenClipboard(Hwnd()))
+                if (std::wstring pasted; m_host.PasteText(pasted))
                 {
-                    if (HANDLE data = GetClipboardData(CF_UNICODETEXT))
-                        if (const auto* text = static_cast<const wchar_t*>(GlobalLock(data)))
-                        {
-                            std::wstring pasted(text);
-                            GlobalUnlock(data);
-                            std::erase_if(pasted, [](wchar_t c) { return c < 32; });
-                            if (m_editAll)
-                            {
-                                m_editText.clear();
-                                m_editCaret = 0;
-                                m_editAll = false;
-                            }
-                            pasted = pasted.substr(0, 32 - std::min<size_t>(32, m_editText.size()));
-                            m_editText.insert(m_editCaret, pasted);
-                            m_editCaret += pasted.size();
-                        }
-                    CloseClipboard();
+                    std::erase_if(pasted, [](wchar_t c) { return c < 32; });
+                    if (m_editAll)
+                    {
+                        m_editText.clear();
+                        m_editCaret = 0;
+                        m_editAll = false;
+                    }
+                    pasted = pasted.substr(0, 32 - std::min<size_t>(32, m_editText.size()));
+                    m_editText.insert(m_editCaret, pasted);
+                    m_editCaret += pasted.size();
                 }
                 break;
             default:
-                return false;   // characters arrive as WM_CHAR
+                return false;   // characters arrive on their own (Char)
             }
-            Invalidate();
+            m_host.Redraw();
             return true;
         }
 
@@ -1723,7 +1666,7 @@ namespace sd::mediatools
         }
     }
 
-    void EditorWindow::EndDrag()
+    void MediaView::EndDrag()
     {
         const Drag was = m_drag;
         m_drag = Drag::None;
@@ -1731,8 +1674,7 @@ namespace sd::mediatools
         m_dragHandle = -1;
         m_pressed = 0;
         m_joinDropAt = -1;
-        if (GetCapture() == Hwnd())
-            ReleaseCapture();
+        m_host.Capture(false);
         ToolDragEnd(was);
         // Changes heard while playing: restart from where we are so they apply.
         if (m_playing && m_playback && (was == Drag::Edge || was == Drag::Body || was == Drag::NewRange || was == Drag::Slider))
@@ -1742,7 +1684,7 @@ namespace sd::mediatools
 
     // ---- Playback ------------------------------------------------------------------------------------------
 
-    void EditorWindow::TogglePlay(bool selectionOnly)
+    void MediaView::TogglePlay(bool selectionOnly)
     {
         if (m_playing)
         {
@@ -1773,7 +1715,7 @@ namespace sd::mediatools
         StartPlay(from, to);
     }
 
-    void EditorWindow::StartPlay(int64_t from, int64_t to)
+    void MediaView::StartPlay(int64_t from, int64_t to)
     {
         if (!m_playback || !Cur().ready)
             return;
@@ -1783,25 +1725,24 @@ namespace sd::mediatools
         if (!m_playing)
         {
             m_playing = true;
-            SetTimer(Hwnd(), kTimerPlay, 15, nullptr);
+            m_host.StartTimer(kTimerPlay, 15);
         }
         m_playEnd = to;
         Rebuild();
     }
 
-    void EditorWindow::StopPlay()
+    void MediaView::StopPlay()
     {
         if (!m_playing)
             return;
         m_playing = false;
         if (m_playback)
             m_playback->Stop();
-        if (Hwnd())
-            KillTimer(Hwnd(), kTimerPlay);
+        m_host.StopTimer(kTimerPlay);
         Rebuild();
     }
 
-    void EditorWindow::OnPlayTick()
+    void MediaView::OnPlayTick()
     {
         if (!m_playing || !m_playback)
             return;
@@ -1818,7 +1759,7 @@ namespace sd::mediatools
             StopPlay();
     }
 
-    void EditorWindow::PaintFooter(ui::Painter&)
+    void MediaView::PaintFooter(ui::Painter&)
     {
         // The hovered control's hint, else the keys for this tool.
         std::wstring hint;
@@ -1832,6 +1773,6 @@ namespace sd::mediatools
         for (const auto& c : m_controls)
             if (c.rect.y >= m_rcFooter.y)
                 right = std::min(right, c.rect.x);
-        DrawFooterBar(ui::ToD2D(m_rcFooter), hint, right);
+        kit::DrawFooterBar(P(), Theme(), ui::ToD2D(m_rcFooter), hint, right, -1.f);
     }
 }

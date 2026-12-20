@@ -99,6 +99,8 @@ add_library(shiftdrop_core STATIC
   src/Theme.cpp         # Windows' colours, fonts and bitmaps for what draws with Direct2D
   src/TempPath.cpp
   # The Win32 side of shared code, behind small seams (src/platform/*.h)
+  src/platform/win/AudioOutput.cpp
+  src/platform/win/PreviewPicture.cpp
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
   src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
@@ -258,6 +260,11 @@ add_library(shiftdrop_core STATIC
   # Video and audio tools: engines and the editor's pure maths; the editor window is in the app
   src/mediaeditor/EditorApi.cpp
   src/mediaeditor/EditorLayout.cpp
+  src/mediaeditor/EditorTools.cpp
+  src/mediaeditor/EditorUi.cpp
+  src/mediaeditor/MediaLoader.cpp
+  src/mediaeditor/MediaView.cpp   # the video and audio editor itself; its window is the platform's
+  src/mediaeditor/Playback.cpp
   src/mediaeditor/MediaProbe.cpp
   src/mediaeditor/MediaTools.cpp
   src/mediaeditor/MediaToolsModule.cpp
@@ -371,12 +378,8 @@ add_executable(ShiftDrop WIN32
   src/preview/PreviewCard.cpp
   src/inspect/InspectorWindow.cpp
   src/shelf/ShelfWindow.cpp
-  # The video and audio tools' timeline editor
-  src/mediaeditor/EditorUi.cpp
-  src/mediaeditor/EditorWindow.cpp
-  src/mediaeditor/EditorTools.cpp
-  src/mediaeditor/MediaLoader.cpp
-  src/mediaeditor/Playback.cpp
+  # The video and audio tools' timeline editor, its window
+  src/mediaeditor/MediaWindow.cpp
   src/canvas/EditorWindow.cpp
   src/canvas/SignaturePad.cpp   # draw or pick a signature, over the picture editor
   src/updates/UpdateController.cpp   # when to start the updater, the update window, the tray item
@@ -512,11 +515,7 @@ if(SHIFTDROP_TESTS)
     src/PanelWindow.cpp
     src/canvas/EditorWindow.cpp
     src/canvas/SignaturePad.cpp
-    src/mediaeditor/EditorTools.cpp
-    src/mediaeditor/EditorUi.cpp
-    src/mediaeditor/EditorWindow.cpp
-    src/mediaeditor/MediaLoader.cpp
-    src/mediaeditor/Playback.cpp
+    src/mediaeditor/MediaWindow.cpp
     src/pdf/PageEditors.cpp
     src/pdf/PageWindows.cpp
     src/shelf/ShelfWindow.cpp

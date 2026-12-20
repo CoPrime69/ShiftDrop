@@ -1,6 +1,6 @@
 #pragma once
-#include "EditorFrame.h"
 #include "audiotools/AudioTools.h"
+#include "canvas/EditorView.h"
 #include "mediaeditor/EditorApi.h"
 #include "mediaeditor/EditorLayout.h"
 #include "mediaeditor/EditorUi.h"
@@ -11,38 +11,80 @@
 #include "mediaeditor/Timeline.h"
 #include "videotools/VideoTools.h"
 
-#include <windows.h>
-#include <d2d1.h>
-#include <dwrite.h>
-#include <wrl/client.h>
-
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
-// The timeline editor: one Direct2D window for every video and audio tool that needs a choice first.
+// The timeline editor, on every platform, for every video and audio tool that needs a choice first.
 // A preview (the frame at the playhead, with crop and redaction boxes drawn on it) or a waveform, a
 // zoomable timeline with a filmstrip, range handles and markers, and the tool's options on the right.
 // Everything slow (probing, frames, the waveform, decoding sound) happens on MediaLoader / Playback
-// threads; the window only draws what has arrived. On the editors' frame (EditorFrame.h).
+// threads; the view only draws what has arrived. Its window is the platform's (MediaWindow.cpp on Windows).
 namespace sd::mediatools
 {
-    class EditorWindow final : public EditorFrame
+    // What a window does for the editor in it, besides what every window does.
+    class MediaHost : public canvas::ViewHost
     {
     public:
-        static void Open(HWND owner, EditorRequest request, EditorDone done);
-        EditorWindow(EditorRequest request, EditorDone done);   // use Open
-        ~EditorWindow() override;
+        // MediaView::Tick(timer) every `ms` until it is stopped; started again, it starts over.
+        virtual void StartTimer(int timer, unsigned ms) = 0;
+        virtual void StopTimer(int timer) = 0;
+        virtual void ShowCursor(canvas::CursorShape shape) = 0;   // now, while the mouse is held down
+        virtual bool HasFocus() const = 0;
+        virtual bool PasteText(std::wstring& text) = 0;
+        // `patterns`: "*.png;*.jpg"
+        virtual bool PickFiles(const std::wstring& title, const std::wstring& kind, const std::wstring& patterns, std::vector<std::wstring>& files) = 0;
+        virtual void Tell(const std::wstring& text) = 0;          // and waits until it is read
+        virtual void Beep() = 0;                                  // what was asked for can't be done
+        virtual void Hide() = 0;
+    };
+
+    // The window's size for a tool, and the smallest it can be (DIPs).
+    D2D1_SIZE_F MediaViewSize(EditorTool tool);
+    inline constexpr int kMediaMinWidth = 820, kMediaMinHeight = 540;
+
+    class MediaView final : public canvas::HostedView
+    {
+    public:
+        MediaView(EditorRequest request, EditorDone done, MediaHost& host);
+        ~MediaView() override;
+
+        std::wstring Title() const override;   // "demo-cut.mov · Video editor"
+        void Start() override;
+        void Closing() override;
+        void Layout(D2D1_SIZE_F size) override;
+        void Paint(D2D1_SIZE_F size) override;
+        void Down(D2D1_POINT_2F at, Press button, int clicks, canvas::Modifiers held) override;
+        void Move(D2D1_POINT_2F at, canvas::Modifiers held) override;
+        void Up(D2D1_POINT_2F at, Press button, canvas::Modifiers held) override;
+        void Leave() override;
+        void CaptureLost(bool toUs) override;
+        void Wheel(D2D1_POINT_2F at, int delta, canvas::Modifiers held) override;
+        void WheelAcross(D2D1_POINT_2F at, int delta, canvas::Modifiers held) override;
+        canvas::CursorShape CursorAt(D2D1_POINT_2F at, canvas::Modifiers) override { return CursorAt(at.x, at.y); }
+        void Key(unsigned vk, canvas::Modifiers held) override;
+        bool SysKey(unsigned vk, canvas::Modifiers held) override;
+        void Char(wchar_t ch, canvas::Modifiers) override { OnChar(ch); }
+        void Deactivated() override;
+        void ScaleChanged() override;
+        void Tick(int timer);
 
     private:
-        using Bitmap = Microsoft::WRL::ComPtr<ID2D1Bitmap>;
+        sd::Painter& P() const { return m_host.ViewPainter(); }
+        const theme::EditorPalette& Theme() const { return m_host.Colours(); }
+        int Pixels(float dip) const;   // on the screen
 
-        struct Picture   // CPU pixels kept so bitmaps can be rebuilt after a device loss
+        struct Picture   // the frame, and the painter's form of it
         {
-            Frame frame;
-            Bitmap bitmap;
+            std::shared_ptr<const Frame> frame;
+            std::shared_ptr<sd::Painter::Picture> drawn;
             int64_t us = 0;
+
+            Picture() = default;
+            Picture(Frame f, int64_t at) : frame(std::make_shared<const Frame>(std::move(f))), us(at) {}
+            int W() const { return frame ? frame->w : 0; }
+            int H() const { return frame ? frame->h : 0; }
         };
         struct Area      // one redaction box
         {
@@ -100,15 +142,7 @@ namespace sd::mediatools
             int64_t first = 0, last = 0;
         };
 
-        bool Start();   // the window, the loader and the first layout
-
-        // ---- The frame (EditorWindow.cpp) ----
-        bool OnMessage(UINT msg, WPARAM wParam, LPARAM lParam, LRESULT& result) override;
-        void Layout(D2D1_SIZE_F size) override;
-        void Paint(ID2D1RenderTarget* rt, D2D1_SIZE_F size) override;
-        void OnDpiChanged() override;
-        // Posted, so no handler of this editor is still running when it goes.
-        void RequestClose() override;
+        void RequestClose();   // posted, so no handler of this editor is still running when it goes
 
         // ---- Tool traits ----
         bool Video() const { return IsVideoTool(m_req.tool); }
@@ -122,7 +156,7 @@ namespace sd::mediatools
         int64_t Duration() const { return Cur().ready ? Cur().info.DurationUs() : 0; }
         double Fps() const { return Video() && Cur().ready ? Cur().info.media.fps : 0; }
 
-        // ---- Files and loading (EditorWindow.cpp) ----
+        // ---- Files and loading (MediaView.cpp) ----
         void OnLoaded();
         void InitChoices(FileState& file);  // defaults once a file is probed (EditorTools.cpp)
         void ShowFile(int index);
@@ -148,9 +182,7 @@ namespace sd::mediatools
         bool PrimaryEnabled() const;        // EditorTools.cpp
         std::wstring Hint() const;          // keyboard help for the footer (EditorTools.cpp)
 
-        void DropBitmaps();                 // made on a device that is gone
         void PaintHeader(ui::Painter& p);
-        std::wstring WindowTitle() const;   // "demo-cut.mov · Video editor"
         void PaintStage(ui::Painter& p);
         void PaintCropOverlay(ui::Painter& p, const PreviewMap& map);
         void PaintAreas(ui::Painter& p, const PreviewMap& map);
@@ -162,19 +194,18 @@ namespace sd::mediatools
         void PaintTrackOverlay(ui::Painter& p);
         void PaintFooter(ui::Painter& p);
         void DrawControl(ui::Painter& p, const ui::Control& c, const ui::DrawState& s);
-        ID2D1Bitmap* BitmapOf(Picture& picture);
-        void DrawCover(ui::Painter& p, ID2D1Bitmap* bitmap, const RectF& slot, float opacity = 1.f);
+        const sd::Painter::Picture* PictureOf(Picture& picture);   // null when there is none to draw
+        void DrawCover(const sd::Painter::Picture* picture, const RectF& slot);
         void Handles(ui::Painter& p, const RectF& r, bool edges);
 
-        // ---- Input (EditorWindow.cpp; tool-specific parts in EditorTools.cpp) ----
-        float Dip(int px) const { return static_cast<float>(px) / Scale(); }
+        // ---- Input (MediaView.cpp; tool-specific parts in EditorTools.cpp) ----
         void OnMouseDown(float x, float y, bool doubleClick);
         void OnMouseMove(float x, float y);
         void OnMouseUp(float x, float y);
         void OnWheel(float x, float y, int delta, bool horizontal);
-        bool OnKey(UINT vk);
+        bool OnKey(unsigned vk);
         void OnChar(wchar_t ch);
-        LPCWSTR CursorAt(float x, float y) const;
+        canvas::CursorShape CursorAt(float x, float y) const;
         int ControlAt(float x, float y) const;
         const ui::Control* ControlById(int id) const;
         void Focus(int id);
@@ -187,7 +218,7 @@ namespace sd::mediatools
         void DragTo(float x, float y);                             // EditorTools.cpp
         void EndDrag();
         void ToolDragEnd(Drag was);                                // EditorTools.cpp
-        bool ToolKey(UINT vk, bool shift, bool ctrl);              // EditorTools.cpp
+        bool ToolKey(unsigned vk, bool shift, bool ctrl);              // EditorTools.cpp
         PreviewMap StageMap() const;
 
         // ---- Timeline helpers ----
@@ -219,6 +250,8 @@ namespace sd::mediatools
         int64_t FrameCount(const FileState& file) const;                 // how many pictures Frames saves (EditorTools.cpp)
         bool MarksOnTrack() const;   // Frames or Split with marks the user places on the timeline (EditorTools.cpp)
 
+        MediaHost& m_host;
+        canvas::Modifiers m_held;           // with the mouse or the key that is being handled
         EditorRequest m_req;                // m_req.tool and title follow the tool bar
         EditorTool m_startTool{};          // the one the recipe asked for: its params apply to it only
         float m_toolBarRight = 0;           // where the header's file details start (DIPs)
@@ -227,9 +260,6 @@ namespace sd::mediatools
         int m_current = 0;
 
         float m_w = 0, m_h = 0;   // client size in DIPs
-        unsigned m_device = 0;    // the DeviceGeneration the bitmaps were made on
-        Microsoft::WRL::ComPtr<ID2D1StrokeStyle> m_dash;
-        ui::Painter m_painter;
 
         TempFolder m_temp;
         std::unique_ptr<MediaLoader> m_loader;

@@ -8,8 +8,8 @@ namespace sd::mediatools
         return reader;
     }
 
-    MediaLoader::MediaLoader(std::shared_ptr<const FfmpegEngine> ffmpeg, const TempFolder* temp, HWND notify, UINT message)
-        : m_ffmpeg(std::move(ffmpeg)), m_temp(temp), m_notify(notify), m_message(message)
+    MediaLoader::MediaLoader(std::shared_ptr<const FfmpegEngine> ffmpeg, const TempFolder* temp, std::function<void()> notify)
+        : m_ffmpeg(std::move(ffmpeg)), m_temp(temp), m_notify(std::move(notify))
     {
         m_interactive = std::jthread([this](std::stop_token stop) { Interactive(stop); });
         m_background = std::jthread([this](std::stop_token stop) { Background(stop); });
@@ -76,7 +76,7 @@ namespace sd::mediatools
                 m_results.push_back(std::move(result));
         }
         if (first)
-            PostMessageW(m_notify, m_message, 0, 0);
+            m_notify();
     }
 
     void MediaLoader::Interactive(std::stop_token stop)

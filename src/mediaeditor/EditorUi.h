@@ -1,62 +1,41 @@
 #pragma once
-#include "Theme.h"
+#include "Painter.h"
 #include "mediaeditor/EditorLayout.h"
-
-#include <windows.h>
-#include <d2d1.h>
-#include <dwrite.h>
-#include <wrl/client.h>
 
 #include <functional>
 #include <string>
 #include <vector>
 
 // The timeline editor's text styles and its controls (buttons, segmented choices, toggles, sliders,
-// text fields, list rows), in the editor palette (theme::EditorColors). The window lays the controls
-// out each time something changes, routes input to them and draws them with EditorFrame's kit.
+// text fields, list rows), in the editors' palette. The view lays the controls
+// out each time something changes, routes input to them and draws them with the kit (KitDrawing.h).
 namespace sd::mediatools::ui
 {
     D2D1_RECT_F ToD2D(const RectF& r);
 
     enum class Font { Title, Body, BodyStrong, Small, Caption, Icon, IconSmall, Number, NumberLarge };
 
-    // Text styles, a brush and drawing helpers for one render target.
+    // Text styles and drawing helpers, over the window's painter.
     class Painter
     {
     public:
-        // The window's text formats (EditorFrame's cache): one-line, vertically centred, trimmed.
-        using FormatFn = std::function<IDWriteTextFormat*(float sizeDip, DWRITE_FONT_WEIGHT weight, bool icon)>;
-        bool Init(IDWriteFactory* dwrite, const FormatFn& format);
-        // Each paint; `device` is the target's DeviceGeneration (the brush is remade for a new one).
-        void Begin(ID2D1RenderTarget* rt, const theme::EditorPalette& colors, unsigned device);
-        ID2D1RenderTarget* Rt() const { return m_rt; }
-        const theme::EditorPalette& C() const { return m_c; }
+        explicit Painter(sd::Painter& on) : m_on(on) {}
 
-        ID2D1SolidColorBrush* Brush(const D2D1_COLOR_F& color);
         void Fill(const RectF& r, const D2D1_COLOR_F& color, float radius = 0);
         void Stroke(const RectF& r, const D2D1_COLOR_F& color, float width, float radius = 0);
         void Line(float x0, float y0, float x1, float y1, const D2D1_COLOR_F& color, float width = 1);
         // Text in `r`: align 0 left, 1 centre, 2 right; vertically centred. Clipped with an ellipsis.
         void Text(const std::wstring& text, const RectF& r, Font font, const D2D1_COLOR_F& color, int align = 0);
-        // Wrapped text from the top of `r`; returns the height used.
-        float Paragraph(const std::wstring& text, const RectF& r, Font font, const D2D1_COLOR_F& color);
-        float TextWidth(const std::wstring& text, Font font);
+        // Wrapped text from the top of `r`.
+        void Paragraph(const std::wstring& text, const RectF& r, Font font, const D2D1_COLOR_F& color);
         float ParagraphHeight(const std::wstring& text, float width, Font font);
-        // Where the caret goes after `chars` characters of `text`, from the left of the text.
+        float TextWidth(const std::wstring& text, Font font);
+        // Where the caret goes after `chars` characters, from the text's left edge, and the reverse.
         float CaretX(const std::wstring& text, size_t chars, Font font);
         size_t CharAt(const std::wstring& text, float x, Font font);
-        IDWriteTextFormat* Format(Font font) const { return m_formats[static_cast<int>(font)].Get(); }
 
     private:
-        Microsoft::WRL::ComPtr<IDWriteTextLayout> Layout(const std::wstring& text, Font font, float w, float h);
-
-        IDWriteFactory* m_dwrite = nullptr;
-        ID2D1RenderTarget* m_rt = nullptr;
-        unsigned m_device = 0;
-        theme::EditorPalette m_c{};
-        Microsoft::WRL::ComPtr<IDWriteTextFormat> m_formats[9];
-        Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> m_brush;
-        Microsoft::WRL::ComPtr<IDWriteTypography> m_tabular;
+        sd::Painter& m_on;
     };
 
     // Segoe Fluent Icons / MDL2 Assets code points.

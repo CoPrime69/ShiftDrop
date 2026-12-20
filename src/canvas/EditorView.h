@@ -90,11 +90,14 @@ namespace sd::canvas
         virtual void CaptureLost(bool toUs) = 0;   // `toUs`: by taking it again
         static constexpr int kNotch = 120;         // of a mouse wheel; a precise one sends less at a time
         virtual void Wheel(D2D1_POINT_2F, int /*delta*/, Modifiers) {}
+        virtual void WheelAcross(D2D1_POINT_2F, int /*delta*/, Modifiers) {}   // turned sideways; to the right is more
         virtual CursorShape CursorAt(D2D1_POINT_2F at, Modifiers modifiers) = 0;
         virtual void Key(unsigned vk, Modifiers modifiers) = 0;
         virtual bool SysKey(unsigned, Modifiers) { return false; }   // with Alt, or F10; false: it is the window's own
         virtual void KeyUp(unsigned) {}
         virtual void Char(wchar_t, Modifiers) {}
+        virtual void Deactivated() {}    // another window has the keys now
+        virtual void ScaleChanged() {}   // ViewHost::Scale(), after Layout() at the new size
     };
 
     class EditorView : public HostedView

@@ -12,7 +12,7 @@
 #include <utility>
 
 // A window on the editors' frame (EditorFrame.h) with a shared view in it (HostedView): the picture editor's,
-// the signature pad's and the PDF editors'. It gives the view the mouse and the keys, and does what every view asks of its
+// the signature pad's, the PDF editors' and the video and audio editor's. It gives the view the mouse and the keys, and does what every view asks of its
 // window; `Host` is what the view in it takes one for.
 namespace sd::canvas
 {
@@ -38,6 +38,8 @@ namespace sd::canvas
     class ViewWindow : public EditorFrame, public Host
     {
     protected:
+        explicit ViewWindow(bool opaque = false) : EditorFrame(opaque) {}
+
         std::unique_ptr<HostedView> m_view;   // the window's own constructor makes it
 
         // ---- ViewHost -----------------------------------------------------------------------------
@@ -71,6 +73,7 @@ namespace sd::canvas
         // ---- EditorFrame --------------------------------------------------------------------------
         void Layout(D2D1_SIZE_F size) override { m_view->Layout(size); }
         void Paint(ID2D1RenderTarget*, D2D1_SIZE_F size) override { m_view->Paint(size); }
+        void OnDpiChanged() override { m_view->ScaleChanged(); }
         void OnClosing() override
         {
             *m_open = false;
@@ -152,6 +155,13 @@ namespace sd::canvas
             case WM_MOUSEWHEEL:
                 m_view->Wheel(FromScreen({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) }), GET_WHEEL_DELTA_WPARAM(wParam), Held());
                 return true;
+            case WM_MOUSEHWHEEL:
+                m_view->WheelAcross(FromScreen({ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) }), GET_WHEEL_DELTA_WPARAM(wParam), Held());
+                return true;
+            case WM_ACTIVATE:
+                if (LOWORD(wParam) == WA_INACTIVE)
+                    m_view->Deactivated();
+                return false;
             case WM_CHAR:
                 m_view->Char(static_cast<wchar_t>(wParam), Held());
                 return true;
