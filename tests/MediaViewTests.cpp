@@ -209,20 +209,25 @@ TEST(MediaView, DraggingOnThePictureCropsAndRedacts)
     TestFiles media;
     Editor e(EditorTool::CropVideo, { L"a.mp4" });
     e.Loaded();
-    // The picture is as wide as the stage lets it be, 10 in from its sides.
-    const float top = chrome::kToolBarHeight + 4, stage = Editor::kBottom - 160 - top, shown = Editor::kContent - 20;
-    const float left = 26, up = top + stage / 2 - shown * 720 / 1280 / 2;
-    const auto at = [&](float x, float y) { return D2D1_POINT_2F{ left + x * shown / 1280, up + y * shown / 1280 }; };
-    e.Press(at(1000, 600));
+    const float top = chrome::kToolBarHeight + 4;
+    const RectF shown = FitInside(1280, 720, RectF{ 16, top, Editor::kContent, Editor::kBottom - 160 - top }.Inset(10));
+    const auto at = [&](float x, float y) { return D2D1_POINT_2F{ shown.x + x * shown.w / 1280, shown.y + y * shown.h / 720 }; };
+    // All of it at first: smaller by a corner, then another box drawn from outside that one.
+    e.Press(at(1280, 720));
+    e.Move(at(1100, 650));
+    e.Move(at(1000, 600));
+    EXPECT_EQ(e.cursor, canvas::CursorShape::SizeNWSE);
+    e.Release(at(1000, 600));
+    e.Press(at(1200, 700));
     e.Move(at(700, 500));
-    e.Move(at(200, 100));
+    e.Move(at(400, 200));
     EXPECT_EQ(e.cursor, canvas::CursorShape::Cross);
-    e.Release(at(200, 100));
+    e.Release(at(400, 200));
     e.Key(VK_RETURN);
     e.Gone();
     const auto box = Of(e, "a.mp4")["box"];
-    EXPECT_NEAR(box[0].get<int>(), 200, 3);
-    EXPECT_NEAR(box[1].get<int>(), 100, 3);
+    EXPECT_NEAR(box[0].get<int>(), 400, 3);
+    EXPECT_NEAR(box[1].get<int>(), 200, 3);
     EXPECT_NEAR(box[2].get<int>(), 800, 4);
     EXPECT_NEAR(box[3].get<int>(), 500, 4);
 
@@ -293,7 +298,7 @@ TEST(MediaView, PartsOfASongAreBleeped)
     TestFiles media;
     Editor e(EditorTool::BleepAudio, { L"song.mp3" });
     EXPECT_EQ(e.title, L"song.mp3 · Audio editor");
-    e.Loaded(L"Parts to bleep");
+    e.Loaded();
     e.RunUntil([&] { return !e.Says(L"Reading the sound… 0%"); });
     e.Drag(e.Track(0.25f), e.Track(0.5f));
     e.Click(e.Ruler(0.75f));
