@@ -349,12 +349,13 @@ TEST(FillSign, EditsReplaceSelectionsAndKeepSurrogatePairs)
     EXPECT_EQ(text, L"");
     EXPECT_FALSE(DeleteBackward(text, c, false));
 
-    // An emoji is two UTF-16 units: one Backspace takes both, and a limit never splits it.
-    text = L"ok\U0001F58A";
+    // An emoji is two units in UTF-16 (Windows): one Backspace takes both, and a limit never splits it.
+    const std::wstring emoji = L"\U0001F58A";
+    text = L"ok" + emoji;
     c.Collapse(text.size());
     EXPECT_TRUE(DeleteBackward(text, c, false));
     EXPECT_EQ(text, L"ok");
-    EXPECT_TRUE(InsertText(text, c, L"!\U0001F58A", 4));
+    EXPECT_TRUE(InsertText(text, c, L"!" + emoji, 3 + emoji.size() - 1));   // one short of room for it
     EXPECT_EQ(text, L"ok!");
     EXPECT_FALSE(InsertText(text, c, L"x", 3));
     EXPECT_EQ(CleanPasted(L"a\r\nb\rc\td\x01"), L"a\nb\nc d");
