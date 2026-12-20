@@ -96,10 +96,14 @@ add_library(shiftdrop_core STATIC
   src/FormatText.cpp
   src/PathUtil.cpp
   src/Strings.cpp
+  src/Theme.cpp         # Windows' colours, fonts and bitmaps for what draws with Direct2D
   src/TempPath.cpp
   # The Win32 side of shared code, behind small seams (src/platform/*.h)
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
+  src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
+  src/platform/win/MarkText.cpp     # text on pictures, laid out by DirectWrite
+  src/platform/win/PhotoRender.cpp  # the photo tools' results on the GPU
   src/platform/win/DraggedFiles.cpp
   src/platform/win/Errors.cpp
   src/platform/win/FileNames.cpp
@@ -287,6 +291,7 @@ add_library(shiftdrop_core STATIC
   src/photo/BackgroundTool.cpp
   src/photo/CollageTool.cpp
   src/photo/Compose.cpp
+  src/photo/Drawing.cpp      # the results of Annotate, Background and Collage, through Painter.h on every platform
   src/photo/EditTool.cpp
   src/photo/Effects.cpp
   src/photo/Filters.cpp
@@ -318,6 +323,7 @@ target_link_libraries(shiftdrop_core PUBLIC
   windowscodecs bcrypt shlwapi ole32 oleaut32 shell32 user32 advapi32 propsys
   dwrite gdi32 winspool   # documents to PDF: DirectWrite layout printed to Microsoft Print to PDF
   d2d1 d3d11 dxgi dxguid  # photo tools: Direct2D on the GPU (WARP without one); dxguid has the effect CLSIDs
+  dwmapi shcore           # Theme.cpp
 )
 
 # Windows Runtime parts of the PDF module: Windows.Data.Pdf rendering, Windows.Media.Ocr, the
@@ -349,8 +355,6 @@ add_executable(ShiftDrop WIN32
   src/Accessibility.cpp   # screen readers: the wheel and the top panel through UI Automation
   src/Canvas.cpp
   src/PanelWindow.cpp   # what the wheel, the top panel, the shelf and the preview card share
-  src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
-  src/Theme.cpp
   src/Tray.cpp
   src/DialogWindow.cpp   # the frame of Settings, History, Rename and the inspector
   src/AskWindow.cpp      # the question window: a password, how loud, print every row?
@@ -498,10 +502,8 @@ if(SHIFTDROP_TESTS)
     src/Island.cpp
     src/Overlay.cpp
     src/PanelWindow.cpp
-    src/Theme.cpp
     src/canvas/EditorWindow.cpp
     src/canvas/SignaturePad.cpp
-    src/platform/win/D2DPainter.cpp
     src/shelf/ShelfWindow.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})

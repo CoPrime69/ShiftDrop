@@ -1,7 +1,7 @@
 #include "photo/Signatures.h"
 #include "Log.h"
 
-#include <windows.h>
+#include "platform/Clock.h"
 
 #include <algorithm>
 #include <array>
@@ -56,10 +56,9 @@ namespace sd::photo
         }
         std::error_code ec;
         fs::create_directories(m_folder, ec);
-        SYSTEMTIME t{};
-        GetLocalTime(&t);
-        const std::wstring stem = std::format(L"{}-{:04}{:02}{:02}-{:02}{:02}{:02}-{:03}", draft ? L"draft" : L"signature", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
-                                              t.wMilliseconds);
+        const auto t = platform::LocalTimeNow();
+        const std::wstring stem = std::format(L"{}-{:04}{:02}{:02}-{:02}{:02}{:02}-{:03}", draft ? L"draft" : L"signature", t.year, t.month, t.day, t.hour, t.minute, t.second,
+                                              t.millisecond);
         fs::path path = fs::path(m_folder) / (stem + L".png");
         // Another in the same tick: a letter after the time keeps the newest first by name.
         for (wchar_t n = L'b'; fs::exists(path, ec) && n <= L'z'; ++n)

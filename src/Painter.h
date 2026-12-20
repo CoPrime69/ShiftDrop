@@ -99,6 +99,9 @@ namespace sd
             std::function<void(uint32_t* to)> write;
         };
         virtual std::shared_ptr<Picture> MakePicture(Source source) = 0;
+        // Makes the platform's form of it now. False: it can't be (too large, no memory), and drawing it
+        // would draw nothing.
+        virtual bool CanDraw(const Picture& picture) = 0;
         // The part `from` of it, in its own pixels, stretched over `to` as smoothly as the platform can.
         virtual void DrawPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to) = 0;
         // With its top left at `at`, `scale` times its size, its corners rounded. False: it can't be drawn.

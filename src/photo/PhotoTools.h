@@ -1,6 +1,7 @@
 #pragma once
 #include "canvas/CanvasTool.h"
-#include "photo/Compose.h"
+#include "photo/Drawing.h"
+#include "photo/Render.h"
 #include "photo/Signatures.h"
 #include "photo/TextBox.h"
 
@@ -10,7 +11,7 @@
 #include <vector>
 
 // The photo tools' editors on the image canvas: each one is an ICanvasTool that also draws its own
-// result (IPreview), with the same Compose.cpp functions the export uses. The window renders that
+// result (IPreview), with the same Drawing.cpp functions the export uses. The window renders that
 // result on the GPU at the screen's resolution, so sliders and drags show the real output live.
 namespace sd::photo
 {
@@ -58,7 +59,7 @@ namespace sd::photo
     protected:
         // The current file's picture is ready (m_photo); `index` is the file.
         virtual void PictureReady(size_t) {}
-        // The window's Direct2D device was made again: drop what belongs to the old one.
+        // The window's graphics device was made again: drop what belongs to the old one.
         virtual void DeviceChanged() {}
         // Call from Render: notices a new device.
         void UseDevice(unsigned device);
@@ -68,7 +69,7 @@ namespace sd::photo
         size_t m_index = 0;
         int m_width = 0, m_height = 0;   // the current file's full, oriented size
         Picture m_photo;
-        Bitmaps m_bitmaps;
+        Pictures m_bitmaps;   // the painter's form of the pictures drawn
         uint64_t m_revision = 1;
         unsigned m_device = ~0u;
     };
@@ -85,7 +86,7 @@ namespace sd::photo
         wchar_t Icon() const override { return 0xE706; }   // Brightness
         std::wstring ApplyLabel() const override { return m_files.size() > 1 ? L"Save all" : L"Save"; }
         canvas::SizeD Size() const override { return { double(m_width), double(m_height) }; }
-        bool Render(ID2D1DeviceContext* dc, double scale, unsigned device) override;
+        bool Render(Painter& painter, double scale, unsigned device) override;
 
         canvas::CursorShape CursorAt(const canvas::Pointer&) const override { return canvas::CursorShape::Hand; }
         canvas::Response PointerDown(const canvas::Pointer& p) override;
@@ -113,8 +114,7 @@ namespace sd::photo
         std::wstring m_group = L"Light";
         bool m_compare = false;
         std::shared_ptr<const HazeModel> m_haze;
-        fx::AdjustGraph m_graph;
-        CpuCopy m_cpu;
+        std::unique_ptr<AdjustedPicture> m_adjusted = MakeAdjustedPicture();
     };
 
     // Tool 4: arrows, text boxes, shapes, callouts, numbered labels, magnifiers, inserted pictures,
@@ -138,7 +138,7 @@ namespace sd::photo
         bool PerFile() const override { return true; }
         void ImageReady(size_t index, int width, int height) override;
         canvas::SizeD Size() const override { return { double(m_width), double(m_height) }; }
-        bool Render(ID2D1DeviceContext* dc, double scale, unsigned device) override;
+        bool Render(Painter& painter, double scale, unsigned device) override;
 
         void Draw(canvas::IPainter& painter) const override;
         canvas::CursorShape CursorAt(const canvas::Pointer& p) const override;
@@ -267,7 +267,7 @@ namespace sd::photo
         wchar_t Icon() const override { return 0xE790; }   // Color
         std::wstring ApplyLabel() const override { return m_files.size() > 1 ? L"Save all" : L"Save"; }
         canvas::SizeD Size() const override;
-        bool Render(ID2D1DeviceContext* dc, double scale, unsigned device) override;
+        bool Render(Painter& painter, double scale, unsigned device) override;
 
         void BuildPanel(std::vector<canvas::Control>& out) const override;
         canvas::Response OnControl(const canvas::ControlEvent& e) override;
@@ -306,7 +306,7 @@ namespace sd::photo
         wchar_t Icon() const override { return 0xE80A; }   // Tiles
         std::wstring ApplyLabel() const override { return L"Save"; }
         canvas::SizeD Size() const override;
-        bool Render(ID2D1DeviceContext* dc, double scale, unsigned device) override;
+        bool Render(Painter& painter, double scale, unsigned device) override;
 
         void Draw(canvas::IPainter& painter) const override;
         canvas::CursorShape CursorAt(const canvas::Pointer& p) const override;

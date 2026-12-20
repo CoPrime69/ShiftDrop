@@ -31,6 +31,7 @@ namespace sd
         // Draws on `target` until the next Begin. `generation` changes when its device did
         // (Canvas::DeviceGeneration), as bitmaps made for the old one are no use then.
         void Begin(ID2D1RenderTarget* target, unsigned generation);
+        ID2D1RenderTarget* Target() const { return m_rt; }   // for what only Direct2D draws (photo/Compose.h)
 
         std::shared_ptr<Shape> MakeShape(std::span<const Figure> figures) override;
         void FillShape(const Shape& shape, const D2D1_COLOR_F& colour, float alpha) override;
@@ -51,6 +52,7 @@ namespace sd
         void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width) override;
         std::shared_ptr<Picture> MakePicture(theme::Pixels pixels) override;
         std::shared_ptr<Picture> MakePicture(Source source) override;
+        bool CanDraw(const Picture& picture) override { return BitmapOf(picture) != nullptr; }
         void DrawPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to) override;
         bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) override;
         void DrawPicture(const Picture& picture, const D2D1_RECT_F& box, float alpha) override;

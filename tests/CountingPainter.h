@@ -46,6 +46,7 @@ namespace sd::test
         {
             return MakePicture(theme::Pixels{ {}, source.w, source.h });
         }
+        bool CanDraw(const Picture&) override { return true; }
         void DrawPart(const Picture&, const D2D1_RECT_F&, const D2D1_RECT_F&) override { ++pictures; }
         bool DrawPicture(const Picture&, D2D1_POINT_2F, float, float, float) override
         {

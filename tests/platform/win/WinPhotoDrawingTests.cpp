@@ -3,9 +3,8 @@
 // its own tests (PhotoTests.cpp): its maths is the same on the GPU and on the CPU.
 #include "Pictures.h"
 #include "TestUtil.h"
-#include "photo/Compose.h"
-
-#include <d2d1_1.h>
+#include "photo/Drawing.h"
+#include "platform/win/D2DPainter.h"
 
 #include <cmath>
 
@@ -31,7 +30,7 @@ namespace
         return photo::Picture::Of(std::move(r));
     }
 
-    void Check(const std::string& name, double width, double height, double scale, const std::function<HRESULT(ID2D1DeviceContext*)>& draw)
+    void Check(const std::string& name, double width, double height, double scale, const std::function<HRESULT(Painter&)>& draw)
     {
         const SIZE size{ static_cast<LONG>(std::ceil(width * scale)), static_cast<LONG>(std::ceil(height * scale)) };
         CheckPicture(L"photo", Widen(name), [&](Picture& out) -> HRESULT {
@@ -39,10 +38,9 @@ namespace
             RETURN_IF_FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf()));
             HRESULT drawn = E_FAIL;
             RETURN_IF_FAILED(DrawPicture(d2d.Get(), size, out, [&](ID2D1RenderTarget* target) {
-                Microsoft::WRL::ComPtr<ID2D1DeviceContext> dc;
-                drawn = target->QueryInterface(IID_PPV_ARGS(&dc));
-                if (SUCCEEDED(drawn))
-                    drawn = draw(dc.Get());
+                D2DPainter painter(nullptr, nullptr, L"", L"");
+                painter.Begin(target, 1);
+                drawn = draw(painter);
             }));
             return drawn;
         });
@@ -53,10 +51,10 @@ namespace
         const auto picture = Photo(360, 240, 0);
         const auto behind = Photo(200, 320, 40);
         const auto layout = photo::LayoutBackground(picture.width, picture.height, p);
-        Check(name, layout.width, layout.height, scale, [&](ID2D1DeviceContext* dc) {
-            photo::Bitmaps bitmaps;
+        Check(name, layout.width, layout.height, scale, [&](Painter& painter) {
+            photo::Pictures kept;
             photo::BackgroundCache cache;
-            return photo::DrawBackground(dc, 0, scale, picture, p, layout, behind, bitmaps, cache);
+            return photo::DrawBackground(painter, scale, picture, p, layout, behind, kept, cache);
         });
     }
 
@@ -67,9 +65,9 @@ namespace
         for (const auto& one : pictures)
             sizes.push_back({ double(one.width), double(one.height) });
         const auto layout = photo::LayoutCollage(sizes, p);
-        Check(name, layout.width, layout.height, scale, [&](ID2D1DeviceContext* dc) {
-            photo::Bitmaps bitmaps;
-            return photo::DrawCollage(dc, 0, scale, pictures, p, layout, bitmaps);
+        Check(name, layout.width, layout.height, scale, [&](Painter& painter) {
+            photo::Pictures kept;
+            return photo::DrawCollage(painter, scale, pictures, p, layout, kept);
         });
     }
 
@@ -77,9 +75,9 @@ namespace
     {
         const auto picture = Photo(640, 480, 10);
         const std::map<std::wstring, photo::Picture> images = { { L"placed.png", Photo(90, 60, 50) } };
-        Check(name, picture.width, picture.height, scale, [&](ID2D1DeviceContext* dc) {
-            photo::Bitmaps bitmaps;
-            return photo::DrawAnnotated(dc, 0, scale, picture, marks, images, bitmaps);
+        Check(name, picture.width, picture.height, scale, [&](Painter& painter) {
+            photo::Pictures kept;
+            return photo::DrawAnnotated(painter, scale, picture, marks, images, kept);
         });
     }
 

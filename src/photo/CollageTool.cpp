@@ -1,3 +1,4 @@
+#include "platform/Threads.h"
 #include "photo/PhotoTools.h"
 #include "Log.h"
 #include "PathUtil.h"
@@ -49,7 +50,7 @@ namespace sd::photo
             std::vector<Picture> pictures(files.size());
             std::vector<std::wstring> errors(files.size());
             ParallelFor(static_cast<unsigned>(files.size()), [&](unsigned begin, unsigned end) {
-                const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                const platform::ComApartmentForThread com(false);
                 for (unsigned i = begin; i < end && !stop.stop_requested(); ++i)
                 {
                     auto r = std::make_shared<Raster>();
@@ -58,8 +59,6 @@ namespace sd::photo
                     else if (errors[i].empty())
                         errors[i] = L"can't be opened";
                 }
-                if (SUCCEEDED(co))
-                    CoUninitialize();
             });
             return [this, pictures = std::move(pictures), errors = std::move(errors), files] {
                 std::wstring problem;
@@ -98,12 +97,12 @@ namespace sd::photo
         return { double(m_width), double(m_height) };
     }
 
-    bool CollageTool::Render(ID2D1DeviceContext* dc, double scale, unsigned device)
+    bool CollageTool::Render(Painter& painter, double scale, unsigned device)
     {
         UseDevice(device);
         if (!Loaded() || m_layout.cells.empty())
             return false;
-        return SUCCEEDED(DrawCollage(dc, device, scale, m_pictures, m_params, m_layout, m_bitmaps));
+        return SUCCEEDED(DrawCollage(painter, scale, m_pictures, m_params, m_layout, m_bitmaps));
     }
 
     void CollageTool::Draw(IPainter& p) const

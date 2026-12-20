@@ -11,6 +11,7 @@
 #include "canvas/EditorView.h"
 #include "canvas/SignaturePad.h"
 #include "EditorFrame.h"
+#include "platform/win/D2DPainter.h"
 
 #include <d2d1_1.h>
 #include <windowsx.h>
@@ -163,7 +164,8 @@ namespace sd::canvas
                     m_previewDc->BeginDraw();
                     m_previewDc->SetTransform(D2D1::Matrix3x2F::Identity());
                     m_previewDc->Clear(D2D1::ColorF(0, 0, 0, 0));
-                    const bool drawn = preview.Render(m_previewDc.Get(), scale, DeviceGeneration());
+                    m_previewPainter.Begin(m_previewDc.Get(), DeviceGeneration());
+                    const bool drawn = preview.Render(m_previewPainter, scale, DeviceGeneration());
                     const HRESULT hr = m_previewDc->EndDraw();
                     m_previewDc->SetTarget(nullptr);   // a bitmap can't be drawn while it is a target
                     if (FAILED(hr) || !drawn)
@@ -280,6 +282,7 @@ namespace sd::canvas
 
             std::unique_ptr<EditorView> m_view;
             ComPtr<ID2D1DeviceContext> m_previewDc;   // IPreview rendering
+            D2DPainter m_previewPainter{ nullptr, DWrite(), L"", L"" };   // on it
             ComPtr<ID2D1Bitmap1> m_previewTarget;
             unsigned m_previewGeneration = 0;
             uint64_t m_previewRevision = 0;
