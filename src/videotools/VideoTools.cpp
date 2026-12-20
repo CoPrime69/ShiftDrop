@@ -441,8 +441,8 @@ namespace sd::videotools
             times += (times.empty() ? L"" : L",") + Seconds(p);
         const int count = static_cast<int>(points.size()) + 1;
         // The segment muxer reads the name as a pattern: '%' in the folder and the stem must be doubled.
-        const auto pattern = std::format(L"{}\\{} part %0{}d{}", mediatools::EscapePercent(folder), mediatools::EscapePercent(stem), PartDigits(count),
-                                         container.extension);
+        const auto pattern = (std::filesystem::path(mediatools::EscapePercent(folder)) /
+                              std::format(L"{} part %0{}d{}", mediatools::EscapePercent(stem), PartDigits(count), container.extension)).wstring();
         std::vector<std::wstring> out{ L"-map", L"0:v:0?", L"-map", L"0:a?", L"-c", L"copy", L"-sn", L"-dn", L"-f", L"segment",
                                        L"-segment_times", times, L"-segment_start_number", L"1", L"-reset_timestamps", L"1",
                                        L"-segment_format", container.muxer };
