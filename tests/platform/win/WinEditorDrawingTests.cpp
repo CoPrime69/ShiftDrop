@@ -39,11 +39,6 @@ namespace sd
                 ++frame.m_generation;
             });
         }
-        static bool Busy(HWND hwnd)
-        {
-            const auto* host = dynamic_cast<canvas::ICanvasHost*>(reinterpret_cast<EditorFrame*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA)));
-            return host && host->Busy();
-        }
     };
 }
 
@@ -189,6 +184,16 @@ namespace
         {
             log.push_back(std::format("{} {:.2f},{:.2f} within {:.2f} clicks {}{}{}{}", what, p.at.x, p.at.y, p.tolerance, p.clicks, p.shift ? " shift" : "",
                                       p.ctrl ? " ctrl" : "", p.alt ? " alt" : ""));
+        }
+    };
+
+    // Is the editor working for this tool?
+    struct AnyTool : ICanvasTool
+    {
+        static bool Busy(ICanvasTool& tool)
+        {
+            const ICanvasHost* host = tool.*&AnyTool::m_host;
+            return host && host->Busy();
         }
     };
 
@@ -358,7 +363,6 @@ namespace
             }
         }
 
-        bool Busy() const { return EditorPictures::Busy(m_hwnd); }
         Picture Shown(bool dark = false)
         {
             Picture p;
@@ -670,11 +674,12 @@ TEST(EditorDrawing, TheRealToolsLookAsRecorded)
     Log log;
     const std::vector<std::wstring> files = { Photo(dir, L"first.png", 480, 320), Photo(dir, L"second.png", 320, 480) };
     const auto open = [&](std::unique_ptr<ICanvasTool> tool) {
+        auto& its = *tool;
         auto w = std::make_unique<Window>(files, std::move(tool), log);
         EXPECT_TRUE(w->Open());
         w->Size();
         const Picture opening = w->Shown();
-        w->Until([&] { return w->Shown().px != opening.px && !w->Busy(); });
+        w->Until([&] { return w->Shown().px != opening.px && !AnyTool::Busy(its); });
         return w;
     };
     {
