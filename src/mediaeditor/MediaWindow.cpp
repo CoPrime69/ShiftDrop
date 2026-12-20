@@ -35,6 +35,7 @@ namespace sd::mediatools
                 if (!Create(m_view->Title(), w, h, kMediaMinWidth, kMediaMinHeight, false))
                     return false;
                 m_view->Start();
+                Layout(ClientDip());   // at the scale of the monitor it is on, known only now
                 Present();
                 return true;
             }

@@ -12,8 +12,8 @@
 #include <utility>
 
 // A window on the editors' frame (EditorFrame.h) with a shared view in it (HostedView): the picture editor's,
-// the signature pad's, the PDF editors' and the video and audio editor's. It gives the view the mouse and the keys, and does what every view asks of its
-// window; `Host` is what the view in it takes one for.
+// the signature pad's, the PDF editors' and the video and audio editor's. It gives the view the mouse and the
+// keys, and does what every view asks of its window; `Host` is what the view in it takes one for.
 namespace sd::canvas
 {
     inline LPCWSTR CursorId(CursorShape shape)
