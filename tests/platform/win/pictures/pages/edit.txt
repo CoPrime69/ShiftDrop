@@ -1,0 +1,5 @@
+menu: Edit page >; Revert to the original (grey); ---; Rotate right R; Rotate left Shift+R; Duplicate Ctrl+D; Leave out Del; ---; View large Enter; 
+edit: Redact…; Annotate…; Fill and sign…; Light and colour…; ---; Revert to the original (grey); 
+edited: Edit page >; Revert to the original; ---; Rotate right R; Rotate left Shift+R; Duplicate Ctrl+D; Leave out Del; ---; View large Enter; 
+again: Redact…; Annotate…; Fill and sign…; Light and colour…; ---; Revert to the original; 
+done report.pdf notes.pdf: 0.0 0.1[edit 1-1.pdf] 0.2@90 0.3 0.4 1.0 1.1 1.2
