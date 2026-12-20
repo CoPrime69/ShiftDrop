@@ -186,6 +186,7 @@ add_library(shiftdrop_core STATIC
   src/canvas/Covers.cpp
   src/canvas/Editor.cpp
   src/canvas/EditorView.cpp      # the picture editor itself; its window is the platform's
+  src/canvas/SignatureView.cpp   # the signature pad, the same way
   src/canvas/Geometry.cpp
   src/canvas/PictureEngine.cpp   # what Crop, Redact and the photo tools share: the files they take, edited copies
   src/canvas/Raster.cpp

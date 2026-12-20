@@ -19,25 +19,31 @@ namespace sd::canvas
         bool shift = false, ctrl = false, alt = false;
     };
 
-    // What its window does for the view. UI thread only, but for what Post() gives.
-    class EditorHost
+    // What a window does for the view in it. UI thread only, but for what Post() gives.
+    class ViewHost
     {
     public:
-        virtual ~EditorHost() = default;
+        virtual ~ViewHost() = default;
         virtual Painter& ViewPainter() = 0;   // measures text at any time, and draws while the view paints
         virtual const theme::EditorPalette& Colours() const = 0;
-        virtual float Scale() const = 0;      // the screen's pixels in a DIP
         virtual void Redraw() = 0;
         // Runs what it is given on the UI thread, soon, if the window is still there then. Can be kept
         // and called by any thread.
         using Poster = std::function<void(std::function<void()>)>;
         virtual Poster Post() = 0;
-        virtual void SetTitle(const std::wstring& title) = 0;
-        virtual void Grow() = 0;              // from the small window of a tool's check to the editor's size
         virtual void Close() = 0;             // destroys the window and the view
-        virtual void Blink(bool on) = 0;      // redraws now and then while a caret shows
         virtual void Capture(bool on) = 0;    // the mouse is the view's until the button is up
         virtual bool PickImage(std::wstring& path) = 0;
+    };
+
+    // And for the picture editor besides.
+    class EditorHost : public ViewHost
+    {
+    public:
+        virtual float Scale() const = 0;      // the screen's pixels in a DIP
+        virtual void SetTitle(const std::wstring& title) = 0;
+        virtual void Grow() = 0;              // from the small window of a tool's check to the editor's size
+        virtual void Blink(bool on) = 0;      // redraws now and then while a caret shows
         virtual bool PickColour(uint32_t& rgb) = 0;
         virtual bool CopyText(const std::wstring& text) = 0;
         virtual bool PasteText(std::wstring& text) = 0;
@@ -59,13 +65,13 @@ namespace sd::canvas
     // than itself, nor than `limit` pixels along an edge.
     double PreviewScale(double needed, SizeD size, double limit);
 
-    class EditorView
+    // All there is in a window: it lays itself out and draws in DIPs, and is given the mouse and the keys.
+    class HostedView
     {
     public:
-        virtual ~EditorView() = default;
+        virtual ~HostedView() = default;
 
         virtual std::wstring Title() const = 0;   // the window's, as it is made
-        virtual bool ChecksFirst() const = 0;     // it opens small, while the tool looks at the files
         virtual void Start() = 0;                 // once the window is there
         virtual void Closing() = 0;               // it is about to go
 
@@ -79,11 +85,17 @@ namespace sd::canvas
         virtual void Leave() = 0;
         virtual void CaptureLost(bool toUs) = 0;   // `toUs`: by taking it again
         static constexpr int kNotch = 120;         // of a mouse wheel; a precise one sends less at a time
-        virtual void Wheel(D2D1_POINT_2F at, int delta, Modifiers modifiers) = 0;
+        virtual void Wheel(D2D1_POINT_2F, int /*delta*/, Modifiers) {}
         virtual CursorShape CursorAt(D2D1_POINT_2F at, Modifiers modifiers) = 0;
         virtual void Key(unsigned vk, Modifiers modifiers) = 0;
-        virtual void KeyUp(unsigned vk) = 0;
-        virtual void Char(wchar_t ch, Modifiers modifiers) = 0;
+        virtual void KeyUp(unsigned) {}
+        virtual void Char(wchar_t, Modifiers) {}
+    };
+
+    class EditorView : public HostedView
+    {
+    public:
+        virtual bool ChecksFirst() const = 0;   // it opens small, while the tool looks at the files
     };
     // `request` has a tool and at least one file.
     std::unique_ptr<EditorView> MakeEditorView(EditorRequest request, EditorHost& host);
