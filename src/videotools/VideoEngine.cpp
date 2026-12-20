@@ -1,6 +1,5 @@
 #include "videotools/VideoEngine.h"
 #include "ErrorText.h"
-#include "ImagePipeline.h"
 #include "Log.h"
 #include "OutputPath.h"
 #include "PathUtil.h"

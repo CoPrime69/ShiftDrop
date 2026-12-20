@@ -44,6 +44,7 @@ inline constexpr UINT VK_NUMPAD0 = 0x60;
 inline constexpr UINT VK_NUMPAD1 = 0x61;
 inline constexpr UINT VK_ADD = 0x6B;
 inline constexpr UINT VK_SUBTRACT = 0x6D;
+inline constexpr UINT VK_INSERT = 0x2D;
 inline constexpr UINT VK_APPS = 0x5D;   // the menu key
 inline constexpr UINT VK_F2 = 0x71;
 inline constexpr UINT VK_F10 = 0x79;
