@@ -439,6 +439,9 @@ TEST(MediaDrawing, TheVisualizerLooksAndDoesAsRecorded)
     Log log;
     Media w(EditorTool::AudioVisualizer, { L"song.mp3", L"song two.mp3" }, log);
     ASSERT_TRUE(w.Open());
+    // CI runs four tests at once, and another one's window may be in front: this window has no focus, as when
+    // its pictures were recorded, so none is ringed. The keys are sent to it all the same.
+    SetFocus(nullptr);
     w.Size(1040, 660);
     w.Ready();
     const wchar_t* const names[] = { L"visual-bars", L"visual-wave", L"visual-circle", L"visual-square", L"visual-vertical", L"visual-picture" };
