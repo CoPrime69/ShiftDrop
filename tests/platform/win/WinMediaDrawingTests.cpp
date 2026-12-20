@@ -359,6 +359,8 @@ TEST(MediaDrawing, SpeedFramesAndSplitLookAndDoAsRecorded)
     w.Size(1200, 780, 144);
     w.Ready();
     w.Check(L"split-150");
+    w.Size(1200, 780);
+    w.Click(w.InPanel(0.15f, 30 + 16));   // At marks again: one part is nothing to split
     w.Key(VK_RETURN);
     w.Until([&] { return !w.Open(); });
     CheckLog(L"media", L"split", log);

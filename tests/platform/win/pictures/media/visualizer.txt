@@ -1,0 +1,3 @@
+params {"image":"","shape":"portrait","style":"vertical","tool":"audio.visualizer"}
+file C:\Clips\song.mp3
+file C:\Clips\song two.mp3

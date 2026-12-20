@@ -1,0 +1,2 @@
+params {"duck":20.0,"perFile":{"C:\\Clips\\song.mp3":{"ranges":[[36.199176,63.224588],[108.349588,109.349588]]}},"tone":"tone","tool":"audio.bleep"}
+file C:\Clips\song.mp3
