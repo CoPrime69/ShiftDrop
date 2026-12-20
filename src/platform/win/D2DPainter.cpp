@@ -1,4 +1,5 @@
 #include "platform/win/D2DPainter.h"
+#include "Log.h"
 
 #include <d2d1_1.h>
 
@@ -287,6 +288,8 @@ namespace sd
             else
                 image.bitmap = theme::ToBitmap(m_rt, image.pixels);
             image.generation = m_generation;
+            if (!image.bitmap && image.pixels.w && image.pixels.h)
+                log::Warn(L"drawing: cannot make a {}x{} bitmap", image.pixels.w, image.pixels.h);
         }
         return image.bitmap.Get();
     }
@@ -462,12 +465,11 @@ namespace sd
 
     bool D2DPainter::PushClip(ID2D1Geometry* inside, float alpha)
     {
-        auto& layer = m_clips.emplace_back().layer;
-        if (inside && SUCCEEDED(m_rt->CreateLayer(&layer)))
-            m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), inside, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), layer.Get());
-        else
-            layer.Reset();
-        return layer != nullptr;
+        // No layer of our own: Direct2D reuses its, which matters with many clips on a large picture.
+        m_clips.emplace_back().layer = inside != nullptr;
+        if (inside)
+            m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), inside, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
+        return inside != nullptr;
     }
 
     bool D2DPainter::Clip(const D2D1_RECT_F& box, float corner, float alpha)

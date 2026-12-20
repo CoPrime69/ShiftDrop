@@ -435,8 +435,10 @@ namespace sd::canvas
                 }
             }
 
-            void Up(D2D1_POINT_2F p, Modifiers) override
+            void Up(D2D1_POINT_2F p, Press button, Modifiers) override
             {
+                if (button != Press::Main)
+                    return;
                 if (m_row.Held())
                 {
                     const auto action = m_row.Up(m_buttons, p);

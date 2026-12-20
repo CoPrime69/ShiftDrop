@@ -94,8 +94,8 @@ namespace sd
         std::vector<D2D1_MATRIX_3X2_F> m_saved;
         struct Clipped
         {
-            Microsoft::WRL::ComPtr<ID2D1Layer> layer;   // null for one that could not be made
-            bool box = false;                           // a square one, which has no layer
+            bool layer = false;   // false for one that could not be made
+            bool box = false;     // a square one, which has no layer
         };
         std::vector<Clipped> m_clips;
 

@@ -94,14 +94,15 @@ namespace
         {
             Press(x, y);
             if (m_view)
-                m_view->Up({ x, y }, {});
+                m_view->Up({ x, y }, HostedView::Press::Main, {});
         }
+        void MiddleUp(float x, float y) { m_view->Up({ x, y }, HostedView::Press::Middle, {}); }
         void Line(float x, float y, float length)
         {
             Press(x, y);
             for (float at = 0; at <= length; at += 5)
                 m_view->Move({ x + at, y }, {});
-            m_view->Up({ x + length, y }, {});
+            m_view->Up({ x + length, y }, HostedView::Press::Main, {});
         }
         void Key(unsigned vk, bool ctrl = false)
         {
@@ -202,6 +203,12 @@ TEST(SignatureView, LeavingGivesNothing)
     other.Click(kSize.width - 16 - 158, kFooter);
     EXPECT_FALSE(other.Open());
     EXPECT_FALSE(other.ink);
+
+    // Only the button that pressed it lets it go.
+    Pad held(false);
+    held.Press(kSize.width - 16 - 158, kFooter);
+    held.MiddleUp(kSize.width - 16 - 158, kFooter);
+    EXPECT_TRUE(held.Open());
 }
 
 TEST(SignatureView, APhotoOfOneLosesItsPaper)

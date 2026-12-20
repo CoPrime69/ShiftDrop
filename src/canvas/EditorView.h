@@ -81,7 +81,7 @@ namespace sd::canvas
         enum class Press { Main, Middle };
         virtual void Down(D2D1_POINT_2F at, Press button, int clicks, Modifiers modifiers) = 0;
         virtual void Move(D2D1_POINT_2F at, Modifiers modifiers) = 0;
-        virtual void Up(D2D1_POINT_2F at, Modifiers modifiers) = 0;
+        virtual void Up(D2D1_POINT_2F at, Press button, Modifiers modifiers) = 0;
         virtual void Leave() = 0;
         virtual void CaptureLost(bool toUs) = 0;   // `toUs`: by taking it again
         static constexpr int kNotch = 120;         // of a mouse wheel; a precise one sends less at a time

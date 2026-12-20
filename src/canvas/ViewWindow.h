@@ -45,8 +45,8 @@ namespace sd::canvas
         void Redraw() override { Invalidate(); }
         ViewHost::Poster Post() override
         {
-            return [hwnd = Hwnd()](std::function<void()> run) {
-                auto* posted = new std::function<void()>(std::move(run));
+            return [hwnd = Hwnd(), open = m_open](std::function<void()> run) {
+                auto* posted = new Posted{ open, std::move(run) };
                 if (!PostMessageW(hwnd, kPosted, 0, reinterpret_cast<LPARAM>(posted)))
                     delete posted;
             };
@@ -64,7 +64,11 @@ namespace sd::canvas
         // ---- EditorFrame --------------------------------------------------------------------------
         void Layout(D2D1_SIZE_F size) override { m_view->Layout(size); }
         void Paint(ID2D1RenderTarget*, D2D1_SIZE_F size) override { m_view->Paint(size); }
-        void OnClosing() override { m_view->Closing(); }
+        void OnClosing() override
+        {
+            *m_open = false;
+            m_view->Closing();
+        }
 
         static Modifiers Held() { return { Shift(), Ctrl(), Alt() }; }
         D2D1_POINT_2F FromScreen(POINT p) const
@@ -79,8 +83,9 @@ namespace sd::canvas
             {
             case kPosted:
             {
-                const std::unique_ptr<std::function<void()>> run(reinterpret_cast<std::function<void()>*>(lParam));
-                (*run)();   // may close the window: nothing after this touches members
+                // Not one from a window that is gone, whose handle this one got.
+                if (const std::unique_ptr<Posted> posted(reinterpret_cast<Posted*>(lParam)); *posted->open)
+                    posted->run();   // may close the window: nothing after this touches members
                 return true;
             }
             case WM_TIMER:
@@ -130,7 +135,7 @@ namespace sd::canvas
                 return true;
             case WM_LBUTTONUP:
             case WM_MBUTTONUP:
-                m_view->Up(DipFromLParam(lParam), Held());   // may close the window
+                m_view->Up(DipFromLParam(lParam), msg == WM_MBUTTONUP ? HostedView::Press::Middle : HostedView::Press::Main, Held());   // may close the window
                 return true;
             case WM_CAPTURECHANGED:
                 m_view->CaptureLost(reinterpret_cast<HWND>(lParam) == Hwnd());
@@ -153,7 +158,13 @@ namespace sd::canvas
         }
 
     private:
-        static constexpr UINT kPosted = WM_APP + 40;   // lParam: std::function<void()>*, ours to delete
+        struct Posted
+        {
+            std::shared_ptr<bool> open;   // of the window it is for; UI thread only
+            std::function<void()> run;
+        };
+        static constexpr UINT kPosted = WM_APP + 40;   // lParam: Posted*, ours to delete
+        std::shared_ptr<bool> m_open = std::make_shared<bool>(true);
         LONG m_doubleAt = 0;   // the message time of the last double click
         D2D1_POINT_2F m_doublePoint{};
     };

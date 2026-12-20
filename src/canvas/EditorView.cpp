@@ -550,7 +550,7 @@ namespace sd::canvas
                         auto layer = std::make_shared<theme::Pixels>(Shrink(reduced, kLayerEdge));   // premultiplied, same size
                         if (alive->load())
                             post([this, layer, i, generation] {
-                                if (generation != m_generation)
+                                if (generation != m_generation || layer->w == 0)
                                     return;
                                 m_layers[i] = P().MakePicture(std::move(*layer));
                                 Redraw();
@@ -1615,10 +1615,10 @@ namespace sd::canvas
                 }
             }
 
-            void Up(D2D1_POINT_2F p, Modifiers modifiers) override
+            void Up(D2D1_POINT_2F p, Press button, Modifiers modifiers) override
             {
                 m_modifiers = modifiers;
-                if (m_row.Held())
+                if (button == Press::Main && m_row.Held())
                 {
                     const auto action = m_row.Up(m_buttons, p);
                     m_host.Capture(false);
@@ -1888,9 +1888,9 @@ namespace sd::canvas
                 {
                     const auto* layer = m_v.EffectLayer(effect);
                     const auto v = Rect(m_v.m_view.ToView(r));
-                    if (!layer)
+                    if (!layer || !m_v.P().CanDraw(*layer))
                     {
-                        // Still being made: a veil, so the cover reads as a cover meanwhile.
+                        // Still being made, or too large for the graphics card: a veil, so the cover reads as a cover.
                         m_v.P().FillBox(v, { 0.5f, 0.5f, 0.5f, 0.85f });
                         return;
                     }
