@@ -15,7 +15,7 @@ namespace sd::pdf
 {
     EditorHooks& Editors()
     {
-        static EditorHooks hooks;   // MergeWindow.cpp / OrganizeWindow.cpp fill these in at startup
+        static EditorHooks hooks;   // the app fills these in at startup (InstallEditors, OrganizeWindow.h)
         return hooks;
     }
 

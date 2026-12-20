@@ -55,6 +55,12 @@ namespace sd::pdf
     // Opens the page view; false (and nothing called) when its window could not be made.
     bool OpenPageView(PageViewRequest request);
 
+    // pdf::Editors().organize: the page view for Organize PDF Pages.
+    void OpenOrganize(HWND owner, const std::vector<std::wstring>& files, std::function<void(PagePlan)> done);
+
+    // Puts the page view and Merge's list into pdf::Editors(), as the app does when it starts.
+    void InstallEditors();
+
     // The name a page view shows for file `file` of `request`.
     std::wstring ShownName(const PageViewRequest& request, uint32_t file);
 

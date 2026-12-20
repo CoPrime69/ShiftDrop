@@ -51,6 +51,7 @@
 #include "SettingsWindow.h"
 #include "AskWindow.h"
 #include "ocr/Ocr.h"
+#include "pdf/OrganizeWindow.h"
 #include "rename/RenameWindow.h"
 #include "shelf/Carry.h"
 #include "shelf/ShelfWindow.h"
@@ -1131,6 +1132,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     auto wheelPaths = sd::wheelrequest::WheelPaths(args);
 
     sd::canvas::RegisterEditorWindow(&sd::canvas::OpenPictureEditor);   // engines open it through canvas/Editor.h
+    sd::pdf::InstallEditors();                                          // and these through pdf/PdfEditors.h
 
     const bool autostart = HasArg(args, sd::startup::kAutostartArg);
     // Single instance per logon session. Read GetLastError immediately: CreateMutexW returns a valid

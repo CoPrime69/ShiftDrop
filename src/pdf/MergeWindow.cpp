@@ -1,8 +1,7 @@
 // Merge PDFs (and Edit PDF with several files): the dropped PDFs in Explorer's order, top to
 // bottom; drag (or Alt+Up/Down) to change the order, Delete to leave one out, Enter to merge.
 // More... shows every page in the page view (OrganizeWindow.h), whose Back comes back here with the
-// page edits kept, and with the PDFs its Add files... brought in at the end of the list. Installs
-// itself into pdf::Editors().
+// page edits kept, and with the PDFs its Add files... brought in at the end of the list.
 #include "FormatText.h"
 #include "Log.h"
 #include "PathUtil.h"
@@ -548,10 +547,11 @@ namespace sd::pdf
             else
                 log::Warn(L"merge: the window could not open");
         }
+    }
 
-        const bool g_installed = [] {
-            Editors().merge = &OpenMerge;
-            return true;
-        }();
+    void InstallEditors()
+    {
+        Editors().organize = &OpenOrganize;
+        Editors().merge = &OpenMerge;
     }
 }

@@ -487,6 +487,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinKitDrawingTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
+    tests/platform/win/WinPagesDrawingTests.cpp
     tests/platform/win/WinPanelDrawingTests.cpp
     tests/platform/win/WinPhotoDrawingTests.cpp
     tests/platform/win/WinRecipeTests.cpp
@@ -495,7 +496,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinShelfTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
-    # The wheel, the top panel, the Float shelf, the picture editor and the windows' controls themselves,
+    # The wheel, the top panel, the Float shelf, the picture and PDF editors and the windows' controls themselves,
     # which are the app's: how they look is compared with recorded pictures.
     src/Accessibility.cpp
     src/Canvas.cpp
@@ -506,6 +507,8 @@ if(SHIFTDROP_TESTS)
     src/PanelWindow.cpp
     src/canvas/EditorWindow.cpp
     src/canvas/SignaturePad.cpp
+    src/pdf/MergeWindow.cpp
+    src/pdf/OrganizeWindow.cpp
     src/shelf/ShelfWindow.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})

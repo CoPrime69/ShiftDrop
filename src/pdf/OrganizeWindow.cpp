@@ -2,7 +2,7 @@
 // Every page of the files as a thumbnail grid rendered by Windows.Data.Pdf on a worker; drag to
 // reorder, R / Shift+R rotate, Ctrl+D duplicates, Delete leaves out, Ctrl+Z undoes. Merge and Edit
 // add a large preview of the selected page, per-page Edit through the existing picture editors
-// (PageEdits.h) and Add files... for more PDFs. Organize installs itself into pdf::Editors().
+// (PageEdits.h) and Add files... for more PDFs.
 #include "Ask.h"
 #include "FileMove.h"
 #include "Log.h"
@@ -1660,20 +1660,16 @@ namespace sd::pdf
             std::unique_ptr<EditBatch> m_pending;   // the pages in the editor
         };
 
-        void OpenOrganize(HWND, const std::vector<std::wstring>& files, std::function<void(PagePlan)> done)
-        {
-            PageViewRequest request;
-            request.kind = PageViewKind::Organize;
-            request.files = files;
-            request.save = [done = std::move(done)](PageViewResult result) { done(std::move(result.plan)); };
-            if (!OpenPageView(std::move(request)))
-                log::Warn(L"organize: the window could not open");
-        }
+    }
 
-        const bool g_installed = [] {
-            Editors().organize = &OpenOrganize;
-            return true;
-        }();
+    void OpenOrganize(HWND, const std::vector<std::wstring>& files, std::function<void(PagePlan)> done)
+    {
+        PageViewRequest request;
+        request.kind = PageViewKind::Organize;
+        request.files = files;
+        request.save = [done = std::move(done)](PageViewResult result) { done(std::move(result.plan)); };
+        if (!OpenPageView(std::move(request)))
+            log::Warn(L"organize: the window could not open");
     }
 
     bool OpenPageView(PageViewRequest request)
