@@ -451,6 +451,7 @@ if(SHIFTDROP_TESTS)
     tests/CanvasTests.cpp
     tests/CropTests.cpp
     tests/RedactTests.cpp
+    tests/SignatureViewTests.cpp
     tests/ShareSafeTests.cpp
     tests/ArchiveTests.cpp
     tests/SandboxTests.cpp
