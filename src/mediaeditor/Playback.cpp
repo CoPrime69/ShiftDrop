@@ -1,5 +1,6 @@
 #include "mediaeditor/Playback.h"
 #include "Log.h"
+#include "mediaeditor/MediaLoader.h"
 
 #include <xaudio2.h>
 
@@ -221,7 +222,7 @@ namespace sd::mediatools
                 const TimeRange chunk{ at, std::min(request.range.end, at + (first ? kFirstChunkUs : kChunkUs)) };
                 const Filter filter = request.filter ? request.filter(chunk) : Filter{};
                 std::vector<int16_t> pcm;
-                if (!m_temp || !DecodePlaybackPcm(*m_ffmpeg, request.path, chunk, filter.graph, filter.complex, kRate, *m_temp, cancel, pcm))
+                if (!m_temp || !Reader().sound(*m_ffmpeg, request.path, chunk, filter.graph, filter.complex, kRate, *m_temp, cancel, pcm))
                     break;
                 Submit(std::move(pcm), request.generation);
                 first = false;

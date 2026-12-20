@@ -39,7 +39,6 @@ namespace sd::canvas
     {
     protected:
         std::unique_ptr<HostedView> m_view;   // the window's own constructor makes it
-        ID2D1RenderTarget* m_on = nullptr;    // while the view paints
 
         // ---- ViewHost -----------------------------------------------------------------------------
         Painter& ViewPainter() override { return *KitPainter(); }   // Create() fails without one
@@ -71,12 +70,7 @@ namespace sd::canvas
 
         // ---- EditorFrame --------------------------------------------------------------------------
         void Layout(D2D1_SIZE_F size) override { m_view->Layout(size); }
-        void Paint(ID2D1RenderTarget* rt, D2D1_SIZE_F size) override
-        {
-            m_on = rt;
-            m_view->Paint(size);
-            m_on = nullptr;
-        }
+        void Paint(ID2D1RenderTarget*, D2D1_SIZE_F size) override { m_view->Paint(size); }
         void OnClosing() override
         {
             *m_open = false;

@@ -35,6 +35,7 @@ namespace sd
 
         // The target to draw on (null while there is none); brushes are made again for another one.
         void SetTarget(ID2D1RenderTarget* target);
+        ID2D1RenderTarget* PaintTarget() const { return m_target; }
         void SetPalette(const theme::EditorPalette& colors) { m_colors = colors; }
         const theme::EditorPalette& Theme() const { return m_colors; }
         IDWriteFactory* DWrite() const { return m_dwrite.Get(); }
@@ -240,7 +241,7 @@ namespace sd
         void Invalidate() const;
 
         ID2D1Factory* Factory() const { return m_d2d.Get(); }
-        ID2D1RenderTarget* Target() const { return m_rt.Get(); }
+        ID2D1RenderTarget* Target() const { return PaintTarget(); }   // what is being painted on
         // Device-dependent resources (brushes, bitmaps) must be rebuilt when this changes.
         unsigned DeviceGeneration() const { return m_generation; }
 

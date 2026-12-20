@@ -2,6 +2,12 @@
 
 namespace sd::mediatools
 {
+    MediaReader& Reader()
+    {
+        static MediaReader reader;
+        return reader;
+    }
+
     MediaLoader::MediaLoader(std::shared_ptr<const FfmpegEngine> ffmpeg, const TempFolder* temp, HWND notify, UINT message)
         : m_ffmpeg(std::move(ffmpeg)), m_temp(temp), m_notify(notify), m_message(message)
     {
@@ -101,7 +107,7 @@ namespace sd::mediatools
             if (probe)
             {
                 r.kind = LoadResult::Kind::Probe;
-                r.info = mediatools::Probe(*m_ffmpeg, job.path, stop);
+                r.info = Reader().probe(*m_ffmpeg, job.path, stop);
             }
             else
             {
@@ -109,7 +115,7 @@ namespace sd::mediatools
                 r.us = job.us;
                 r.key = job.key;
                 if (m_temp)
-                    ExtractFrame(*m_ffmpeg, job.path, job.info, job.us, job.maxW, job.maxH, false, *m_temp, stop, r.frame);
+                    Reader().frame(*m_ffmpeg, job.path, job.info, job.us, job.maxW, job.maxH, false, *m_temp, stop, r.frame);
             }
             if (!stop.stop_requested())
                 Post(std::move(r));
@@ -146,7 +152,7 @@ namespace sd::mediatools
                     step.progress = p;
                     Post(std::move(step));
                 };
-                if (m_temp && ExtractMonoPcm(*m_ffmpeg, job.path, rate, *m_temp, stop, pcm, progress, job.us))
+                if (m_temp && Reader().waveform(*m_ffmpeg, job.path, rate, *m_temp, stop, pcm, progress, job.us))
                 {
                     auto peaks = std::make_shared<PeakPyramid>();
                     peaks->Build(std::move(pcm), rate);
@@ -159,7 +165,7 @@ namespace sd::mediatools
                 r.us = job.us;
                 r.key = job.key;
                 if (m_temp)
-                    ExtractFrame(*m_ffmpeg, job.path, job.info, job.us, job.maxW, job.maxH, job.fast, *m_temp, stop, r.frame);
+                    Reader().frame(*m_ffmpeg, job.path, job.info, job.us, job.maxW, job.maxH, job.fast, *m_temp, stop, r.frame);
             }
             if (!stop.stop_requested())
                 Post(std::move(r));

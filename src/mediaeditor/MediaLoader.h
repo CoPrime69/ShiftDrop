@@ -21,6 +21,16 @@
 // thread. Destroying the loader stops both threads (and the ffmpeg they run) and waits for them.
 namespace sd::mediatools
 {
+    // How the editor reads a file: with ffmpeg, unless a test puts something else here.
+    struct MediaReader
+    {
+        ProbeInfo (*probe)(const FfmpegEngine& engine, const std::wstring& path, std::stop_token stop) = &Probe;
+        decltype(&ExtractFrame) frame = &ExtractFrame;
+        decltype(&ExtractMonoPcm) waveform = &ExtractMonoPcm;
+        decltype(&DecodePlaybackPcm) sound = &DecodePlaybackPcm;
+    };
+    MediaReader& Reader();
+
     struct LoadResult
     {
         enum class Kind { Probe, Thumb, Preview, Waveform, WaveformProgress } kind = Kind::Probe;

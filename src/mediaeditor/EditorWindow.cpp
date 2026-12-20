@@ -30,18 +30,14 @@ namespace sd::mediatools
 
         // Control ids shared by every tool (tool controls use 100 and up).
         enum : int { kIdPlay = 1, kIdTime, kIdBack, kIdForward, kIdZoomOut, kIdZoomIn, kIdFit, kIdSkip, kIdCancel, kIdPrimary, kIdTools = 50 };
-
-        void OpenEditorWindow(HWND owner, EditorRequest request, EditorDone done) { EditorWindow::Open(owner, std::move(request), std::move(done)); }
-
-        // The app links this file in; the engines in shiftdrop_core find the editor through this.
-        const bool kRegistered = (SetEditorOpener(&OpenEditorWindow), true);
     }
+
+    void InstallEditorWindow() { SetEditorOpener(&EditorWindow::Open); }
 
     // ---- Lifetime -------------------------------------------------------------------------------------
 
     void EditorWindow::Open(HWND, EditorRequest request, EditorDone done)
     {
-        (void)kRegistered;
         auto window = std::make_unique<EditorWindow>(std::move(request), std::move(done));
         if (!window->Start())
         {

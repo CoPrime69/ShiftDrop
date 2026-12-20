@@ -82,7 +82,7 @@ namespace sd::canvas
             bool DrawPreview(IPreview& preview, double needed, const std::function<Placed(double perPixel)>& placed) override
             {
                 ComPtr<ID2D1DeviceContext> windowDc;
-                if (FAILED(m_on->QueryInterface(IID_PPV_ARGS(&windowDc))))
+                if (FAILED(Target()->QueryInterface(IID_PPV_ARGS(&windowDc))))
                     return false;
                 if (!m_previewDc || m_previewGeneration != DeviceGeneration())
                 {
@@ -137,10 +137,10 @@ namespace sd::canvas
                 // Sharp pixels once each is bigger than two screen pixels; smooth (cubic) below that.
                 const auto at = placed(1.0 / scale);
                 const auto& m = at.lies;
-                m_on->SetTransform(D2D1::Matrix3x2F(m.xx, m.xy, m.yx, m.yy, m.x0, m.y0));
+                Target()->SetTransform(D2D1::Matrix3x2F(m.xx, m.xy, m.yx, m.yy, m.x0, m.y0));
                 windowDc->DrawBitmap(m_previewTarget.Get(), D2D1::RectF(0, 0, float(w), float(h)), 1.f,
                                      at.sharp ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
-                m_on->SetTransform(D2D1::Matrix3x2F::Identity());
+                Target()->SetTransform(D2D1::Matrix3x2F::Identity());
                 return true;
             }
 

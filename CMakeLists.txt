@@ -371,7 +371,7 @@ add_executable(ShiftDrop WIN32
   src/preview/PreviewCard.cpp
   src/inspect/InspectorWindow.cpp
   src/shelf/ShelfWindow.cpp
-  # The video and audio tools' timeline editor (registers itself with mediaeditor/EditorApi)
+  # The video and audio tools' timeline editor
   src/mediaeditor/EditorUi.cpp
   src/mediaeditor/EditorWindow.cpp
   src/mediaeditor/EditorTools.cpp
@@ -490,6 +490,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinKitDrawingTests.cpp
+    tests/platform/win/WinMediaDrawingTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinPagesDrawingTests.cpp
     tests/platform/win/WinPanelDrawingTests.cpp
@@ -500,7 +501,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinShelfTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
-    # The wheel, the top panel, the Float shelf, the picture and PDF editors and the windows' controls themselves,
+    # The wheel, the top panel, the Float shelf, the picture, PDF and media editors and the windows' controls themselves,
     # which are the app's: how they look is compared with recorded pictures.
     src/Accessibility.cpp
     src/Canvas.cpp
@@ -511,6 +512,11 @@ if(SHIFTDROP_TESTS)
     src/PanelWindow.cpp
     src/canvas/EditorWindow.cpp
     src/canvas/SignaturePad.cpp
+    src/mediaeditor/EditorTools.cpp
+    src/mediaeditor/EditorUi.cpp
+    src/mediaeditor/EditorWindow.cpp
+    src/mediaeditor/MediaLoader.cpp
+    src/mediaeditor/Playback.cpp
     src/pdf/PageEditors.cpp
     src/pdf/PageWindows.cpp
     src/shelf/ShelfWindow.cpp
