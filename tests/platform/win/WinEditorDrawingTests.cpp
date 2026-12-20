@@ -2,9 +2,7 @@
 // would, and compares what it shows with recorded pictures (Pictures.h) and what it did with a recorded
 // list (pictures/editor/*.txt).
 #include "EditorChrome.h"
-#include "EditorFrame.h"
-#include "Pictures.h"
-#include "TestUtil.h"
+#include "EditorWindows.h"
 #include "canvas/EditorWindow.h"
 #include "canvas/SignaturePad.h"
 #include "crop/CropTool.h"
@@ -18,31 +16,6 @@
 #include <format>
 #include <future>
 
-namespace sd
-{
-    // EditorFrame's friend: draws a window's content on a target of the test's.
-    struct EditorPictures
-    {
-        static HRESULT Draw(HWND hwnd, bool dark, test::Picture& out)
-        {
-            auto& frame = *reinterpret_cast<EditorFrame*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
-            frame.SetPalette(theme::MakeEditorColors(dark, accent::Preset(accent::Choice::Tide)));
-            const auto size = frame.ClientDip();
-            const SIZE px{ std::lround(size.width * frame.Scale()), std::lround(size.height * frame.Scale()) };
-            return test::DrawPicture(frame.m_d2d.Get(), px, out, [&](ID2D1RenderTarget* target) {
-                const float dpi = 96.f * frame.Scale();
-                target->SetDpi(dpi, dpi);
-                frame.SetTarget(target);
-                ++frame.m_generation;   // its bitmaps are another target's
-                target->Clear(frame.Theme().window);
-                frame.Paint(target, size);
-                frame.SetTarget(frame.m_rt.Get());
-                ++frame.m_generation;
-            });
-        }
-    };
-}
-
 using namespace sd;
 using namespace sd::canvas;
 using namespace sd::test;
@@ -50,8 +23,6 @@ using namespace sd::test;
 namespace
 {
     constexpr float kWidth = 1000.f, kHeight = 700.f;   // the window's inside, DIPs
-
-    using Log = std::vector<std::string>;
 
     // A tool with every control a panel can have, which draws everything a tool can, and writes down
     // what the window asks of it.
@@ -289,8 +260,8 @@ namespace
         return path;
     }
 
-    // The editor's window, open on `files`, as the test left it.
-    class Window
+    // The editor's window, open on `files`, or another of the set's.
+    class Window final : public EditorWindow
     {
     public:
         Window(std::vector<std::wstring> files, std::unique_ptr<ICanvasTool> tool, Log& log)
@@ -304,174 +275,10 @@ namespace
               })
         {
         }
-        // The one on the editors' frame that `open` makes.
-        explicit Window(const std::function<bool()>& open)
-        {
-            if (!open())
-                return;
-            EnumThreadWindows(GetCurrentThreadId(), [](HWND hwnd, LPARAM self) -> BOOL {
-                wchar_t name[64]{};
-                GetClassNameW(hwnd, name, 64);
-                if (!std::wstring_view(name).ends_with(L".Editor"))
-                    return TRUE;
-                reinterpret_cast<Window*>(self)->m_hwnd = hwnd;
-                return FALSE;
-            }, reinterpret_cast<LPARAM>(this));
-            if (m_hwnd)
-                s_proc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(m_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&Window::Proc)));
-        }
-        ~Window()
-        {
-            if (Open())
-                SendMessageW(m_hwnd, WM_CLOSE, 0, 0);
-            BYTE up[256]{};
-            SetKeyboardState(up);
-        }
-        Window(const Window&) = delete;
-        Window& operator=(const Window&) = delete;
-
-        bool Open() const { return m_hwnd && IsWindow(m_hwnd); }
-
-        // At `dpi`, `width` x `height` DIPs inside.
-        void Size(float width = kWidth, float height = kHeight, UINT dpi = 96)
-        {
-            m_scale = static_cast<float>(dpi) / 96.f;
-            RECT client{}, outer{};
-            GetClientRect(m_hwnd, &client);
-            GetWindowRect(m_hwnd, &outer);
-            RECT r{ 0, 0, std::lround(width * m_scale) + (outer.right - outer.left) - client.right, std::lround(height * m_scale) + (outer.bottom - outer.top) - client.bottom };
-            SendMessageW(m_hwnd, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), reinterpret_cast<LPARAM>(&r));
-            GetClientRect(m_hwnd, &client);
-            ASSERT_EQ(client.right, std::lround(width * m_scale));
-            ASSERT_EQ(client.bottom, std::lround(height * m_scale));
-        }
-
-        // Runs what is waiting for this thread, but not the PC's own mouse.
-        void Run()
-        {
-            MSG m;
-            while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE))
-                if (!(m.message >= WM_MOUSEFIRST && m.message <= WM_MOUSELAST) && m.message != WM_MOUSELEAVE)
-                    DispatchMessageW(&m);
-        }
-        void Until(const std::function<bool()>& done)
-        {
-            const auto end = GetTickCount64() + 20000;
-            while (!done())
-            {
-                Run();
-                if (done())
-                    return;
-                if (GetTickCount64() > end)
-                {
-                    ADD_FAILURE() << "it never came";
-                    return;
-                }
-                MsgWaitForMultipleObjects(0, nullptr, FALSE, 20, QS_ALLINPUT);
-            }
-        }
-
-        Picture Shown(bool dark = false)
-        {
-            Picture p;
-            EXPECT_TRUE(SUCCEEDED(EditorPictures::Draw(m_hwnd, dark, p)));
-            return p;
-        }
-        // Until each of these parts (DIPs) looks other than it does now: what a worker made has come.
-        void UntilDrawn(const std::vector<D2D1_RECT_F>& parts)
-        {
-            const Picture before = Shown();
-            Until([&] {
-                const Picture now = Shown();
-                return std::all_of(parts.begin(), parts.end(), [&](const D2D1_RECT_F& r) {
-                    for (UINT y = static_cast<UINT>(r.top * m_scale); y < static_cast<UINT>(r.bottom * m_scale); ++y)
-                        for (UINT x = static_cast<UINT>(r.left * m_scale); x < static_cast<UINT>(r.right * m_scale); ++x)
-                        {
-                            const size_t i = (static_cast<size_t>(y) * now.w + x) * 4;
-                            if (memcmp(&now.px[i], &before.px[i], 4) != 0)
-                                return true;
-                        }
-                    return false;
-                });
-            });
-        }
-        void Check(const wchar_t* name, bool dark = false)
-        {
-            CheckPicture(L"editor", name, [&](Picture& out) { return EditorPictures::Draw(m_hwnd, dark, out); });
-        }
-
-        // ---- The mouse and the keyboard (DIPs) ----
-        LPARAM At(float x, float y) const { return MAKELPARAM(std::lround(x * m_scale), std::lround(y * m_scale)); }
-        void Send(UINT message, WPARAM w = 0, LPARAM l = 0) { SendMessageW(m_hwnd, message, w, l); }
-        void Move(float x, float y) { Send(WM_MOUSEMOVE, 0, At(x, y)); }
-        void Down(float x, float y) { Send(WM_LBUTTONDOWN, MK_LBUTTON, At(x, y)); }
-        void Up(float x, float y) { Send(WM_LBUTTONUP, 0, At(x, y)); }
-        void Click(float x, float y)
-        {
-            Move(x, y);
-            Down(x, y);
-            if (Open())
-                Up(x, y);
-        }
-        void Wheel(float x, float y, int notches)
-        {
-            POINT p{ std::lround(x * m_scale), std::lround(y * m_scale) };
-            ClientToScreen(m_hwnd, &p);
-            Send(WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(static_cast<short>(notches * WHEEL_DELTA))), MAKELPARAM(p.x, p.y));
-        }
-        void Key(UINT vk, bool ctrl = false, bool shift = false)
-        {
-            BYTE keys[256]{};
-            keys[VK_CONTROL] = ctrl ? 0x80 : 0;
-            keys[VK_SHIFT] = shift ? 0x80 : 0;
-            SetKeyboardState(keys);
-            Send(WM_KEYDOWN, vk);
-            if (Open())
-                Send(WM_KEYUP, vk);
-            BYTE up[256]{};
-            SetKeyboardState(up);
-        }
-        void Type(std::wstring_view text)
-        {
-            for (const wchar_t ch : text)
-                Send(WM_CHAR, ch);
-        }
-
-    private:
-        static LRESULT CALLBACK Proc(HWND hwnd, UINT message, WPARAM w, LPARAM l)
-        {
-            const LRESULT result = CallWindowProcW(s_proc, hwnd, message, w, l);
-            if (message == WM_GETMINMAXINFO)
-                reinterpret_cast<MINMAXINFO*>(l)->ptMaxTrackSize = { 4000, 4000 };   // larger than CI's screen too
-            return result;
-        }
-        static inline WNDPROC s_proc = nullptr;
-        HWND m_hwnd = nullptr;
-        float m_scale = 1.f;
+        explicit Window(const std::function<bool()>& open) : EditorWindow(L"editor", open) {}
+        void Size(float width = kWidth, float height = kHeight, UINT dpi = 96) { EditorWindow::Size(width, height, dpi); }
     };
-
-    // What the window did, compared with what it did when it was recorded.
-    void CheckLog(const std::wstring& name, const Log& log)
-    {
-        std::string text;
-        for (const auto& line : log)
-            text += line + "\n";
-        const auto in = [&](const std::wstring& folder) {
-            std::error_code ec;
-            std::filesystem::create_directories(std::filesystem::path(folder) / L"editor", ec);
-            return (std::filesystem::path(folder) / L"editor" / (name + L".txt")).wstring();
-        };
-        if (const auto record = Variable(L"SHIFTDROP_RECORD_PICTURES"); !record.empty())
-        {
-            WriteText(in(record), text);
-            return;
-        }
-        std::string then = ReadAll((std::filesystem::path(SHIFTDROP_PICTURES) / L"editor" / (name + L".txt")).wstring());
-        std::erase(then, '\r');
-        EXPECT_EQ(text, then);
-        if (const auto different = Variable(L"SHIFTDROP_DIFFERENT_PICTURES"); text != then && !different.empty())
-            WriteText(in(different), text);
-    }
+    void CheckLog(const std::wstring& name, const Log& log) { test::CheckLog(L"editor", name, log); }
 
     struct OnBoard
     {
