@@ -5,7 +5,7 @@
 //
 // The window only previews. The output is rendered by the tool's engine on a worker, from the
 // params the tool hands back on Apply.
-#include "canvas/Editor.h"
+#include "canvas/EditorWindow.h"
 #include "Clipboard.h"
 #include "DialogWindow.h"
 #include "ErrorText.h"
@@ -2298,22 +2298,19 @@ namespace sd::canvas
             };
             std::map<std::wstring, CachedThumb> m_thumbs;
         };
+    }
 
-        bool OpenWindow(EditorRequest request)
+    bool OpenPictureEditor(EditorRequest request)
+    {
+        if (!request.tool || request.files.empty())
+            return false;
+        auto* window = new CanvasWindow(std::move(request));
+        if (!window->Open())
         {
-            if (!request.tool || request.files.empty())
-                return false;
-            auto* window = new CanvasWindow(std::move(request));
-            if (!window->Open())
-            {
-                log::Error(L"editor: the window could not be created");
-                delete window;
-                return false;
-            }
-            return true;   // the window deletes itself when it closes
+            log::Error(L"editor: the window could not be created");
+            delete window;
+            return false;
         }
-
-        // In the app only: engines open the editor through canvas::OpenEditorWindow (Editor.h).
-        [[maybe_unused]] const bool g_registered = (RegisterEditorWindow(&OpenWindow), true);
+        return true;   // the window deletes itself when it closes
     }
 }

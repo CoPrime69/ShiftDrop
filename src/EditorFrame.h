@@ -260,6 +260,7 @@ namespace sd
         static bool Alt() { return GetKeyState(VK_MENU) < 0; }
 
     private:
+        friend struct EditorPictures;   // the tests' (WinEditorDrawingTests.cpp): draws the window on a target of their own
         static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
         LRESULT Handle(UINT msg, WPARAM wParam, LPARAM lParam);
         void Render();

@@ -472,6 +472,7 @@ if(SHIFTDROP_TESTS)
     # Cases that need Windows (Win32 calls, COM streams, Windows paths, every feature module); Linux
     # has its own in tests/platform/linux
     tests/platform/win/WinAskTests.cpp
+    tests/platform/win/WinEditorDrawingTests.cpp
     tests/platform/win/WinFormatsTests.cpp
     tests/platform/win/WinFramesTests.cpp
     tests/platform/win/WinHelperTests.cpp
@@ -485,15 +486,18 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinShelfTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
-    # The wheel, the top panel, the Float shelf and the windows' controls themselves, which are the
-    # app's: how they look is compared with recorded pictures.
+    # The wheel, the top panel, the Float shelf, the picture editor and the windows' controls themselves,
+    # which are the app's: how they look is compared with recorded pictures.
     src/Accessibility.cpp
     src/Canvas.cpp
+    src/DialogWindow.cpp
     src/EditorFrame.cpp
     src/Island.cpp
     src/Overlay.cpp
     src/PanelWindow.cpp
     src/Theme.cpp
+    src/canvas/EditorWindow.cpp
+    src/canvas/SignaturePad.cpp
     src/platform/win/D2DPainter.cpp
     src/shelf/ShelfWindow.cpp
   )
@@ -506,7 +510,7 @@ if(SHIFTDROP_TESTS)
     SHIFTDROP_VERSION_FILE="${CMAKE_SOURCE_DIR}/VERSION"   # VersionTests reads it
     SHIFTDROP_PICTURES="${CMAKE_SOURCE_DIR}/tests/platform/win/pictures")   # Pictures.h
   # ws2_32: only the sandbox test's probe (a socket that must fail inside the AppContainer).
-  target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core shiftdrop_winrt GTest::gtest ws2_32 d2d1 dwrite dwmapi shcore gdi32 uiautomationcore oleacc)
+  target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core shiftdrop_winrt GTest::gtest ws2_32 d2d1 dwrite dwmapi shcore gdi32 comctl32 uxtheme uiautomationcore oleacc)
   include(GoogleTest)
   # The MediaEngine tests run the real ffmpeg.exe when there is one; they are skipped otherwise.
   if(EXISTS "${SHIFTDROP_ENGINES_DIR}/ffmpeg.exe")
