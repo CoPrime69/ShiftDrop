@@ -68,6 +68,7 @@ namespace sd
         void Turn(float degrees, D2D1_POINT_2F centre) override;
         void Scale(float x, float y, D2D1_POINT_2F centre) override;
         std::optional<PixelGrid> Grid() const override;
+        Matrix Turned(float degrees, D2D1_POINT_2F centre) const override;
         bool Clip(const D2D1_RECT_F& box, float corner, float alpha = 1.f) override;
         void Clip(const D2D1_RECT_F& box) override;
         bool ClipEllipse(D2D1_POINT_2F centre, float across, float down) override;

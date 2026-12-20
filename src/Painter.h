@@ -125,12 +125,13 @@ namespace sd
             }
             static Matrix Scaled(float by) { return { by, 0.f, 0.f, by, 0.f, 0.f }; }
             static Matrix Moved(float x, float y) { return { 1.f, 0.f, 0.f, 1.f, x, y }; }
-            static Matrix Turned(float degrees, D2D1_POINT_2F centre = {})   // clockwise
-            {
-                const float turn = degrees * 3.14159265358979f / 180.f, s = std::sin(turn), c = std::cos(turn);
-                return { c, s, -s, c, centre.x - centre.x * c + centre.y * s, centre.y - centre.x * s - centre.y * c };
-            }
         };
+        // Turned clockwise about `centre`. The painter's own: Direct2D's differs from this in the last bit.
+        virtual Matrix Turned(float degrees, D2D1_POINT_2F centre) const
+        {
+            const float turn = degrees * 3.14159265358979f / 180.f, s = std::sin(turn), c = std::cos(turn);
+            return { c, s, -s, c, centre.x - centre.x * c + centre.y * s, centre.y - centre.x * s - centre.y * c };
+        }
         // Placed by `lies`; `sharp` shows each of its pixels as a square, for when they are large.
         virtual void DrawPicture(const Picture& picture, const Matrix& lies, bool sharp) = 0;
         // With `tile` over and over, from the top left of what is being drawn in.

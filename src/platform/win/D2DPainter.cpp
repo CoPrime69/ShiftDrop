@@ -447,6 +447,12 @@ namespace sd
         Transform(D2D1::Matrix3x2F::Scale(x, y, centre));
     }
 
+    Painter::Matrix D2DPainter::Turned(float degrees, D2D1_POINT_2F centre) const
+    {
+        const auto m = D2D1::Matrix3x2F::Rotation(degrees, centre);
+        return { m._11, m._12, m._21, m._22, m._31, m._32 };
+    }
+
     std::optional<Painter::PixelGrid> D2DPainter::Grid() const
     {
         // The target's pixels per unit, and whether its transform only moves (no zoom or turn): only then

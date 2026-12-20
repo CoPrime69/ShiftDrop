@@ -371,10 +371,11 @@ TEST(EditorDrawing, WhatAToolDrawsLooksAsRecorded)
     if (!RecordedHere())
         GTEST_SKIP() << kOtherPc;
     OnBoard on;
-    on.Open({ Photo(on.dir, L"photo.png", 480, 320) }, [](Board& b) { b.overlay = true; });
+    on.Open({ Photo(on.dir, L"photo.png", 480, 320) });
     auto& w = *on.window;
     w.Size();
     on.Ready();
+    on.board->overlay = true;   // only now, so that nothing of it is made yet
     w.Check(L"overlay-making");
     w.UntilDrawn({ OnStage(Board::kBlur), OnStage(Board::kPixels) });
     w.Check(L"overlay");

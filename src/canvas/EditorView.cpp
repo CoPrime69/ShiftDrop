@@ -349,14 +349,14 @@ namespace sd::canvas
                 auto m = Matrix::Scaled(float(sourcePerBitmapPixel));
                 switch (rot.quarterTurns & 3)
                 {
-                case 1: m = m.Then(Matrix::Turned(90.f)).Then(Matrix::Moved(H, 0)); break;
-                case 2: m = m.Then(Matrix::Turned(180.f)).Then(Matrix::Moved(W, H)); break;
-                case 3: m = m.Then(Matrix::Turned(270.f)).Then(Matrix::Moved(0, W)); break;
+                case 1: m = m.Then(P().Turned(90.f, {})).Then(Matrix::Moved(H, 0)); break;
+                case 2: m = m.Then(P().Turned(180.f, {})).Then(Matrix::Moved(W, H)); break;
+                case 3: m = m.Then(P().Turned(270.f, {})).Then(Matrix::Moved(0, W)); break;
                 default: break;
                 }
                 const SizeD r = ToolImageSize();
                 if (rot.degrees != 0)
-                    m = m.Then(Matrix::Turned(float(rot.degrees), { float(r.w / 2), float(r.h / 2) }));
+                    m = m.Then(P().Turned(float(rot.degrees), { float(r.w / 2), float(r.h / 2) }));
                 const PointD o = m_view.Offset();
                 return m.Then(Matrix::Scaled(float(m_view.Zoom()))).Then(Matrix::Moved(float(o.x), float(o.y)));
             }
