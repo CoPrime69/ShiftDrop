@@ -337,6 +337,20 @@ TEST(Redact, EngineBurnsTheCoversInAndKeepsNoMetadata)
 
 // ---- Windows' text recognition and face detection (only where the WinRT provider is linked) ------------
 
+TEST(Redact, FindIsOfferedOnlyWhereThereIsSomethingToFindWith)
+{
+    // Windows always has the face detector; a system with neither it nor text recognition has no Find.
+    RedactTool tool({ L"a.png" }, RedactTool::Mode::Redact);
+    tool.ImageReady(0, 400, 300);
+    std::vector<canvas::Control> panel;
+    tool.BuildPanel(panel);
+    for (const char* id : { "findPii", "findText", "findFaces" })
+        EXPECT_EQ(std::any_of(panel.begin(), panel.end(), [&](const canvas::Control& c) { return c.id == id; }), vision::OffersFinding()) << id;
+    std::wstring why;
+    EXPECT_FALSE(tool.CanApply(&why));
+    EXPECT_EQ(why.find(L"Find") != std::wstring::npos, vision::OffersFinding());
+}
+
 TEST(Redact, VisionSaysWhenItIsUnavailable)
 {
     if (vision::CanReadText())

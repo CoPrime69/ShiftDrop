@@ -20,6 +20,9 @@ namespace sd::vision
     };
     void RegisterFaceProvider(const FaceProvider* provider);
 
+    // Has this system either of them at all? One that is there but can't be used now (no OCR language)
+    // is offered dimmed, with the reason; with neither there is nothing to offer.
+    bool OffersFinding();
     bool CanReadText();
     bool CanFindFaces();
     // Blocking, on a worker thread. Boxes in the raster's pixels.
