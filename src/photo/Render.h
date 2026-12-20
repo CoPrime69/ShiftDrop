@@ -18,6 +18,9 @@ namespace sd::photo
     HRESULT DrawToRaster(unsigned w, unsigned h, const std::function<HRESULT(Painter&)>& draw, canvas::Raster& out, std::wstring& error,
                          std::wstring* device);
 
+    // The most pixels DrawToRaster can draw along an edge.
+    unsigned LargestEdge();
+
     // The adjusted picture on the GPU, or nothing where there is none: then the CPU does it. `note` says why
     // the CPU did it after all.
     std::optional<HRESULT> AdjustOnGpu(const canvas::Raster& in, const Adjustments& a, const HazeModel* haze, canvas::Raster& out, std::wstring& error,

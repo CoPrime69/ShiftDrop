@@ -7,7 +7,7 @@
 #include "canvas/Raster.h"
 #include "crop/CropMath.h"
 #include "crop/CropTool.h"
-#include "photo/Compose.h"
+#include "photo/MarksToPdf.h"
 #include "photo/Adjust.h"
 #include "photo/PhotoEngine.h"
 #include "photo/PhotoTools.h"

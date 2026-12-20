@@ -12,7 +12,7 @@
 #include "pdf/PdfText.h"
 #include "pdf/PdfWriter.h"
 #include "photo/Annotations.h"
-#include "photo/Compose.h"
+#include "photo/MarksToPdf.h"
 #include "photo/PhotoTools.h"
 #include "photo/Signatures.h"
 #include "photo/TextBox.h"

@@ -300,6 +300,7 @@ add_library(shiftdrop_core STATIC
   src/photo/Filters.cpp
   src/photo/Gpu.cpp
   src/photo/Layout.cpp
+  src/photo/MarksToPdf.cpp
   src/photo/PhotoEngine.cpp
   src/photo/PhotoModule.cpp
   src/photo/Signatures.cpp
