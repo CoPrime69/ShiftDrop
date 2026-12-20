@@ -19,6 +19,7 @@ namespace sd
         struct Image final : Painter::Picture
         {
             theme::Pixels pixels;
+            std::function<void(uint32_t*)> write;   // where they come from, when they aren't kept here
             mutable ComPtr<ID2D1Bitmap> bitmap;   // for the device of `generation`
             mutable unsigned generation = 0;
             const theme::Pixels& Pixels() const override { return pixels; }
@@ -122,6 +123,27 @@ namespace sd
             Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &round);
         if (const auto brush = Brush(colour, alpha))
             m_rt->DrawGeometry(Of(shape), brush.Get(), width, round.Get());
+    }
+
+    void D2DPainter::Stroke(const Shape& shape, const D2D1_COLOR_F& colour, float width)
+    {
+        ComPtr<ID2D1StrokeStyle> round;
+        Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND), nullptr, 0,
+                                     &round);
+        if (const auto brush = Brush(colour))
+            m_rt->DrawGeometry(Of(shape), brush.Get(), width, round.Get());
+    }
+
+    void D2DPainter::FillEllipse(D2D1_POINT_2F centre, float across, float down, const D2D1_COLOR_F& colour)
+    {
+        if (const auto brush = Brush(colour))
+            m_rt->FillEllipse(D2D1::Ellipse(centre, across, down), brush.Get());
+    }
+
+    void D2DPainter::OutlineEllipse(D2D1_POINT_2F centre, float across, float down, const D2D1_COLOR_F& colour, float width)
+    {
+        if (const auto brush = Brush(colour))
+            m_rt->DrawEllipse(D2D1::Ellipse(centre, across, down), brush.Get(), width);
     }
 
     void D2DPainter::FillCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float alpha)
@@ -230,12 +252,40 @@ namespace sd
         return image;
     }
 
+    std::shared_ptr<Painter::Picture> D2DPainter::MakePicture(Source source)
+    {
+        auto image = std::make_shared<Image>();
+        image->pixels.w = source.w;
+        image->pixels.h = source.h;
+        image->write = std::move(source.write);
+        return image;
+    }
+
+    void D2DPainter::DrawPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to)
+    {
+        auto* bitmap = BitmapOf(picture);
+        ComPtr<ID2D1DeviceContext> dc;
+        if (!bitmap)
+            return;
+        if (SUCCEEDED(m_rt->QueryInterface(IID_PPV_ARGS(&dc))))
+            dc->DrawBitmap(bitmap, to, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &from);
+        else
+            m_rt->DrawBitmap(bitmap, to, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &from);
+    }
+
     ID2D1Bitmap* D2DPainter::BitmapOf(const Picture& picture)
     {
         const auto& image = static_cast<const Image&>(picture);
         if (!image.bitmap || image.generation != m_generation)
         {
-            image.bitmap = theme::ToBitmap(m_rt, image.pixels);
+            if (image.write)
+            {
+                theme::Pixels now{ std::vector<uint32_t>(static_cast<size_t>(image.pixels.w) * image.pixels.h), image.pixels.w, image.pixels.h };
+                image.write(now.px.data());
+                image.bitmap = theme::ToBitmap(m_rt, now);
+            }
+            else
+                image.bitmap = theme::ToBitmap(m_rt, image.pixels);
             image.generation = m_generation;
         }
         return image.bitmap.Get();
@@ -410,15 +460,28 @@ namespace sd
         return PixelGrid{ m._31, m._32, dx / 96.f, dy / 96.f, D2D1::RectF(-m._31, -m._32, size.width - m._31, size.height - m._32) };
     }
 
-    bool D2DPainter::Clip(const D2D1_RECT_F& box, float corner, float alpha)
+    bool D2DPainter::PushClip(ID2D1Geometry* inside, float alpha)
     {
-        ComPtr<ID2D1RoundedRectangleGeometry> inside;
         auto& layer = m_clips.emplace_back().layer;
-        if (SUCCEEDED(Factory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, corner, corner), &inside)) && SUCCEEDED(m_rt->CreateLayer(&layer)))
-            m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), inside.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), layer.Get());
+        if (inside && SUCCEEDED(m_rt->CreateLayer(&layer)))
+            m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), inside, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), layer.Get());
         else
             layer.Reset();
         return layer != nullptr;
+    }
+
+    bool D2DPainter::Clip(const D2D1_RECT_F& box, float corner, float alpha)
+    {
+        ComPtr<ID2D1RoundedRectangleGeometry> inside;
+        Factory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, corner, corner), &inside);
+        return PushClip(inside.Get(), alpha);
+    }
+
+    bool D2DPainter::ClipEllipse(D2D1_POINT_2F centre, float across, float down)
+    {
+        ComPtr<ID2D1EllipseGeometry> inside;
+        Factory()->CreateEllipseGeometry(D2D1::Ellipse(centre, across, down), &inside);
+        return PushClip(inside.Get(), 1.f);
     }
 
     void D2DPainter::Clip(const D2D1_RECT_F& box)

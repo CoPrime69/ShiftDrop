@@ -36,6 +36,9 @@ namespace sd
         void FillShape(const Shape& shape, const D2D1_COLOR_F& colour, float alpha) override;
         void FillShape(const Shape& shape, const Stop& first, const Stop& last, D2D1_POINT_2F from, D2D1_POINT_2F to, float alpha) override;
         void OutlineShape(const Shape& shape, const D2D1_COLOR_F& colour, float alpha, float width, bool roundEnds = false) override;
+        void Stroke(const Shape& shape, const D2D1_COLOR_F& colour, float width) override;
+        void FillEllipse(D2D1_POINT_2F centre, float across, float down, const D2D1_COLOR_F& colour) override;
+        void OutlineEllipse(D2D1_POINT_2F centre, float across, float down, const D2D1_COLOR_F& colour, float width) override;
         void FillCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float alpha = 1.f) override;
         void FillCircle(D2D1_POINT_2F centre, float radius, std::span<const Stop> stops) override;
         void OutlineCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float width, float alpha = 1.f) override;
@@ -47,6 +50,8 @@ namespace sd
         void OutlineBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float width, std::span<const float> dashes = {}) override;
         void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width) override;
         std::shared_ptr<Picture> MakePicture(theme::Pixels pixels) override;
+        std::shared_ptr<Picture> MakePicture(Source source) override;
+        void DrawPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to) override;
         bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) override;
         void DrawPicture(const Picture& picture, const D2D1_RECT_F& box, float alpha) override;
         void DrawPicture(const Picture& picture, const Matrix& lies, bool sharp) override;
@@ -63,10 +68,12 @@ namespace sd
         std::optional<PixelGrid> Grid() const override;
         bool Clip(const D2D1_RECT_F& box, float corner, float alpha = 1.f) override;
         void Clip(const D2D1_RECT_F& box) override;
+        bool ClipEllipse(D2D1_POINT_2F centre, float across, float down) override;
         void Unclip() override;
 
     private:
         Microsoft::WRL::ComPtr<ID2D1Factory> Factory() const;
+        bool PushClip(ID2D1Geometry* inside, float alpha);
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> Brush(const D2D1_COLOR_F& colour, float alpha = 1.f);
         IDWriteTextFormat* Format(const Font& font);
         ID2D1Bitmap* BitmapOf(const Picture& picture);   // for this target

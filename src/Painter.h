@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -62,6 +63,11 @@ namespace sd
         virtual void FillShape(const Shape& shape, const Stop& first, const Stop& last, D2D1_POINT_2F from, D2D1_POINT_2F to, float alpha) = 0;
         virtual void OutlineShape(const Shape& shape, const D2D1_COLOR_F& colour, float alpha, float width, bool roundEnds = false) = 0;
 
+        // With round ends and corners, as a pen draws.
+        virtual void Stroke(const Shape& shape, const D2D1_COLOR_F& colour, float width) = 0;
+        virtual void FillEllipse(D2D1_POINT_2F centre, float across, float down, const D2D1_COLOR_F& colour) = 0;   // its two radii
+        virtual void OutlineEllipse(D2D1_POINT_2F centre, float across, float down, const D2D1_COLOR_F& colour, float width) = 0;
+
         virtual void FillCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float alpha = 1.f) = 0;
         // Outward from the centre.
         virtual void FillCircle(D2D1_POINT_2F centre, float radius, std::span<const Stop> stops) = 0;
@@ -85,6 +91,16 @@ namespace sd
             virtual const theme::Pixels& Pixels() const = 0;
         };
         virtual std::shared_ptr<Picture> MakePicture(theme::Pixels pixels) = 0;
+        // One whose pixels are kept elsewhere, for large ones: `write` puts all `w` x `h` of them, premultiplied
+        // and top-down, where it is told, each time the platform needs them. Its Pixels() has only its size.
+        struct Source
+        {
+            unsigned w = 0, h = 0;
+            std::function<void(uint32_t* to)> write;
+        };
+        virtual std::shared_ptr<Picture> MakePicture(Source source) = 0;
+        // The part `from` of it, in its own pixels, stretched over `to` as smoothly as the platform can.
+        virtual void DrawPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to) = 0;
         // With its top left at `at`, `scale` times its size, its corners rounded. False: it can't be drawn.
         virtual bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) = 0;
         // Stretched over `box`.
@@ -161,6 +177,7 @@ namespace sd
         // False when it can't be: then it shows as if there were no Clip.
         virtual bool Clip(const D2D1_RECT_F& box, float corner, float alpha = 1.f) = 0;
         virtual void Clip(const D2D1_RECT_F& box) = 0;   // square corners, to whole pixels
+        virtual bool ClipEllipse(D2D1_POINT_2F centre, float across, float down) = 0;
         virtual void Unclip() = 0;
 
     protected:
