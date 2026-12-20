@@ -16,6 +16,7 @@ namespace sd
     class D2DPainter final : public Painter
     {
     public:
+        // `d2d`: null for the target's own factory.
         D2DPainter(ID2D1Factory* d2d, IDWriteFactory* dwrite, std::wstring textFamily, std::wstring iconFamily)
             : m_d2d(d2d), m_dwrite(dwrite), m_textFamily(std::move(textFamily)), m_iconFamily(std::move(iconFamily))
         {
@@ -60,6 +61,7 @@ namespace sd
         void Unclip() override;
 
     private:
+        Microsoft::WRL::ComPtr<ID2D1Factory> Factory() const;
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> Brush(const D2D1_COLOR_F& colour, float alpha = 1.f);
         IDWriteTextFormat* Format(const Font& font);
         bool HasBackdrop();   // makes its bitmap for this target

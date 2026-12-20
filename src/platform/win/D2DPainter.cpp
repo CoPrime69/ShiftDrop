@@ -50,11 +50,19 @@ namespace sd
         m_generation = generation;
     }
 
+    ComPtr<ID2D1Factory> D2DPainter::Factory() const
+    {
+        ComPtr<ID2D1Factory> factory = m_d2d;
+        if (!factory)
+            m_rt->GetFactory(&factory);
+        return factory;
+    }
+
     std::shared_ptr<Painter::Shape> D2DPainter::MakeShape(std::span<const Figure> figures)
     {
         auto shape = std::make_shared<Geometry>();
         ComPtr<ID2D1GeometrySink> sink;
-        if (FAILED(m_d2d->CreatePathGeometry(&shape->path)) || FAILED(shape->path->Open(&sink)))
+        if (FAILED(Factory()->CreatePathGeometry(&shape->path)) || FAILED(shape->path->Open(&sink)))
             return nullptr;
         if (figures.size() > 1)
             sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
@@ -87,7 +95,8 @@ namespace sd
 
     void D2DPainter::FillShape(const Shape& shape, const D2D1_COLOR_F& colour, float alpha)
     {
-        m_rt->FillGeometry(Of(shape), Brush(colour, alpha).Get());
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->FillGeometry(Of(shape), brush.Get());
     }
 
     void D2DPainter::FillShape(const Shape& shape, const Stop& first, const Stop& last, D2D1_POINT_2F from, D2D1_POINT_2F to, float alpha)
@@ -107,13 +116,15 @@ namespace sd
     {
         ComPtr<ID2D1StrokeStyle> round;
         if (roundEnds)
-            m_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &round);
-        m_rt->DrawGeometry(Of(shape), Brush(colour, alpha).Get(), width, round.Get());
+            Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &round);
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawGeometry(Of(shape), brush.Get(), width, round.Get());
     }
 
     void D2DPainter::FillCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float alpha)
     {
-        m_rt->FillEllipse(D2D1::Ellipse(centre, radius, radius), Brush(colour, alpha).Get());
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->FillEllipse(D2D1::Ellipse(centre, radius, radius), brush.Get());
     }
 
     void D2DPainter::FillCircle(D2D1_POINT_2F centre, float radius, std::span<const Stop> stops)
@@ -130,7 +141,8 @@ namespace sd
 
     void D2DPainter::OutlineCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float width, float alpha)
     {
-        m_rt->DrawEllipse(D2D1::Ellipse(centre, radius, radius), Brush(colour, alpha).Get(), width);
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawEllipse(D2D1::Ellipse(centre, radius, radius), brush.Get(), width);
     }
 
     bool D2DPainter::HasBackdrop()
@@ -178,7 +190,7 @@ namespace sd
     {
         ComPtr<ID2D1StrokeStyle> dashed;
         if (!dashes.empty())
-            m_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND, 10.f,
+            Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND, 10.f,
                                                                  D2D1_DASH_STYLE_CUSTOM),
                                      dashes.data(), static_cast<UINT32>(dashes.size()), &dashed);
         if (const auto brush = Brush(colour, alpha))
@@ -230,7 +242,7 @@ namespace sd
     IDWriteTextFormat* D2DPainter::Format(const Font& font)
     {
         const bool icon = font.face == Font::Face::Icon;
-        const int key = (static_cast<int>(std::lround(font.dip * 4.f)) << 8) | (font.inUnits ? 128 : 0) | (font.bold ? 64 : 0) | (font.left ? 32 : 0) | (icon ? 16 : 0) | (font.semibold ? 8 : 0) | (font.wraps ? 4 : 0) |
+        const int key = (static_cast<int>(std::lround(font.dip * 4.f)) << 9) | (font.right ? 256 : 0) | (font.inUnits ? 128 : 0) | (font.bold ? 64 : 0) | (font.left ? 32 : 0) | (icon ? 16 : 0) | (font.semibold ? 8 : 0) | (font.wraps ? 4 : 0) |
                         (font.fromTop ? 2 : 0) | (font.ellipsis ? 1 : 0);
         auto& format = m_formats[key];
         if (format || FAILED(m_dwrite->CreateTextFormat((icon ? m_iconFamily : m_textFamily).c_str(), nullptr,
@@ -239,7 +251,7 @@ namespace sd
                                                                         : DWRITE_FONT_WEIGHT_NORMAL,
                                                         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, font.inUnits ? font.dip : font.dip * m_scale, L"", &format)))
             return format.Get();
-        format->SetTextAlignment(font.left ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER);
+        format->SetTextAlignment(font.left ? DWRITE_TEXT_ALIGNMENT_LEADING : font.right ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_CENTER);
         format->SetParagraphAlignment(font.fromTop ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         format->SetWordWrapping(font.wraps ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
         if (font.ellipsis)
@@ -332,7 +344,7 @@ namespace sd
     {
         ComPtr<ID2D1RoundedRectangleGeometry> inside;
         auto& layer = m_clips.emplace_back().layer;
-        if (SUCCEEDED(m_d2d->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, corner, corner), &inside)) && SUCCEEDED(m_rt->CreateLayer(&layer)))
+        if (SUCCEEDED(Factory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, corner, corner), &inside)) && SUCCEEDED(m_rt->CreateLayer(&layer)))
             m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), inside.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), layer.Get());
         else
             layer.Reset();

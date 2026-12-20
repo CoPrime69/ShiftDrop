@@ -86,7 +86,7 @@ namespace sd
         // With its top left at `at`, `scale` times its size, its corners rounded. False: it can't be drawn.
         virtual bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) = 0;
 
-        // Text is centred across its box, or starts at its left.
+        // Text is centred across its box, or starts at its left, or ends at its right.
         struct Font
         {
             enum class Face { Text, Icon };   // Icon: a symbol by its Segoe Fluent Icons code point
@@ -97,6 +97,7 @@ namespace sd
             bool wraps = false;       // on as many lines as it needs, else on one
             bool fromTop = false;     // starts at the box's top, else centred down it too
             bool left = false;
+            bool right = false;
             bool ellipsis = false;    // ends in "…" when it does not fit, else runs on to the box's edge
             bool inUnits = false;     // its size is in what is being drawn in, not times the window's scale
         };
