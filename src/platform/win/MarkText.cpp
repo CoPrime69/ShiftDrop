@@ -146,6 +146,9 @@ namespace sd::photo
         return out;
     }
 
+    // DirectWrite's own fallback goes unnamed.
+    std::wstring FontInUse(const std::wstring& family) { return family; }
+
     IDWriteTextLayout* LayoutOf(const LaidOutText& text) { return static_cast<const DirectWriteText&>(text).layout.Get(); }
 
     const std::vector<std::wstring>& SystemFontFamilies()

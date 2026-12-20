@@ -1036,7 +1036,7 @@ namespace sd::photo
         family.kind = ControlKind::Dropdown;
         family.label = L"Font";
         family.fonts = true;
-        family.text = FontOf(source);
+        family.text = FontInUse(FontOf(source));
         family.options = SystemFontFamilies();
         for (size_t i = 0; i < family.options.size(); ++i)
             if (EqualsNoCase(family.options[i], family.text))

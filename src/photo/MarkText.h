@@ -41,4 +41,7 @@ namespace sd::photo
 
     // The font families installed on this PC, sorted, by the names the platform finds them by. Made once.
     const std::vector<std::wstring>& SystemFontFamilies();
+    // The family a text in `family` is really drawn in, by its name in that list: another, where there is no
+    // such font (Segoe UI, which marks start in, is Windows').
+    std::wstring FontInUse(const std::wstring& family);
 }
