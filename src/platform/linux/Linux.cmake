@@ -57,6 +57,7 @@ add_library(shiftdrop_core STATIC
   src/FormatText.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp
+  src/EditorChrome.cpp
   src/KitDrawing.cpp
   src/ImageRecipe.cpp
   src/JobQueue.cpp
@@ -212,6 +213,7 @@ if(SHIFTDROP_TESTS)
     tests/FileMoveTests.cpp
     tests/RenameTests.cpp
     tests/SettingsTests.cpp
+    tests/KitDrawingTests.cpp
     tests/ShelfCoreTests.cpp
     tests/ShelfTests.cpp
     tests/ToastTests.cpp

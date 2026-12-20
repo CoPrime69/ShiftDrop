@@ -10,11 +10,11 @@ namespace sd::chrome
     {
         const float w = std::max(0.f, width), h = std::max(0.f, height);
         FrameRects r;
-        r.toolBar = D2D1::RectF(0, 0, w, std::min(h, kToolBarHeight));
-        r.footer = D2D1::RectF(0, std::max(r.toolBar.bottom, h - kFooterHeight), w, h);
+        r.toolBar = D2D1_RECT_F{ 0, 0, w, std::min(h, kToolBarHeight) };
+        r.footer = D2D1_RECT_F{ 0, std::max(r.toolBar.bottom, h - kFooterHeight), w, h };
         const float panelLeft = panel ? std::max(0.f, w - kPanelWidth) : w;
-        r.stage = D2D1::RectF(0, r.toolBar.bottom, panelLeft, r.footer.top);
-        r.panel = D2D1::RectF(panelLeft, r.toolBar.bottom, w, r.footer.top);
+        r.stage = D2D1_RECT_F{ 0, r.toolBar.bottom, panelLeft, r.footer.top };
+        r.panel = D2D1_RECT_F{ panelLeft, r.toolBar.bottom, w, r.footer.top };
         return r;
     }
 
@@ -32,7 +32,7 @@ namespace sd::chrome
                 x = left;
                 y += height + rowGap;
             }
-            out.push_back(D2D1::RectF(x, y, std::min(x + w, std::max(right, x + 1)), y + height));
+            out.push_back(D2D1_RECT_F{ x, y, std::min(x + w, std::max(right, x + 1)), y + height });
             x += w + gap;
         }
         return out;
@@ -54,7 +54,7 @@ namespace sd::chrome
         for (const float w : textWidths)
         {
             const float sw = std::ceil(w) + 2 * pad;
-            out.push_back(D2D1::RectF(x, top, x + sw, top + kSegmentHeight));
+            out.push_back(D2D1_RECT_F{ x, top, x + sw, top + kSegmentHeight });
             x += sw;
         }
         return out;
@@ -67,7 +67,7 @@ namespace sd::chrome
         float x = bar.right - kBarPadX;
         if (zoom)
         {
-            r.zoom = D2D1::RectF(x - kZoomFieldWidth, cy - kControlHeight / 2, x, cy + kControlHeight / 2);
+            r.zoom = D2D1_RECT_F{ x - kZoomFieldWidth, cy - kControlHeight / 2, x, cy + kControlHeight / 2 };
             x = r.zoom.left - 4;
         }
         if (undo)
@@ -75,12 +75,12 @@ namespace sd::chrome
             if (zoom)
             {
                 // A line between the history buttons and the zoom: 1 x 22 with 6 either side.
-                r.divider = D2D1::RectF(x - 7, cy - 11, x - 6, cy + 11);
+                r.divider = D2D1_RECT_F{ x - 7, cy - 11, x - 6, cy + 11 };
                 x -= 13 + 4;
             }
-            r.redo = D2D1::RectF(x - kToolBarButton, cy - kToolBarButton / 2, x, cy + kToolBarButton / 2);
+            r.redo = D2D1_RECT_F{ x - kToolBarButton, cy - kToolBarButton / 2, x, cy + kToolBarButton / 2 };
             x = r.redo.left - 4;
-            r.undo = D2D1::RectF(x - kToolBarButton, cy - kToolBarButton / 2, x, cy + kToolBarButton / 2);
+            r.undo = D2D1_RECT_F{ x - kToolBarButton, cy - kToolBarButton / 2, x, cy + kToolBarButton / 2 };
             x = r.undo.left;
         }
         r.left = x;
@@ -103,7 +103,7 @@ namespace sd::chrome
     {
         SliderParts parts;
         const float cy = std::round((channel.top + channel.bottom) / 2);
-        parts.track = D2D1::RectF(channel.left, cy - trackHeight / 2, std::max(channel.left, channel.right), cy + trackHeight / 2);
+        parts.track = D2D1_RECT_F{ channel.left, cy - trackHeight / 2, std::max(channel.left, channel.right), cy + trackHeight / 2 };
         const float width = parts.track.right - parts.track.left;
         const float x = (thumb.left + thumb.right) / 2;
         parts.value = width > 0 ? std::clamp((x - parts.track.left) / width, 0.f, 1.f) : 0.f;
@@ -120,9 +120,9 @@ namespace sd::chrome
         {
             const float total = lowWidth + highWidth;
             const float split = total > 0 ? left + (right - left) * lowWidth / total : left;
-            return { D2D1::RectF(left, top, split, top + height), D2D1::RectF(split, top, right, top + height) };
+            return { D2D1_RECT_F{ left, top, split, top + height }, D2D1_RECT_F{ split, top, right, top + height } };
         }
-        return { D2D1::RectF(left, top, left + lowWidth, top + height), D2D1::RectF(right - highWidth, top, right, top + height) };
+        return { D2D1_RECT_F{ left, top, left + lowWidth, top + height }, D2D1_RECT_F{ right - highWidth, top, right, top + height } };
     }
 
     int WheelScroll(int delta, unsigned lines, int linePx, int pagePx, int& rest)

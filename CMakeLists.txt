@@ -430,6 +430,7 @@ if(SHIFTDROP_TESTS)
     tests/WheelLabelTests.cpp
     tests/PreviewTests.cpp
     tests/InspectTests.cpp
+    tests/KitDrawingTests.cpp
     tests/ShelfCoreTests.cpp
     tests/ShelfTests.cpp
     tests/PdfTests.cpp
