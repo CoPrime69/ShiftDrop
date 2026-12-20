@@ -446,8 +446,8 @@ TEST(VideoTools, FramesAndParts)
     EXPECT_TRUE(Has(copy, L"-segment_times", L"2.000000,4.500000"));
     EXPECT_TRUE(Has(copy, L"-segment_format", L"mp4"));
     EXPECT_TRUE(Has(copy, L"-c", L"copy"));
-    EXPECT_EQ(copy.back(), L"C:\\out\\50%% off part %01d.mp4");   // the user's % doubled, ours a field
-    EXPECT_EQ(SplitCopyArgs(L"in.mp4", L".mp4", { 2'000'000 }, L"C:\\100% out", L"clip").back(), L"C:\\100%% out\\clip part %01d.mp4");   // in the folder too
+    EXPECT_EQ(copy.back(), In(L"C:\\out", L"50%% off part %01d.mp4"));   // the user's % doubled, ours a field
+    EXPECT_EQ(SplitCopyArgs(L"in.mp4", L".mp4", { 2'000'000 }, L"C:\\100% out", L"clip").back(), In(L"C:\\100%% out", L"clip part %01d.mp4"));   // in the folder too
     EXPECT_EQ(PartName(L"clip", 7, 1000, L".mp4"), L"clip part 0007.mp4");   // split every few seconds of a long video
     const auto part = SplitPartArgs(L"in.mp4", L".mp4", Clip(), { 2'000'000, 4'500'000 }, H264Encoder::Nvenc, L"out");
     EXPECT_TRUE(Has(part, L"-ss", L"2.000000"));
@@ -543,7 +543,7 @@ TEST(VideoTools, FrameSequencesAndTheirEstimate)
     EXPECT_TRUE(Has(args, L"-c:v", L"png"));
     EXPECT_TRUE(Has(args, L"-start_number", L"0"));
     EXPECT_TRUE(Has(args, L"-f", L"image2"));
-    EXPECT_EQ(args.back(), L"C:\\out\\100%% frames\\%06d.png");   // the folder's % doubled, ours the number
+    EXPECT_EQ(args.back(), In(L"C:\\out\\100%% frames", L"%06d.png"));   // the folder's % doubled, ours the number
 
     // The counts ffmpeg writes (measured): 3.7 s at 29.97 fps is 111 frames, so every 7th is 16;
     // 3 a second gives 11, 2.5 a second 9 and 1 a second 4 (the fps filter rounds to the nearest).
@@ -889,7 +889,7 @@ TEST(VideoToolsEngine, SavesExactFramesAndSplits)
     ASSERT_EQ(names.size(), 3u);
     EXPECT_EQ(names[1], L"numbered 00-00-01.200.png");
     UINT w = 0, h = 0;
-    ASSERT_TRUE(ImageSize(frames.output + L"\\" + names[1], w, h));
+    ASSERT_TRUE(ImageSize(In(frames.output, names[1]), w, h));
     EXPECT_EQ(w, 64u);   // full size
     // Frame 12 (1.2 s at 10 fps) is grey 96: exactly that frame, not its neighbour (88 or 104).
     TempFolder temp;
@@ -904,7 +904,7 @@ TEST(VideoToolsEngine, SavesExactFramesAndSplits)
     const auto exact = f.Run("video-split", { { "parts", 2 }, { "mode", "exact" } }, clip);
     ASSERT_TRUE(exact.ok) << Narrow(exact.error);
     EXPECT_EQ(FileName(exact.output), L"long (parts)");
-    const auto part2 = exact.output + L"\\long part 2.mp4";
+    const auto part2 = In(exact.output, L"long part 2.mp4");
     ASSERT_TRUE(PathExists(part2));
     EXPECT_NEAR(Seconds(Probe(*TestFfmpeg(), part2)), 2.0, 0.1);
     const auto fast = f.Run("video-split", { { "points", { 1.0, 3.0 } }, { "mode", "fast" } }, clip);
@@ -991,7 +991,7 @@ TEST(VideoToolsEngine, SavesFrameSequencesAndSplitsEvery)
     EXPECT_EQ(list[1], L"numbered 00-00-00.700.jpg");
     EXPECT_EQ(list[4], L"numbered 00-00-02.800.jpg");
     UINT w = 0, h = 0;
-    ASSERT_TRUE(ImageSize(every.output + L"\\" + list[1], w, h));
+    ASSERT_TRUE(ImageSize(In(every.output, list[1]), w, h));
     EXPECT_EQ(w, 64u);
     // Two a second as WebP: six pictures, half a second apart.
     const auto rate = f.Run("video-frames", { { "pick", "rate" }, { "rate", 2 }, { "format", "webp" } }, numbered);
@@ -1000,7 +1000,7 @@ TEST(VideoToolsEngine, SavesFrameSequencesAndSplitsEvery)
     ASSERT_EQ(list.size(), 6u);
     EXPECT_EQ(list[1], L"numbered 00-00-00.500.webp");
     std::string head;
-    ASSERT_TRUE(ReadFileBytes(rate.output + L"\\" + list[1], head));
+    ASSERT_TRUE(ReadFileBytes(In(rate.output, list[1]), head));
     ASSERT_GE(head.size(), 12u);
     EXPECT_EQ(head.substr(0, 4), "RIFF");
     EXPECT_EQ(head.substr(8, 4), "WEBP");
@@ -1017,8 +1017,8 @@ TEST(VideoToolsEngine, SavesFrameSequencesAndSplitsEvery)
     list = names(split.output);
     ASSERT_EQ(list.size(), 3u);
     EXPECT_EQ(list[2], L"long part 3.mp4");
-    EXPECT_NEAR(Seconds(Probe(*TestFfmpeg(), split.output + L"\\long part 1.mp4")), 1.5, 0.1);
-    EXPECT_NEAR(Seconds(Probe(*TestFfmpeg(), split.output + L"\\long part 3.mp4")), 1.0, 0.1);
+    EXPECT_NEAR(Seconds(Probe(*TestFfmpeg(), In(split.output, L"long part 1.mp4"))), 1.5, 0.1);
+    EXPECT_NEAR(Seconds(Probe(*TestFfmpeg(), In(split.output, L"long part 3.mp4"))), 1.0, 0.1);
     EXPECT_EQ(CountFiles(f.dir, L".sdpart"), 0u);
 }
 

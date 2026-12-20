@@ -928,7 +928,8 @@ TEST(FillSign, SignedPagesKeepTheirPageAndOpenAgainWithTheirMarks)
     const auto source = SourcePdf(dir, L"form.pdf", 306, 396);
     const std::wstring picture = dir / L"page 1-1.png";
     std::wstring error;
-    const auto& png = canvas::EditedFormatFor(L".png");
+    const std::wstring extension = L".png";
+    const auto& png = canvas::EditedFormatFor(extension);
     ASSERT_HRESULT_SUCCEEDED(canvas::SaveRasterToFile(Filled(612, 792, 255, 255, 255), png, canvas::EditedQuality(png), picture, error)) << Narrow(error);
     Annotations marks;
     Annotation name;
