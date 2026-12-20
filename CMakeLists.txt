@@ -460,6 +460,7 @@ if(SHIFTDROP_TESTS)
     tests/RedactTests.cpp
     tests/SignatureViewTests.cpp
     tests/PageViewTests.cpp
+    tests/MediaViewTests.cpp
     tests/ShareSafeTests.cpp
     tests/ArchiveTests.cpp
     tests/SandboxTests.cpp

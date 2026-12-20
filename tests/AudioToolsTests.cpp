@@ -351,7 +351,9 @@ TEST(AudioTools, SlicesOnTheToolsWheelForAudioOnly)
         EXPECT_NE(ToolIcon(tool), 0) << ToolAction(tool);
         for (const auto& r : recipes.store.All())
             if (r.icon && !r.steps.empty() && r.steps[0].action == ToolAction(tool))
+            {
                 EXPECT_EQ(static_cast<int>(ToolIcon(tool)), static_cast<int>(r.icon)) << r.id;
+            }
     }
     const auto* engine = runner.EngineFor(recipes.Get("audio-normalize"));
     ASSERT_NE(engine, nullptr);
