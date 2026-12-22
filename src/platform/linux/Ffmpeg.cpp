@@ -8,6 +8,7 @@
 #include "Log.h"
 #include "PathUtil.h"
 #include "Utf.h"
+#include "platform/linux/Spawn.h"
 
 #include <algorithm>
 #include <atomic>
@@ -18,11 +19,8 @@
 #include <optional>
 #include <fcntl.h>
 #include <format>
-#include <linux/close_range.h>
 #include <poll.h>
 #include <signal.h>
-#include <sys/prctl.h>
-#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <thread>
@@ -69,100 +67,6 @@ namespace sd
             }
             if (!pending.empty())
                 line(pending);
-        }
-
-        // `fd` moved above the three standard ones when it is one of them (ShiftDrop was started with one
-        // of those closed), so the child's dup2 always moves it to its place. Close-on-exec either way.
-        int AboveStandard(int fd)
-        {
-            if (fd < 0 || fd > 2)
-                return fd;
-            const int moved = fcntl(fd, F_DUPFD_CLOEXEC, 3);
-            const int why = errno;
-            close(fd);
-            errno = why;
-            return moved;
-        }
-
-        // Starts `exe` with `argv`: stdin from /dev/null, stdout and stderr into `out` and `err` (none of
-        // them a standard one), in a process group of its own, at nice 10 (Windows: below-normal
-        // priority), with every signal at its default, as posix_spawn leaves them. Returns its pid, or -1
-        // with `error`. Between fork and exec the child makes only async-signal-safe calls, as a child of
-        // a program with threads must; everything it needs is made before.
-        pid_t Spawn(const std::string& exe, const std::vector<char*>& argv, int out, int err, std::wstring& error)
-        {
-            Fd input{ AboveStandard(open("/dev/null", O_RDONLY | O_CLOEXEC)) };
-            int report[2];   // the child writes errno here if it can't start; exec closes it otherwise
-            if (input.fd < 0 || pipe2(report, O_CLOEXEC) != 0)
-            {
-                error = std::format(L"cannot start ffmpeg: {}", Widen(std::strerror(errno)));
-                return -1;
-            }
-            // For marking every inherited file close-on-exec where close_range can't (Linux before 5.11,
-            // or a sandbox that refuses it): the highest number a file can have.
-            struct rlimit files{};
-            const int maxFd = getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur != RLIM_INFINITY
-                                  ? static_cast<int>(std::min<rlim_t>(files.rlim_cur, 1u << 20))
-                                  : 65536;
-            const pid_t parent = getpid();
-            // Every signal blocked across fork, so none of ShiftDrop's handlers can run in the child
-            // before it has put them all back to their defaults.
-            sigset_t all, previous;
-            sigfillset(&all);
-            pthread_sigmask(SIG_SETMASK, &all, &previous);
-            const pid_t pid = fork();
-            if (pid == 0)
-            {
-                const auto fail = [&](int why) {
-                    [[maybe_unused]] const auto written = write(report[1], &why, sizeof(why));
-                    _exit(127);
-                };
-                struct sigaction byDefault{};
-                byDefault.sa_handler = SIG_DFL;
-                for (int s = 1; s < NSIG; ++s)
-                    if (s != SIGKILL && s != SIGSTOP)
-                        sigaction(s, &byDefault, nullptr);
-                setpgid(0, 0);
-                prctl(PR_SET_PDEATHSIG, SIGKILL);
-                if (getppid() != parent)   // we died before prctl took effect
-                    _exit(127);
-                sigset_t none;
-                sigemptyset(&none);
-                sigprocmask(SIG_SETMASK, &none, nullptr);
-                if (dup2(input.fd, 0) < 0 || dup2(out, 1) < 0 || dup2(err, 2) < 0)
-                    fail(errno);
-                // Every other open file closes at exec, whoever opened it and however.
-                if (syscall(SYS_close_range, 3u, ~0u, CLOSE_RANGE_CLOEXEC) != 0)
-                    for (int fd = 3; fd < maxFd; ++fd)
-                        fcntl(fd, F_SETFD, FD_CLOEXEC);
-                setpriority(PRIO_PROCESS, 0, 10);
-                execv(exe.c_str(), argv.data());
-                fail(errno);
-            }
-            const int forkError = errno;
-            pthread_sigmask(SIG_SETMASK, &previous, nullptr);
-            close(report[1]);
-            if (pid > 0)
-                setpgid(pid, pid);   // the child does it too: whichever runs first, the group exists before any kill
-            if (pid < 0)
-            {
-                close(report[0]);
-                error = std::format(L"cannot start ffmpeg: {}", Widen(std::strerror(forkError)));
-                return -1;
-            }
-            int why = 0;
-            ssize_t n;
-            do
-                n = read(report[0], &why, sizeof(why));
-            while (n < 0 && errno == EINTR);
-            close(report[0]);
-            if (n == static_cast<ssize_t>(sizeof(why)))   // it couldn't start: the child has exited
-            {
-                waitpid(pid, nullptr, 0);
-                error = std::format(L"cannot start ffmpeg: {}", Widen(std::strerror(why)));
-                return -1;
-            }
-            return pid;
         }
     }
 
@@ -241,20 +145,27 @@ namespace sd
             result.error = L"cannot create pipes for ffmpeg";
             return result;
         }
-        Fd outRead{ AboveStandard(outPipe[0]) }, outWrite{ AboveStandard(outPipe[1]) };
+        Fd outRead{ outPipe[0] }, outWrite{ outPipe[1] };
         if (pipe2(errPipe, O_CLOEXEC) != 0)
         {
             result.error = L"cannot create pipes for ffmpeg";
             return result;
         }
-        Fd errRead{ AboveStandard(errPipe[0]) }, errWrite{ AboveStandard(errPipe[1]) };
+        Fd errRead{ errPipe[0] }, errWrite{ errPipe[1] };
         if (outRead.fd < 0 || outWrite.fd < 0 || errRead.fd < 0 || errWrite.fd < 0)
         {
             result.error = L"cannot create pipes for ffmpeg";
             return result;
         }
 
-        const pid_t pid = Spawn(exe, argv, outWrite.fd, errWrite.fd, result.error);
+        const Fd input{ open("/dev/null", O_RDONLY | O_CLOEXEC) };
+        if (input.fd < 0)
+        {
+            result.error = std::format(L"cannot start ffmpeg: {}", Widen(std::strerror(errno)));
+            return result;
+        }
+        const int files[] = { input.fd, outWrite.fd, errWrite.fd };
+        const pid_t pid = platform::Spawn(exe, argv, files, L"ffmpeg", result.error);
         if (pid < 0)
             return result;
         // Our copies of the child's ends: closed now, so the reads below end when ffmpeg exits.
