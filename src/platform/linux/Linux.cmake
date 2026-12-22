@@ -100,6 +100,9 @@ add_library(shiftdrop_core STATIC
   src/metadata/Container.cpp
   src/metadata/Exif.cpp
   src/metadata/MediaMetadata.cpp
+  src/officebridge/LibreOffice.cpp
+  src/officebridge/OfficeFiles.cpp
+  src/officebridge/OfficeModule.cpp
   src/pdf/FontSubset.cpp
   src/pdf/PagePlan.cpp
   src/pdf/PdfDoc.cpp
@@ -142,11 +145,13 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Jpeg.cpp
   src/platform/linux/Log.cpp
   src/platform/linux/Modules.cpp
+  src/platform/linux/OfficeBridge.cpp
   src/platform/linux/OpenFile.cpp
   src/platform/linux/Orientation.cpp
   src/platform/linux/PathUtil.cpp
   src/platform/linux/Png.cpp
   src/platform/linux/Process.cpp
+  src/platform/linux/ProgramRun.cpp
   src/platform/linux/QuestionUi.cpp
   src/platform/linux/RecycleBin.cpp
   src/platform/linux/Resize.cpp
@@ -199,6 +204,7 @@ if(SHIFTDROP_TESTS)
     tests/FramesTests.cpp
     tests/HelperTests.cpp
     tests/HistoryTests.cpp
+    tests/OfficeTests.cpp
     tests/OutputPathTests.cpp
     tests/PipelineTests.cpp
     tests/RecipeTests.cpp
@@ -210,7 +216,7 @@ if(SHIFTDROP_TESTS)
     tests/TrayMenuTests.cpp
     tests/VersionTests.cpp
     tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Windows
-    # Linux's own cases where the rules differ (POSIX paths, the XDG folders, no feature modules yet);
+    # Linux's own cases where the rules differ (POSIX paths, the XDG folders, fewer feature modules);
     # Windows' are in tests/platform/win
     tests/platform/linux/LinuxCodecTests.cpp
     tests/platform/linux/LinuxDesktopTests.cpp
@@ -219,6 +225,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/linux/LinuxHistoryTests.cpp
     tests/platform/linux/LinuxImageTests.cpp
     tests/platform/linux/LinuxMoveTests.cpp
+    tests/platform/linux/LinuxOfficeTests.cpp
     tests/platform/linux/LinuxOutputPathTests.cpp
     tests/platform/linux/LinuxPipelineTests.cpp
     tests/platform/linux/LinuxPlatformTests.cpp

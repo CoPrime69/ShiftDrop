@@ -15,6 +15,13 @@
 using HRESULT = std::int32_t;
 using UINT = unsigned int;
 using ULONGLONG = unsigned long long;
+using LONG = std::int32_t;
+using DWORD = std::uint32_t;
+struct SIZE
+{
+    LONG cx;
+    LONG cy;
+};
 using HWND = struct HWND__*;   // a window handle: passed along, never looked into
 
 // A dialog's answer (winuser.h): what a job's question window returns for OK (Ask.h).

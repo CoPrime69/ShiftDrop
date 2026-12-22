@@ -461,7 +461,8 @@ ctest --preset linux-gcc
 ```
 
 The tray, shortcut and desktop-settings tests start a D-Bus of their own with `dbus-daemon`, and skip
-without it.
+without it. One test makes a PDF with LibreOffice, and skips when it isn't installed
+(`sudo dnf install libreoffice-writer`).
 
 The Linux presets show only on Linux; `linux-ci` is CI's (Release, every compile through sccache).
 [src/platform/linux/Linux.cmake](../src/platform/linux/Linux.cmake) lists what the Linux build compiles:
