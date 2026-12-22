@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 #include <signal.h>
 #include <sys/stat.h>
 #include <thread>
@@ -74,7 +75,11 @@ TEST(LinuxOffice, EndingAProgramEndsWhatItStarted)
         child = std::stoi(ReadAll(pid));
         EXPECT_EQ(kill(child, 0), 0);
     }
-    EXPECT_NE(kill(child, 0), 0) << "what it started is still running";
+    // Gone, or dead and not yet taken in by process 1 (which in a container may never do it).
+    std::ifstream file("/proc/" + std::to_string(child) + "/stat");
+    std::string stat;
+    std::getline(file, stat);
+    EXPECT_TRUE(stat.empty() || stat.find(") Z") != std::string::npos) << "what it started is still running: " << stat;
     EXPECT_LT(std::chrono::steady_clock::now() - began, std::chrono::seconds(15));
 }
 

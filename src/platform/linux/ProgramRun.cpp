@@ -5,6 +5,10 @@
 #include "platform/linux/Spawn.h"
 
 #include <cerrno>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -13,9 +17,41 @@
 
 namespace sd::platform
 {
+    namespace
+    {
+        // Whether any process of `group` is still alive. What the program started and left behind is taken in
+        // by process 1; in a container that one may never do it, and the dead then stay in the group for good.
+        bool AnyAlive(pid_t group)
+        {
+            if (kill(-group, 0) != 0 && errno == ESRCH)
+                return false;
+            std::error_code ec;
+            std::filesystem::directory_iterator processes("/proc", ec);
+            if (ec)
+                return true;   // can't tell the dead from the living
+            for (; processes != std::filesystem::directory_iterator(); processes.increment(ec))
+            {
+                const auto name = processes->path().filename().string();
+                if (name.find_first_not_of("0123456789") != std::string::npos)
+                    continue;
+                std::ifstream file(processes->path() / "stat");
+                std::string stat;
+                std::getline(file, stat, '\0');
+                // "pid (name) state parent group ...", and the name can have anything in it, ')' too.
+                const size_t end = stat.rfind(')');
+                char state = 0;
+                long parent = 0, of = 0;
+                if (end != std::string::npos && std::sscanf(stat.c_str() + end + 1, " %c %ld %ld", &state, &parent, &of) == 3 && of == group &&
+                    state != 'Z' && state != 'X')
+                    return true;
+            }
+            return static_cast<bool>(ec);
+        }
+    }
+
     struct ProgramRun::State
     {
-        pid_t group = -1;      // the child's pid too; -1 once nothing of the group is left, and the number may be another's
+        pid_t group = -1;      // the child's pid too; -1 once nothing of the group is alive, and the number may be another's
         bool childEnded = false;
         int status = 0;
 
@@ -24,7 +60,7 @@ namespace sd::platform
         {
             if (group > 0 && !childEnded && waitpid(group, &status, WNOHANG) == group)
                 childEnded = true;
-            if (group > 0 && childEnded && kill(-group, 0) != 0 && errno == ESRCH)
+            if (group > 0 && childEnded && !AnyAlive(group))
                 group = -1;
         }
     };
