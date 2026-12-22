@@ -7,7 +7,7 @@
 #include <vector>
 
 // Typing in a text box on the picture: the caret, the selection, the keys that move them and the
-// edits, over a text laid out by DirectWrite (Compose.cpp reports the lines and caret positions
+// edits, over a text laid out by the platform (MarkText.cpp reports the lines and caret positions
 // here). Plain data and maths, so the editing is unit-tested with a layout made by hand.
 namespace sd::photo
 {

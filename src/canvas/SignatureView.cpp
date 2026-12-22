@@ -229,6 +229,8 @@ namespace sd::canvas
             // ---- Actions ----------------------------------------------------------------------------
             void ChoosePicture()
             {
+                if (m_saving)
+                    return;   // the pad closes when that is done, and a dialog of its own must not be open then
                 std::wstring path;
                 if (!m_host.PickImage(path))
                     return;
