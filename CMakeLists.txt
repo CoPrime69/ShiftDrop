@@ -107,6 +107,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/Ini.cpp
   src/platform/win/MoveItems.cpp   # Move and Rename, through the shell
   src/platform/win/Process.cpp
+  src/platform/win/ProgramRun.cpp
   src/platform/win/QuestionUi.cpp
   src/platform/win/RecycleBin.cpp
   src/platform/win/SecureWipe.cpp
@@ -236,8 +237,10 @@ add_library(shiftdrop_core STATIC
   src/sheets/Xlsx.cpp
   src/subtitles/Subtitles.cpp
   src/subtitles/SubtitlesModule.cpp
+  src/officebridge/LibreOffice.cpp
   src/officebridge/OfficeBridge.cpp
   src/officebridge/OfficeCom.cpp
+  src/officebridge/OfficeFiles.cpp
   src/officebridge/OfficeModule.cpp
   # Video and audio tools: engines and the editor's pure maths; the editor window is in the app
   src/mediaeditor/EditorApi.cpp
@@ -466,6 +469,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinFramesTests.cpp
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
+    tests/platform/win/WinOfficeTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp

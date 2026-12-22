@@ -1,19 +1,12 @@
+// The Win32 side of officebridge/OfficeBridge.h: which office apps are installed. Microsoft's are run in
+// OfficeCom.cpp, LibreOffice in LibreOffice.cpp.
 #include "officebridge/OfficeBridge.h"
-#include "Log.h"
-#include "Media.h"
-#include "OutputPath.h"
 #include "PathUtil.h"
-#include "TempPath.h"
-#include "Utf.h"
-#include "sandbox/Sandbox.h"
 
 #include <objbase.h>
 #include <shlobj.h>
 #include <wil/resource.h>
 
-#include <algorithm>
-#include <cctype>
-#include <cmath>
 #include <filesystem>
 #include <format>
 
@@ -78,21 +71,6 @@ namespace sd::office
 
     }
 
-    Family FamilyOf(std::wstring_view path)
-    {
-        const auto ext = LowerExtension(path);
-        for (const wchar_t* e : { L".doc", L".docx", L".docm", L".dotx", L".dotm", L".odt", L".rtf" })
-            if (ext == e)
-                return Family::Word;
-        for (const wchar_t* e : { L".xls", L".xlsx", L".xlsm", L".xlsb", L".ods" })
-            if (ext == e)
-                return Family::Excel;
-        for (const wchar_t* e : { L".ppt", L".pptx", L".pptm", L".pps", L".ppsx", L".odp" })
-            if (ext == e)
-                return Family::PowerPoint;
-        return Family::None;
-    }
-
     Apps DetectApps()
     {
         Apps apps;
@@ -101,170 +79,5 @@ namespace sd::office
         apps.powerpoint = HasLocalServer(L"PowerPoint.Application");
         apps.soffice = FindSoffice();
         return apps;
-    }
-
-    Backend Choose(const Apps& apps, Family family, std::string_view target)
-    {
-        if (target == "png" || target == "jpg")
-            return family == Family::PowerPoint && apps.powerpoint ? Backend::PowerPoint : Backend::None;
-        if (target != "pdf" || family == Family::None)
-            return Backend::None;
-        if (family == Family::Word && apps.word)
-            return Backend::Word;
-        if (family == Family::Excel && apps.excel)
-            return Backend::Excel;
-        if (family == Family::PowerPoint && apps.powerpoint)
-            return Backend::PowerPoint;
-        return apps.soffice.empty() ? Backend::None : Backend::LibreOffice;
-    }
-
-    const wchar_t* BackendName(Backend backend)
-    {
-        switch (backend)
-        {
-        case Backend::Word: return L"Word";
-        case Backend::Excel: return L"Excel";
-        case Backend::PowerPoint: return L"PowerPoint";
-        case Backend::LibreOffice: return L"LibreOffice";
-        default: return L"no office app";
-        }
-    }
-
-    std::wstring FileUrl(std::wstring_view path)
-    {
-        std::wstring p(path);
-        std::replace(p.begin(), p.end(), L'\\', L'/');
-        std::wstring prefix = L"file:///";
-        if (p.starts_with(L"//"))
-        {
-            prefix = L"file:";
-        }
-        std::wstring out = prefix;
-        for (const unsigned char c : Narrow(p))
-        {
-            if (std::isalnum(c) || c == '/' || c == ':' || c == '-' || c == '.' || c == '_' || c == '~')
-                out += static_cast<wchar_t>(c);
-            else
-                out += std::format(L"%{:02X}", static_cast<unsigned>(c));
-        }
-        return out;
-    }
-
-    std::wstring LibreOfficeCommandLine(const std::wstring& soffice, const std::wstring& profileUrl, const std::wstring& outDir,
-                                        const std::wstring& source)
-    {
-        return QuoteArg(soffice) + L" --headless --invisible --norestore --nologo --nodefault --nolockcheck --nofirststartwizard " +
-               QuoteArg(L"-env:UserInstallation=" + profileUrl) + L" --convert-to pdf --outdir " + QuoteArg(outDir) + L" " + QuoteArg(source);
-    }
-
-    std::wstring SlideFileName(int index, int count, std::wstring_view extension)
-    {
-        const int width = std::max(2, static_cast<int>(std::to_wstring(std::max(count, 1)).size()));
-        return std::format(L"Slide {:0{}}{}", index, width, extension);
-    }
-
-    SIZE SlidePixels(float slideWidth, float slideHeight)
-    {
-        if (!(slideWidth > 0) || !(slideHeight > 0))
-            return { 1920, 1080 };
-        constexpr float kLong = 1920.f;
-        if (slideWidth >= slideHeight)
-            return { static_cast<LONG>(kLong), std::max<LONG>(1, std::lround(kLong * slideHeight / slideWidth)) };
-        return { std::max<LONG>(1, std::lround(kLong * slideWidth / slideHeight)), static_cast<LONG>(kLong) };
-    }
-
-    Outcome ConvertWithLibreOffice(const std::wstring& soffice, const Job& job)
-    {
-        Outcome result;
-        // Our own profile: LibreOffice hands a conversion to an instance already running on the
-        // same profile, which then ignores --headless and may never write the file.
-        if (log::AppDataFolder().empty())
-        {
-            result.error = L"cannot find the local app data folder";
-            return result;
-        }
-        const auto profile = std::filesystem::path(log::AppDataFolder()) / L"libreoffice";
-        std::error_code ec;
-        std::filesystem::create_directories(profile, ec);
-
-        const TempFolder temp;   // where soffice writes the PDF; removed with it
-        if (!temp.Ok())
-        {
-            result.error = L"cannot create a temporary folder";
-            return result;
-        }
-        const std::filesystem::path outDir(temp.Path());
-
-        // A plain child (LibreOffice needs its profile and the user's file) in a kill-on-close job, so
-        // it never outlives us. soffice.exe starts soffice.bin, and it needs its program folder as the
-        // current folder and its windows hidden.
-        sandbox::LaunchSpec spec;
-        spec.exe = soffice;
-        spec.commandLine = LibreOfficeCommandLine(soffice, FileUrl(profile.wstring()), outDir.wstring(), job.source);
-        spec.appContainer = false;
-        spec.limits.noChildren = false;
-        spec.limits.noUi = false;
-        spec.workingDir = std::filesystem::path(soffice).parent_path().wstring();
-        spec.hideWindow = true;
-        auto launched = sandbox::Launch(spec);
-        if (!launched)
-        {
-            result.error = launched.error;
-            return result;
-        }
-        const HANDLE process = launched.process.get();
-        const HANDLE processJob = launched.job.get();
-        if (job.progress)
-            job.progress(0.1);
-
-        // soffice.exe starts soffice.bin; wait until every process in the job has ended.
-        const ULONGLONG started = GetTickCount64();
-        bool timedOut = false;
-        for (;;)
-        {
-            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info{};
-            const bool any = QueryInformationJobObject(processJob, JobObjectBasicAccountingInformation, &info, sizeof(info), nullptr)
-                                 ? info.ActiveProcesses > 0
-                                 : WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
-            if (!any)
-                break;
-            if (job.stop.stop_requested())
-            {
-                result.cancelled = true;
-                break;
-            }
-            if (GetTickCount64() - started > job.timeoutMs)
-            {
-                timedOut = true;
-                break;
-            }
-            Sleep(100);
-        }
-        if (result.cancelled || timedOut)
-        {
-            TerminateJobObject(processJob, 1);
-            WaitForSingleObject(process, 5000);
-            result.error = result.cancelled ? L"cancelled" : std::format(L"LibreOffice took longer than {} minutes", job.timeoutMs / 60000);
-            return result;
-        }
-
-        const auto produced = outDir / (std::filesystem::path(job.source).stem().wstring() + L".pdf");
-        if (FileSize(produced.wstring()) == 0)   // missing or empty
-        {
-            DWORD code = 0;
-            GetExitCodeProcess(process, &code);
-            result.error = std::format(L"LibreOffice could not convert the file (exit code {})", code);
-            return result;
-        }
-        // Into our staging file (which we created and own).
-        if (!CopyFileW(produced.c_str(), job.output.c_str(), FALSE))
-        {
-            result.error = std::format(L"cannot write the PDF (error {})", GetLastError());
-            return result;
-        }
-        if (job.progress)
-            job.progress(1.0);
-        result.ok = true;
-        return result;
     }
 }
