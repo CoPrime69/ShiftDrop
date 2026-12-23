@@ -1,7 +1,7 @@
 #pragma once
 #include "Ffmpeg.h"
+#include "platform/WinTypes.h"
 
-#include <windows.h>
 #include <nlohmann/json.hpp>
 
 #include <functional>
@@ -10,8 +10,8 @@
 #include <vector>
 
 // How the video and audio engines open the timeline editor. The engines live in shiftdrop_core
-// (tested without a window); the editor is UI and lives in the app, which links it in and registers
-// it here at startup. Without it (the tests) a tool that needs the editor says so and does nothing.
+// (tested without a window); the editor is UI and lives in the app, which registers it here at
+// startup. Without it (the tests) a tool that needs the editor says so and does nothing.
 namespace sd::mediatools
 {
     enum class EditorTool
@@ -58,6 +58,8 @@ namespace sd::mediatools
     using EditorOpener = void (*)(HWND owner, EditorRequest request, EditorDone done);
 
     void SetEditorOpener(EditorOpener opener);
+    // The app's: puts its window there, when it starts (MediaWindow.cpp on Windows).
+    void InstallEditorWindow();
     // False when no editor is linked in (tests).
     bool OpenEditor(HWND owner, EditorRequest request, EditorDone done);
 }

@@ -4,8 +4,6 @@
 #include "OutputPath.h"
 #include "StagedOutput.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -228,6 +226,13 @@ namespace sd::mediatools
 
     namespace
     {
+        // One of our own temporary files: what stays is deleted with their folder.
+        void RemoveQuietly(const std::wstring& path)
+        {
+            std::error_code ec;
+            std::filesystem::remove(path, ec);
+        }
+
         bool ReadPcm(const std::wstring& path, std::vector<int16_t>& out)
         {
             std::string bytes;
@@ -235,7 +240,7 @@ namespace sd::mediatools
                 return false;
             out.resize(bytes.size() / 2);
             std::memcpy(out.data(), bytes.data(), out.size() * 2);
-            DeleteFileW(path.c_str());
+            RemoveQuietly(path);
             return true;
         }
     }
@@ -254,7 +259,7 @@ namespace sd::mediatools
             return false;
         std::string bytes;
         const bool read = ReadFileBytes(file, bytes);
-        DeleteFileW(file.c_str());
+        RemoveQuietly(file);
         if (!read || bytes.size() < static_cast<size_t>(w) * h * 4)
             return false;
         out.w = w;
@@ -287,7 +292,7 @@ namespace sd::mediatools
         const auto r = engine.Run(PlaybackPcmArgs(input, range, filter, complex, sampleRate, file), nullptr, stop);
         if (!r.ok)
         {
-            DeleteFileW(file.c_str());
+            RemoveQuietly(file);
             return false;
         }
         return ReadPcm(file, out);

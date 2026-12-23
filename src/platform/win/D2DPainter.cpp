@@ -240,10 +240,15 @@ namespace sd
             m_rt->DrawRectangle(box, brush.Get(), width, dashed.Get());
     }
 
-    void D2DPainter::Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width)
+    void D2DPainter::Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes)
     {
+        ComPtr<ID2D1StrokeStyle> dashed;
+        if (!dashes.empty())
+            Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10.f,
+                                                                     D2D1_DASH_STYLE_CUSTOM, 0.f),
+                                         dashes.data(), static_cast<UINT32>(dashes.size()), &dashed);
         if (const auto brush = Brush(colour, alpha))
-            m_rt->DrawLine(from, to, brush.Get(), width);
+            m_rt->DrawLine(from, to, brush.Get(), width, dashed.Get());
     }
 
     std::shared_ptr<Painter::Picture> D2DPainter::MakePicture(theme::Pixels pixels)
@@ -272,6 +277,12 @@ namespace sd
             dc->DrawBitmap(bitmap, to, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &from);
         else
             m_rt->DrawBitmap(bitmap, to, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &from);
+    }
+
+    void D2DPainter::StretchPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to)
+    {
+        if (auto* bitmap = BitmapOf(picture))
+            m_rt->DrawBitmap(bitmap, to, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, from);
     }
 
     ID2D1Bitmap* D2DPainter::BitmapOf(const Picture& picture)
@@ -372,12 +383,33 @@ namespace sd
         return format.Get();
     }
 
+    IDWriteTypography* D2DPainter::Digits(const Font& font)
+    {
+        if (!font.tabular)
+            return nullptr;
+        if (!m_tabular && SUCCEEDED(m_dwrite->CreateTypography(&m_tabular)))
+            m_tabular->AddFontFeature({ DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES, 1 });
+        return m_tabular.Get();
+    }
+
     void D2DPainter::Text(const std::wstring& text, const Font& font, const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha)
     {
         auto* format = Format(font);
         if (text.empty() || !format || alpha <= 0.f)
             return;
-        if (const auto brush = Brush(colour, alpha))
+        const auto brush = Brush(colour, alpha);
+        if (!brush)
+            return;
+        if (auto* digits = Digits(font))
+        {
+            ComPtr<IDWriteTextLayout> layout;
+            if (FAILED(m_dwrite->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format, std::max(box.right - box.left, 1.f),
+                                                  std::max(box.bottom - box.top, 1.f), &layout)))
+                return;
+            layout->SetTypography(digits, { 0, static_cast<UINT32>(text.size()) });
+            m_rt->DrawTextLayout({ box.left, box.top }, layout.Get(), brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        }
+        else
             m_rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format, box, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
@@ -398,7 +430,7 @@ namespace sd
 
     float D2DPainter::TextWidth(const std::wstring& text, const Font& font)
     {
-        return theme::TextWidth(m_dwrite, text, Format(font));
+        return theme::TextWidth(m_dwrite, text, Format(font), Digits(font));
     }
 
     D2D1_SIZE_F D2DPainter::TextSize(const std::wstring& text, const Font& font, float maxWidth)
@@ -496,6 +528,12 @@ namespace sd
     {
         m_clips.emplace_back().box = true;
         m_rt->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
+    }
+
+    void D2DPainter::ClipTo(const D2D1_RECT_F& box)
+    {
+        m_clips.emplace_back().box = true;
+        m_rt->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
     }
 
     void D2DPainter::Unclip()

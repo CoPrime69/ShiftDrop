@@ -3,11 +3,8 @@
 
 #include <dwrite.h>
 
-// The DirectWrite under photo/MarkText.h, for what is Windows' own (photo/Compose.cpp writes the glyphs
-// it lays out into PDFs).
+// The DirectWrite under photo/MarkText.h, for the painters of Windows' own drawing.
 namespace sd::photo
 {
     IDWriteFactory* WriteFactory();
-    // A text LayOutText made.
-    IDWriteTextLayout* LayoutOf(const LaidOutText& text);
 }

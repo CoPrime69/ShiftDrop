@@ -8,6 +8,7 @@
 
 #include "Ffmpeg.h"
 #include "Media.h"
+#include "CancelTestUtil.h"
 #include "MediaTestUtil.h"
 #include "PathUtil.h"
 #include "PipelineRunner.h"

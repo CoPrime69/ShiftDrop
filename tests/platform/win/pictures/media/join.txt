@@ -1,0 +1,4 @@
+params {"fit":"fit","tool":"video.join"}
+file C:\Clips\tall.mp4
+file C:\Clips\clip one with a name that is much too long to fit beside its picture in this list of clips to be joined.mp4
+file C:\Clips\clip two.mp4

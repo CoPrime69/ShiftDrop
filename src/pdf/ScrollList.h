@@ -5,7 +5,7 @@
 #include <utility>
 
 // Scrolling and drag-to-insert for a list or grid of equal cells, shared by Merge's file list (one
-// column) and the page view's grid (OrganizeWindow.cpp). Plain maths in DIPs, relative to the top
+// column) and the page view's grid (PageView.cpp). Plain maths in DIPs, relative to the top
 // left of the viewport, so it is unit-tested.
 namespace sd::pdf
 {

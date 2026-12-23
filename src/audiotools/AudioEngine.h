@@ -3,8 +3,7 @@
 #include "Engine.h"
 #include "Recipe.h"
 #include "mediaeditor/EditorApi.h"
-
-#include <windows.h>
+#include "platform/WinTypes.h"
 
 #include <stop_token>
 #include <string>

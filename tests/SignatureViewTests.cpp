@@ -1,21 +1,16 @@
 // The signature pad (canvas/SignatureView.h) without a window: what is written on it or taken from a photo
 // comes out as ink on nothing, cropped to it. How it looks is recorded on Windows
 // (platform/win/WinEditorDrawingTests.cpp).
-#include "CountingPainter.h"
 #include "TestUtil.h"
+#include "TestViewHost.h"
 #include "canvas/Raster.h"
 #include "canvas/SignatureView.h"
 #include "platform/WinTypes.h"
 
 #include <gtest/gtest.h>
 
-#include <chrono>
-#include <mutex>
-#include <thread>
-
 using namespace sd;
 using namespace sd::test;
-using canvas::HostedView;
 using canvas::Raster;
 
 namespace
@@ -23,108 +18,35 @@ namespace
     constexpr D2D1_SIZE_F kSize{ canvas::kPadWidth, canvas::kPadHeight };
     constexpr float kFooter = kSize.height - 32, kRow = kSize.height - 84;   // the middles of the two lowest rows
 
-    // A window that isn't there: it keeps what is posted until Run(), and takes the view with it when it closes.
-    class Pad final : public canvas::ViewHost
+    class Pad final : public TestViewHost<canvas::ViewHost>
     {
     public:
         explicit Pad(bool fromPicture, std::wstring picture = {}) : m_picture(std::move(picture))
         {
-            m_view = canvas::MakeSignatureView(fromPicture, [this](std::shared_ptr<const Raster> result, bool keep) {
-                EXPECT_FALSE(m_view) << "the window should have closed first";
+            Put(canvas::MakeSignatureView(fromPicture, [this](std::shared_ptr<const Raster> result, bool keep) {
+                EXPECT_FALSE(Open()) << "the window should have closed first";
                 ink = std::move(result);
                 remember = keep;
-            }, *this);
-            m_view->Layout(kSize);
-            m_view->Start();
+            }, *this), kSize);
         }
-
-        Painter& ViewPainter() override { return m_painter; }
-        const theme::EditorPalette& Colours() const override { return m_colours; }
-        void Redraw() override {}
-        Poster Post() override
-        {
-            return [posted = m_posted](std::function<void()> run) {
-                const std::scoped_lock lock(posted->lock);
-                posted->waiting.push_back(std::move(run));
-            };
-        }
-        void Close() override
-        {
-            m_view->Closing();
-            m_view.reset();
-        }
-        void Capture(bool) override {}
         bool PickImage(std::wstring& path) override
         {
             path = m_picture;
             return !path.empty();
         }
-
-        bool Open() const { return m_view != nullptr; }
-        bool Says(const std::wstring& text)
-        {
-            m_painter.texts.clear();
-            m_view->Paint(kSize);
-            EXPECT_EQ(m_painter.depth, 0);
-            return m_painter.Wrote(text);
-        }
-        // Does what was posted, until `done`.
-        void RunUntil(const std::function<bool()>& done)
-        {
-            for (const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(30); !done();)
-            {
-                ASSERT_LT(std::chrono::steady_clock::now(), until);
-                std::vector<std::function<void()>> now;
-                {
-                    const std::scoped_lock lock(m_posted->lock);
-                    now.swap(m_posted->waiting);
-                }
-                for (const auto& run : now)
-                    if (m_view)
-                        run();
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            }
-        }
-        void Press(float x, float y)
-        {
-            m_view->Move({ x, y }, {});
-            m_view->Down({ x, y }, HostedView::Press::Main, 1, {});
-        }
-        void Click(float x, float y)
-        {
-            Press(x, y);
-            if (m_view)
-                m_view->Up({ x, y }, HostedView::Press::Main, {});
-        }
-        void MiddleUp(float x, float y) { m_view->Up({ x, y }, HostedView::Press::Middle, {}); }
         void Line(float x, float y, float length)
         {
-            Press(x, y);
+            Press({ x, y });
             for (float at = 0; at <= length; at += 5)
-                m_view->Move({ x + at, y }, {});
-            m_view->Up({ x + length, y }, HostedView::Press::Main, {});
-        }
-        void Key(unsigned vk, bool ctrl = false)
-        {
-            canvas::Modifiers held;
-            held.ctrl = ctrl;
-            m_view->Key(vk, held);
+                Move({ x + at, y });
+            Release({ x + length, y });
         }
 
         std::shared_ptr<const Raster> ink;
         bool remember = false;
 
     private:
-        struct Posted
-        {
-            std::mutex lock;
-            std::vector<std::function<void()>> waiting;
-        };
-        std::shared_ptr<Posted> m_posted = std::make_shared<Posted>();
-        CountingPainter m_painter;
-        theme::EditorPalette m_colours{};
         std::wstring m_picture;
-        std::unique_ptr<HostedView> m_view;
     };
 
     // A scan: `paper` all over, with a dark bar of 100 x 20 in the middle of 200 x 100.
@@ -156,8 +78,8 @@ TEST(SignatureView, WhatIsWrittenComesOutAsInkAndNothingElse)
     pad.Line(100, 200, 100);
     pad.Line(400, 250, 50);
     EXPECT_FALSE(pad.Says(L"Sign here with the mouse or a pen"));
-    pad.Key('Z', true);                  // the second line goes
-    pad.Click(kSize.width - 30, kRow);   // blue ink
+    pad.Key('Z', Pad::kCtrl);                  // the second line goes
+    pad.Click({ kSize.width - 30, kRow });   // blue ink
     pad.Key(VK_RETURN);
     pad.RunUntil([&] { return !pad.Open(); });
 
@@ -177,8 +99,8 @@ TEST(SignatureView, WhatIsWrittenComesOutAsInkAndNothingElse)
 TEST(SignatureView, ADotCountsAndItNeedNotBeKept)
 {
     Pad pad(false);
-    pad.Click(300, 200);
-    pad.Click(226, kFooter);   // Remember, off
+    pad.Click({ 300, 200 });
+    pad.Click({ 226, kFooter });   // Remember, off
     pad.Key(VK_RETURN);
     pad.RunUntil([&] { return !pad.Open(); });
     ASSERT_TRUE(pad.ink);
@@ -200,14 +122,14 @@ TEST(SignatureView, LeavingGivesNothing)
     // Its Cancel does the same.
     Pad other(false);
     other.Line(100, 200, 100);
-    other.Click(kSize.width - 16 - 158, kFooter);
+    other.Click({ kSize.width - 16 - 158, kFooter });
     EXPECT_FALSE(other.Open());
     EXPECT_FALSE(other.ink);
 
     // Only the button that pressed it lets it go.
     Pad held(false);
-    held.Press(kSize.width - 16 - 158, kFooter);
-    held.MiddleUp(kSize.width - 16 - 158, kFooter);
+    held.Press({ kSize.width - 16 - 158, kFooter });
+    held.MiddleUp({ kSize.width - 16 - 158, kFooter });
     EXPECT_TRUE(held.Open());
 }
 
@@ -230,7 +152,7 @@ TEST(SignatureView, APhotoOfOneLosesItsPaper)
     // With its paper, when that is wanted.
     Pad whole(true, dir / L"scan.png");
     whole.RunUntil([&] { return whole.Says(L"Make the white see-through"); });
-    whole.Click(240, kRow);
+    whole.Click({ 240, kRow });
     whole.Key(VK_RETURN);
     ASSERT_TRUE(whole.ink);
     EXPECT_EQ(whole.ink->width, 200u);

@@ -49,11 +49,12 @@ namespace sd
         void OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes = {}) override;
         void FillBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha = 1.f) override;
         void OutlineBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float width, std::span<const float> dashes = {}) override;
-        void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width) override;
+        void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes) override;
         std::shared_ptr<Picture> MakePicture(theme::Pixels pixels) override;
         std::shared_ptr<Picture> MakePicture(Source source) override;
         bool CanDraw(const Picture& picture) override { return BitmapOf(picture) != nullptr; }
         void DrawPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to) override;
+        void StretchPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to) override;
         bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) override;
         void DrawPicture(const Picture& picture, const D2D1_RECT_F& box, float alpha) override;
         void DrawPicture(const Picture& picture, const Matrix& lies, bool sharp) override;
@@ -71,6 +72,7 @@ namespace sd
         Matrix Turned(float degrees, D2D1_POINT_2F centre) const override;
         bool Clip(const D2D1_RECT_F& box, float corner, float alpha = 1.f) override;
         void Clip(const D2D1_RECT_F& box) override;
+        void ClipTo(const D2D1_RECT_F& box) override;
         bool ClipEllipse(D2D1_POINT_2F centre, float across, float down) override;
         void Unclip() override;
 
@@ -79,6 +81,7 @@ namespace sd
         bool PushClip(ID2D1Geometry* inside, float alpha);
         Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> Brush(const D2D1_COLOR_F& colour, float alpha = 1.f);
         IDWriteTextFormat* Format(const Font& font);
+        IDWriteTypography* Digits(const Font& font);   // how its digits are set, when not as usual
         ID2D1Bitmap* BitmapOf(const Picture& picture);   // for this target
         bool HasBackdrop();   // makes its bitmap for this target
         Microsoft::WRL::ComPtr<ID2D1BitmapBrush> BackdropBrush();
@@ -90,6 +93,7 @@ namespace sd
         float m_scale = 1.f;
         std::map<int, Microsoft::WRL::ComPtr<IDWriteTextFormat>> m_formats;   // for m_scale
         std::map<std::wstring, Microsoft::WRL::ComPtr<IDWriteTextFormat>> m_otherFormats;   // of Font::family
+        Microsoft::WRL::ComPtr<IDWriteTypography> m_tabular;
         std::map<std::wstring, bool> m_fonts;                                             // HasFont
         ID2D1RenderTarget* m_rt = nullptr;
         std::vector<D2D1_MATRIX_3X2_F> m_saved;
