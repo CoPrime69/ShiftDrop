@@ -6,6 +6,7 @@
 #include "Wic.h"
 #include "formats/Avif.h"
 #include "formats/Pixels.h"
+#include "pdf/Bitmap.h"
 #include "sandbox/Sandbox.h"
 
 #include <windows.h>
@@ -270,5 +271,60 @@ namespace sd::test
         auto bytes = ReadAll(path);
         DeleteFileW(path.c_str());
         return bytes;
+    }
+
+    // The clipboard's text.
+    inline std::wstring ReadClipboard()
+    {
+        std::wstring text;
+        if (!OpenClipboard(nullptr))
+            return text;
+        if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+            if (const auto* p = static_cast<const wchar_t*>(GlobalLock(h)))
+            {
+                text = p;
+                GlobalUnlock(h);
+            }
+        CloseClipboard();
+        return text;
+    }
+
+    // A white bitmap with black text drawn by GDI, for the real recogniser.
+    inline pdf::Bitmap TextBitmap(const wchar_t* text, int width, int height, int fontPx)
+    {
+        pdf::Bitmap b;
+        BITMAPINFO info{};
+        info.bmiHeader.biSize = sizeof(info.bmiHeader);
+        info.bmiHeader.biWidth = width;
+        info.bmiHeader.biHeight = -height;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        HDC dc = CreateCompatibleDC(nullptr);
+        HBITMAP dib = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        if (!dc || !dib || !bits)
+            return b;
+        HGDIOBJ oldBitmap = SelectObject(dc, dib);
+        RECT r{ 0, 0, width, height };
+        FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+        HFONT font = CreateFontW(-fontPx, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                 CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Arial");
+        HGDIOBJ oldFont = SelectObject(dc, font);
+        SetTextColor(dc, RGB(0, 0, 0));
+        SetBkMode(dc, TRANSPARENT);
+        TextOutW(dc, fontPx, fontPx, text, static_cast<int>(wcslen(text)));
+        GdiFlush();
+        b.width = static_cast<uint32_t>(width);
+        b.height = static_cast<uint32_t>(height);
+        b.bgra.assign(static_cast<const uint8_t*>(bits), static_cast<const uint8_t*>(bits) + static_cast<size_t>(width) * height * 4);
+        for (size_t i = 3; i < b.bgra.size(); i += 4)
+            b.bgra[i] = 255;
+        SelectObject(dc, oldFont);
+        SelectObject(dc, oldBitmap);
+        DeleteObject(font);
+        DeleteObject(dib);
+        DeleteDC(dc);
+        return b;
     }
 }

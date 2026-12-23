@@ -29,7 +29,8 @@ These hold everywhere. A pull request that breaks one won't be merged, however u
   fine. LGPL is only allowed for `ffmpeg.exe`, which runs as a separate program, and, on Linux, for
   libraries the distro provides (such as GTK4) that are linked dynamically and never bundled.
 - **No machine-learning models** bundled or downloaded. Windows' own OCR and face detection are fine,
-  because they ship with Windows.
+  because they ship with Windows. On Linux a Tesseract the user has installed from their distribution is
+  allowed in the same way: ShiftDrop uses it when it is there, and never ships, downloads or requires it.
 - **Never overwrite or lose a file.** Every output goes through `StagedOutput` (or `OutputPath`'s
   staging and commit), so it gets a fresh name, lands atomically and can be undone.
 - **Never move the original on a drop.** The drop target always answers COPY.

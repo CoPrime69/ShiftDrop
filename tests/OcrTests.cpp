@@ -77,8 +77,8 @@ namespace
         return std::make_unique<FakeRendered>(static_cast<uint32_t>(pdf->getAllPages().size()));
     }
 
-    // Installs the fakes for one test and puts back whatever was there (the real WinRT hooks in
-    // the MSVC build).
+    // Installs the fakes for one test and puts back whatever was there (the system's own
+    // recogniser).
     class FakePlatform
     {
     public:
@@ -113,60 +113,6 @@ namespace
         auto pages = QPDFPageDocumentHelper(*doc).getAllPages();
         EXPECT_LT(page, pages.size());
         return page < pages.size() ? pdf::ExtractPageLines(pages[page]) : pdf::PageLines{};
-    }
-
-    std::wstring ReadClipboard()
-    {
-        std::wstring text;
-        if (!OpenClipboard(nullptr))
-            return text;
-        if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
-            if (const auto* p = static_cast<const wchar_t*>(GlobalLock(h)))
-            {
-                text = p;
-                GlobalUnlock(h);
-            }
-        CloseClipboard();
-        return text;
-    }
-
-    // A white bitmap with black text drawn by GDI, for the real recogniser.
-    pdf::Bitmap TextBitmap(const wchar_t* text, int width, int height, int fontPx)
-    {
-        pdf::Bitmap b;
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(info.bmiHeader);
-        info.bmiHeader.biWidth = width;
-        info.bmiHeader.biHeight = -height;
-        info.bmiHeader.biPlanes = 1;
-        info.bmiHeader.biBitCount = 32;
-        info.bmiHeader.biCompression = BI_RGB;
-        void* bits = nullptr;
-        HDC dc = CreateCompatibleDC(nullptr);
-        HBITMAP dib = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!dc || !dib || !bits)
-            return b;
-        HGDIOBJ oldBitmap = SelectObject(dc, dib);
-        RECT r{ 0, 0, width, height };
-        FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
-        HFONT font = CreateFontW(-fontPx, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                                 CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Arial");
-        HGDIOBJ oldFont = SelectObject(dc, font);
-        SetTextColor(dc, RGB(0, 0, 0));
-        SetBkMode(dc, TRANSPARENT);
-        TextOutW(dc, fontPx, fontPx, text, static_cast<int>(wcslen(text)));
-        GdiFlush();
-        b.width = static_cast<uint32_t>(width);
-        b.height = static_cast<uint32_t>(height);
-        b.bgra.assign(static_cast<const uint8_t*>(bits), static_cast<const uint8_t*>(bits) + static_cast<size_t>(width) * height * 4);
-        for (size_t i = 3; i < b.bgra.size(); i += 4)
-            b.bgra[i] = 255;
-        SelectObject(dc, oldFont);
-        SelectObject(dc, oldBitmap);
-        DeleteObject(font);
-        DeleteObject(dib);
-        DeleteDC(dc);
-        return b;
     }
 }
 
@@ -473,13 +419,41 @@ TEST(OcrCopyText, WithoutOcrOnlyTextPdfsAreAccepted)
     EXPECT_FALSE(searchableOk);
 }
 
-// ---- Windows OCR itself (runs where it is compiled in and a language is installed) --------------
+TEST(Ocr, SlicesAreOnlyThereWhereTheSystemOffersThem)
+{
+    FakePlatform fake;
+    TempDir dir;
+    Recipes recipes(dir);
+    PipelineRunner runner(std::make_shared<const ImageCodecs>(), nullptr);
+    Platform().offered = +[] { return false; };
+    EXPECT_FALSE(runner.Applies(recipes.Get("ocr-copy-text"), dir / L"a.png"));
+    EXPECT_FALSE(runner.Applies(recipes.Get("ocr-searchable-pdf"), dir / L"a.pdf"));
+    Platform().offered = +[] { return true; };
+    EXPECT_TRUE(runner.Applies(recipes.Get("ocr-copy-text"), dir / L"a.png"));
+}
 
-TEST(OcrWindows, ReadsPrintedText)
+TEST(Ocr, TheLanguageChosenFromTheList)
+{
+    FakePlatform fake;
+    const auto before = LanguageChoice();
+    Platform().languages = +[] { return std::vector<Language>{ { L"en-US", L"English" }, { L"xx", L"" }, { L"de-DE", L"German" } }; };
+    SetLanguage(L"DE-de");
+    auto list = ListLanguages(29);
+    EXPECT_EQ(list.names, (std::vector<std::wstring>{ L"English", L"xx", L"German" }));   // one without a name by its tag
+    EXPECT_EQ(list.chosen, 3);
+    list = ListLanguages(2);   // no more than the menu has room for
+    EXPECT_EQ(list.names.size(), 2u);
+    EXPECT_EQ(list.chosen, 0);
+    SetLanguage(before);
+}
+
+// ---- The recogniser itself: Windows OCR, or Tesseract on Linux (where a language is installed) ------
+
+TEST(OcrSystem, ReadsPrintedText)
 {
     std::wstring why;
     if (!Available(&why))
-        GTEST_SKIP() << "Windows OCR is not usable here: " << Narrow(why);
+        GTEST_SKIP() << "no text recognition here: " << Narrow(why);
     const auto bitmap = TextBitmap(L"Quick brown fox 2024", 900, 160, 56);
     ASSERT_FALSE(bitmap.Empty());
     Result result;
@@ -492,7 +466,7 @@ TEST(OcrWindows, ReadsPrintedText)
     ASSERT_FALSE(result.lines.empty());
     const auto text = pdf::ToText({ pdf::LinesFromOcr(result, 1.0) });
     EXPECT_NE(text.find(L"brown"), std::wstring::npos) << Narrow(text);
-    // Boxes are in the bitmap's pixels: the first word starts near where GDI drew it.
+    // Boxes are in the bitmap's pixels: the first word starts near where it was drawn.
     ASSERT_FALSE(result.lines[0].words.empty());
     EXPECT_NEAR(result.lines[0].words[0].x, 56, 30);
 }
