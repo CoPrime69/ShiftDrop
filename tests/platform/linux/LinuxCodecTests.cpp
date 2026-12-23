@@ -76,19 +76,6 @@ namespace
             decode(damaged, d, error);
         }
     }
-
-    // A JPEG with an EXIF block that says `orientation`, put in right after the start marker.
-    std::vector<uint8_t> WithOrientation(std::vector<uint8_t> jpeg, uint8_t orientation)
-    {
-        const std::vector<uint8_t> tiff = { 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0 };
-        std::vector<uint8_t> app1 = { 0xFF, 0xE1, 0, 0, 'E', 'x', 'i', 'f', 0, 0 };
-        app1.insert(app1.end(), tiff.begin(), tiff.end());
-        const size_t length = app1.size() - 2;
-        app1[2] = static_cast<uint8_t>(length >> 8);
-        app1[3] = static_cast<uint8_t>(length);
-        jpeg.insert(jpeg.begin() + 2, app1.begin(), app1.end());
-        return jpeg;
-    }
 }
 
 TEST(LinuxCodecs, PngIsLossless)
