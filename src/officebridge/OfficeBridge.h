@@ -1,17 +1,18 @@
 #pragma once
-#include <windows.h>
+#include "platform/WinTypes.h"   // DWORD, SIZE
 
 #include <functional>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Office bridge: when Microsoft Office or LibreOffice is installed, it makes the faithful
 // conversions our own code can't: presentations to PDF and to slide pictures, and Word and Excel
 // files to a PDF exactly as the app prints them. Nothing is bundled; the apps are found once at
 // startup. Microsoft Office is driven through COM (out of process, invisible, macros off, alerts
-// off, with a timeout, always closed again); LibreOffice runs headless as a windowless child in a
-// kill-on-close job, with a profile of our own so it never touches the user's running instance.
+// off, with a timeout, always closed again), on Windows alone; LibreOffice runs headless as a windowless child
+// that never outlives us, with a profile of our own so it never touches the user's running instance.
 namespace sd::office
 {
     enum class Family
@@ -29,10 +30,11 @@ namespace sd::office
         bool word = false;
         bool excel = false;
         bool powerpoint = false;
-        std::wstring soffice;   // LibreOffice's soffice.exe, or empty
+        std::wstring soffice;   // LibreOffice's soffice, or empty
     };
-    // Registry (Word.Application etc. with a local server; LibreOffice's UNO InstallPath) and
-    // Program Files. Cheap: a few registry reads and file checks.
+    // Windows: the registry (Word.Application etc. with a local server; LibreOffice's UNO InstallPath) and
+    // Program Files. Linux: soffice on the PATH and where its own packages put it. Cheap: a few registry
+    // reads and file checks.
     Apps DetectApps();
 
     enum class Backend
@@ -50,11 +52,10 @@ namespace sd::office
     const wchar_t* BackendName(Backend backend);
 
     // "file:///C:/Users/Ann%20Lee/x" for LibreOffice's -env:UserInstallation; UNC paths become
-    // "file://server/share/...".
+    // "file://server/share/...", and Linux's "file:///home/ann/x".
     std::wstring FileUrl(std::wstring_view path);
-    // The whole soffice command line for converting `source` to PDF in `outDir`.
-    std::wstring LibreOfficeCommandLine(const std::wstring& soffice, const std::wstring& profileUrl, const std::wstring& outDir,
-                                        const std::wstring& source);
+    // soffice's arguments for converting `source` to PDF in `outDir`.
+    std::vector<std::wstring> LibreOfficeArguments(const std::wstring& profileUrl, const std::wstring& outDir, const std::wstring& source);
     // "Slide 01.png" ... with the number padded to the width of `count` (at least two digits).
     std::wstring SlideFileName(int index, int count, std::wstring_view extension);
     // Picture size for a slide `slideWidth` x `slideHeight` points: 1920 pixels on the long side.

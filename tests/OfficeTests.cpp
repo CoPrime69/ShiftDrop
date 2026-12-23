@@ -3,8 +3,6 @@
 #include "TestUtil.h"
 #include "officebridge/OfficeBridge.h"
 
-#include <shellapi.h>
-
 #include <chrono>
 #include <condition_variable>
 #include <mutex>
@@ -53,29 +51,17 @@ TEST(Office, BackendChoice)
     EXPECT_EQ(Choose(wordOnly, Family::Excel, "pdf"), Backend::LibreOffice);   // falls back per family
 }
 
-TEST(Office, LibreOfficeCommandLine)
+TEST(Office, LibreOfficeArguments)
 {
     EXPECT_EQ(FileUrl(L"C:\\Users\\Ann Lee\\AppData\\Local\\ShiftDrop\\libreoffice"),
               L"file:///C:/Users/Ann%20Lee/AppData/Local/ShiftDrop/libreoffice");
     EXPECT_EQ(FileUrl(L"\\\\server\\share\\x"), L"file://server/share/x");
-    EXPECT_EQ(FileUrl(L"C:\\Ünï"), L"file:///C:/%C3%9Cn%C3%AF");
+    EXPECT_EQ(FileUrl(L"C:\\\u00dcn\u00ef"), L"file:///C:/%C3%9Cn%C3%AF");
+    EXPECT_EQ(FileUrl(L"/home/ann lee/.local/share/ShiftDrop/libreoffice"), L"file:///home/ann%20lee/.local/share/ShiftDrop/libreoffice");
 
-    // Quoted the way every child process's arguments are (Media.h: QuoteArg): only where needed.
-    EXPECT_EQ(LibreOfficeCommandLine(L"C:\\Program Files\\LO\\soffice.exe", L"file:///C:/p", L"C:\\Temp\\out", L"C:\\Docs\\a b.pptx"),
-              L"\"C:\\Program Files\\LO\\soffice.exe\" --headless --invisible --norestore --nologo --nodefault --nolockcheck --nofirststartwizard "
-              L"-env:UserInstallation=file:///C:/p --convert-to pdf --outdir C:\\Temp\\out \"C:\\Docs\\a b.pptx\"");
-    // soffice gets exactly these arguments back, and a trailing backslash does not escape a closing quote.
-    const auto line = LibreOfficeCommandLine(L"C:\\LO\\soffice.exe", L"file:///C:/My%20p", L"C:\\Temp\\a b\\", L"C:\\Docs\\a \"b\".pptx");
-    int argc = 0;
-    wchar_t** argv = CommandLineToArgvW(line.c_str(), &argc);
-    ASSERT_NE(argv, nullptr);
-    const std::vector<std::wstring> args(argv, argv + argc);
-    LocalFree(argv);
-    ASSERT_EQ(args.size(), 14u);
-    EXPECT_EQ(args[0], L"C:\\LO\\soffice.exe");
-    EXPECT_EQ(args[8], L"-env:UserInstallation=file:///C:/My%20p");
-    EXPECT_EQ(args[12], L"C:\\Temp\\a b\\");
-    EXPECT_EQ(args[13], L"C:\\Docs\\a \"b\".pptx");
+    const std::vector<std::wstring> expected{ L"--headless", L"--invisible", L"--norestore", L"--nologo", L"--nodefault", L"--nolockcheck", L"--nofirststartwizard",
+                                              L"-env:UserInstallation=file:///C:/p", L"--convert-to", L"pdf", L"--outdir", L"out folder", L"a b.pptx" };
+    EXPECT_EQ(LibreOfficeArguments(L"file:///C:/p", L"out folder", L"a b.pptx"), expected);
 }
 
 TEST(Office, SlideNamesAndSizes)
@@ -178,11 +164,8 @@ TEST(Office, MovesDoNotWaitBehindAnExport)
     // A move on the shell lane runs to the end while the export is still busy.
     std::mutex m;
     std::condition_variable cv;
-    bool moved = false, sta = false;
+    bool moved = false;
     lanes.For(JobLane::Shell).Submit([&](std::stop_token) {
-        APTTYPE type{};
-        APTTYPEQUALIFIER qualifier{};
-        sta = SUCCEEDED(CoGetApartmentType(&type, &qualifier)) && type == APTTYPE_STA;
         std::scoped_lock lock(m);
         moved = true;
         cv.notify_all();
@@ -191,7 +174,6 @@ TEST(Office, MovesDoNotWaitBehindAnExport)
         std::unique_lock lock(m);
         EXPECT_TRUE(cv.wait_for(lock, std::chrono::seconds(10), [&] { return moved; }));
     }
-    EXPECT_TRUE(sta);
     EXPECT_FALSE(exporter.Finished());
     exporter.Release();
     EXPECT_TRUE(exporter.WaitFinished());
