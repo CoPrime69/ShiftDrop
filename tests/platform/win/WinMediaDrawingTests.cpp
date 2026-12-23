@@ -439,23 +439,27 @@ TEST(MediaDrawing, TheVisualizerLooksAndDoesAsRecorded)
     Log log;
     Media w(EditorTool::AudioVisualizer, { L"song.mp3", L"song two.mp3" }, log);
     ASSERT_TRUE(w.Open());
-    // CI runs four tests at once, and another one's window may be in front: this window has no focus, as when
-    // its pictures were recorded, so none is ringed. The keys are sent to it all the same.
-    SetFocus(nullptr);
     w.Size(1040, 660);
     w.Ready();
+    // CI runs four tests at once, and Windows may give this window the focus at any time while it waits: it is
+    // taken away right before each picture, as when they were recorded, so nothing is ringed. The keys are sent
+    // to the window all the same.
+    const auto check = [&](const wchar_t* name, bool dark = false) {
+        SetFocus(nullptr);
+        w.Check(name, dark);
+    };
     const wchar_t* const names[] = { L"visual-bars", L"visual-wave", L"visual-circle", L"visual-square", L"visual-vertical", L"visual-picture" };
     for (int i = 0; i < 6; ++i)
     {
         w.Tab(i == 0 ? 5 : 1);   // past the four tools
         w.Key(VK_SPACE);
-        w.Check(names[i]);
+        check(names[i]);
     }
     w.Tab(-1);
     w.Key(VK_SPACE);   // Vertical again
     w.Tab(4);          // past the last style and the picture, to the shapes
     w.Key(VK_SPACE);
-    w.Check(L"visual-portrait", true);
+    check(L"visual-portrait", true);
     w.Key(VK_ESCAPE);   // back to the timeline's keys
     w.Key(VK_RETURN);
     w.Until([&] { return !w.Open(); });
