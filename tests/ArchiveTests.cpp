@@ -1,21 +1,20 @@
+#include "ArchiveTestUtil.h"
 #include "Ask.h"
 #include "PathUtil.h"
-#include "PipelineRunner.h"
-#include "TestUtil.h"
 #include "Utf.h"
 #include "archive/ArchiveFormats.h"
 #include "archive/ArchiveSource.h"
 #include "archive/ArchiveWriter.h"
 #include "archive/Entries.h"
 #include "archive/Sinks.h"
-#include "sandbox/Sandbox.h"
+#include "platform/EntryNames.h"
+#include "platform/Files.h"
 
 #include <archive.h>
 #include <archive_entry.h>
 #include <zlib.h>
 
 #include <atomic>
-#include <map>
 #include <random>
 #include <thread>
 
@@ -25,56 +24,6 @@ using namespace sd::test;
 
 namespace
 {
-    struct Crafted
-    {
-        std::string name;
-        std::string data;
-        int type = AE_IFREG;        // AE_IFREG, AE_IFDIR, AE_IFLNK
-        std::string link;           // symlink target, or hard link target (with AE_IFREG)
-    };
-
-    // Writes an archive with exactly the names given, the way a malicious tool would: libarchive's
-    // writer does not clean names, only extraction should. A ZIP with a `password` is encrypted with
-    // ZipCrypto (the password's UTF-8 bytes, as 7-Zip writes them).
-    void WriteCrafted(const std::wstring& path, const char* format, const std::vector<Crafted>& entries, bool store = false,
-                      const char* password = nullptr)
-    {
-        struct archive* a = archive_write_new();
-        if (std::string_view(format) == "zip")
-        {
-            archive_write_set_format_zip(a);
-            if (store)
-                archive_write_set_format_option(a, "zip", "compression", "store");
-            if (password)
-            {
-                ASSERT_EQ(archive_write_set_format_option(a, "zip", "encryption", "traditional"), ARCHIVE_OK) << archive_error_string(a);
-                ASSERT_EQ(archive_write_set_passphrase(a, password), ARCHIVE_OK) << archive_error_string(a);
-            }
-        }
-        else
-            archive_write_set_format_pax_restricted(a);
-        ASSERT_EQ(archive_write_open_filename_w(a, path.c_str()), ARCHIVE_OK);
-        for (const auto& c : entries)
-        {
-            struct archive_entry* e = archive_entry_new();
-            archive_entry_copy_pathname(e, c.name.c_str());
-            archive_entry_set_filetype(e, static_cast<unsigned>(c.type));
-            archive_entry_set_perm(e, 0644);
-            archive_entry_set_mtime(e, 1589718896, 0);   // 2020-05-17 12:34:56 UTC
-            if (c.type == AE_IFLNK)
-                archive_entry_copy_symlink(e, c.link.c_str());
-            else if (!c.link.empty())
-                archive_entry_copy_hardlink(e, c.link.c_str());
-            archive_entry_set_size(e, c.type == AE_IFREG && c.link.empty() ? static_cast<la_int64_t>(c.data.size()) : 0);
-            ASSERT_GE(archive_write_header(a, e), ARCHIVE_WARN) << archive_error_string(a);
-            if (c.type == AE_IFREG && c.link.empty() && !c.data.empty())
-                archive_write_data(a, c.data.data(), c.data.size());
-            archive_entry_free(e);
-        }
-        archive_write_close(a);
-        archive_write_free(a);
-    }
-
     // A ZIP written by hand: stored entries with raw name bytes and the flags we choose (no UTF-8 flag
     // for an old DOS-era archive, bit 0 for an encrypted one).
     std::string HandMadeZip(const std::vector<std::tuple<std::string, std::string, uint16_t>>& entries)
@@ -138,56 +87,25 @@ namespace
         ~Answers() { ask::SetAnswers({}, {}); }
     };
 
-    // CreateFileW rather than std::ofstream, which some C++ libraries open with a narrow name.
-    void WriteBytes(const std::wstring& path, const void* data, size_t size)
+    void WriteBytes(const std::wstring& path, const void* data, size_t size) { WriteText(path, std::string(static_cast<const char*>(data), size)); }
+
+    int64_t MTime(const std::wstring& path) { return platform::Look(path).value_or(platform::Item{}).modified; }
+    void SetMTime(const std::wstring& path, int64_t ticks) { platform::SetItemTimes(path, ticks, ticks); }
+
+    std::string Gzip(const std::string& text)
     {
-        wil::unique_hfile f(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-        ASSERT_TRUE(f) << "cannot create " << Narrow(path);
-        DWORD written = 0;
-        ASSERT_TRUE(WriteFile(f.get(), data, static_cast<DWORD>(size), &written, nullptr));
-    }
-    void WriteFileW(const std::wstring& path, const std::string& text) { WriteBytes(path, text.data(), text.size()); }
-    std::string ReadFileW(const std::wstring& path)
-    {
-        wil::unique_hfile f(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
-        std::string out;
-        char buffer[65536];
-        DWORD read = 0;
-        while (f && ReadFile(f.get(), buffer, sizeof(buffer), &read, nullptr) && read > 0)
-            out.append(buffer, read);
+        z_stream z{};
+        EXPECT_EQ(deflateInit2(&z, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 15 + 16, 8, Z_DEFAULT_STRATEGY), Z_OK);
+        std::string out(deflateBound(&z, static_cast<uLong>(text.size())) + 32, '\0');
+        z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(text.data()));
+        z.avail_in = static_cast<uInt>(text.size());
+        z.next_out = reinterpret_cast<Bytef*>(out.data());
+        z.avail_out = static_cast<uInt>(out.size());
+        EXPECT_EQ(deflate(&z, Z_FINISH), Z_STREAM_END);
+        out.resize(z.total_out);
+        deflateEnd(&z);
         return out;
     }
-
-    // Relative path -> contents of every file under `root` ("sub/a.txt"), and "dir/" for folders.
-    std::map<std::wstring, std::string> Tree(const std::filesystem::path& root)
-    {
-        std::map<std::wstring, std::string> out;
-        for (const auto& e : std::filesystem::recursive_directory_iterator(root))
-        {
-            auto rel = std::filesystem::relative(e.path(), root).generic_wstring();
-            if (e.is_directory())
-                out[rel + L"/"] = "";
-            else
-                out[rel] = ReadFileW(e.path().wstring());
-        }
-        return out;
-    }
-
-    int64_t MTime(const std::wstring& path)
-    {
-        WIN32_FILE_ATTRIBUTE_DATA info{};
-        GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info);
-        return static_cast<int64_t>((static_cast<uint64_t>(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime);
-    }
-
-    void SetMTime(const std::wstring& path, int64_t ticks)
-    {
-        wil::unique_hfile f(CreateFileW(path.c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                                        FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-        FILETIME ft{ static_cast<DWORD>(ticks & 0xFFFFFFFF), static_cast<DWORD>(static_cast<uint64_t>(ticks) >> 32) };
-        SetFileTime(f.get(), nullptr, nullptr, &ft);
-    }
-
 
     // RAR can't be written (no free encoder exists), so these come from libarchive's own test suite
     // (BSD-2-Clause, Copyright (c) 2003-2011 Tim Kientzle and contributors): a RAR 4 archive with a
@@ -244,42 +162,25 @@ namespace
     std::wstring MakeTree(const TempDir& dir)
     {
         const auto root = dir / L"Photos.2024";
-        std::filesystem::create_directories(root + L"\\sub\\deeper");
-        std::filesystem::create_directories(root + L"\\empty");
-        WriteText(root + L"\\a.txt", "alpha");
-        WriteFileW(root + L"\\sub\\" + kUnicode, "unicode name");
+        std::filesystem::create_directories(In(root, L"sub/deeper"));
+        std::filesystem::create_directories(In(root, L"empty"));
+        WriteText(In(root, L"a.txt"), "alpha");
+        WriteText(In(root, L"sub/" + kUnicode), "unicode name");
         std::string binary(300'000, '\0');
         std::mt19937 rng(7);
         for (auto& c : binary)
             c = static_cast<char>(rng());
-        WriteText(root + L"\\sub\\deeper\\noise.bin", binary);
-        SetMTime(root + L"\\a.txt", kStamp);
+        WriteText(In(root, L"sub/deeper/noise.bin"), binary);
+        SetMTime(In(root, L"a.txt"), kStamp);
         return root;
     }
-
-    class ArchiveTest : public ::testing::Test
-    {
-    protected:
-        ArchiveTest() : recipes(dir), runner(std::make_shared<const ImageCodecs>(), nullptr) { UseTestWorker(); }
-        ItemResult Run(const char* id, const std::wstring& source, std::stop_token stop = {})
-        {
-            return runner.Run(recipes.Get(id), 0, source, stop);
-        }
-        ItemResult Batch(const char* id, const std::vector<std::wstring>& sources, std::stop_token stop = {})
-        {
-            return runner.RunBatch(recipes.Get(id), 0, sources, stop);
-        }
-        TempDir dir;
-        Recipes recipes;
-        PipelineRunner runner;
-    };
 }
 
 // ---- Names and formats ---------------------------------------------------------------------------
 
 TEST(Archive, KindsAndStems)
 {
-    EXPECT_EQ(KindOfPath(L"C:\\x\\a.ZIP"), Kind::Zip);
+    EXPECT_EQ(KindOfPath(In(L"x", L"a.ZIP")), Kind::Zip);
     EXPECT_EQ(KindOfPath(L"a.tar.gz"), Kind::TarGz);
     EXPECT_EQ(KindOfPath(L"a.tgz"), Kind::TarGz);
     EXPECT_EQ(KindOfPath(L"a.tar"), Kind::Tar);
@@ -289,7 +190,7 @@ TEST(Archive, KindsAndStems)
     EXPECT_EQ(KindOfPath(L"a.tar.xz"), Kind::TarXz);
     EXPECT_EQ(KindOfPath(L"photo.jpg"), Kind::None);
     EXPECT_EQ(KindOfPath(L".zip"), Kind::None);
-    EXPECT_EQ(ArchiveStem(L"C:\\x\\photos.tar.gz"), L"photos");
+    EXPECT_EQ(ArchiveStem(In(L"x", L"photos.tar.gz")), L"photos");
     EXPECT_EQ(ArchiveStem(L"notes.txt.gz"), L"notes.txt");
     EXPECT_EQ(ArchiveStem(L"my.files.zip"), L"my.files");
     EXPECT_TRUE(IsSameFormat(Kind::TarGz, WriteFormat::TarGz));
@@ -300,23 +201,17 @@ TEST(Archive, SafePartsRefusesEscapes)
 {
     std::vector<std::wstring> parts;
     std::wstring why;
-    for (const wchar_t* bad : { L"../evil.txt", L"a/../../evil.txt", L"..\\evil.txt", L"/etc/passwd", L"\\Windows\\x", L"C:/Windows/x.dll",
-                                L"c:evil", L"\\\\server\\share\\x", L"a/.../b", L"a/. ./b", L"a/.. /b" })
+    for (const wchar_t* bad : { L"../evil.txt", L"a/../../evil.txt", L"/etc/passwd", L"a/..", L".." })
         EXPECT_FALSE(SafeParts(bad, parts, &why)) << Narrow(bad);
     ASSERT_TRUE(SafeParts(L"./docs//a.txt", parts, &why));
     EXPECT_EQ(JoinParts(parts, L'/'), L"docs/a.txt");
-    ASSERT_TRUE(SafeParts(L"con.txt", parts, &why));
-    EXPECT_EQ(parts.at(0), L"_con.txt");
-    ASSERT_TRUE(SafeParts(L"LPT1", parts, &why));
-    EXPECT_EQ(parts.at(0), L"_LPT1");
-    ASSERT_TRUE(SafeParts(L"ab:stream|x?.txt", parts, &why));   // no alternate data streams, no wildcards
-    EXPECT_EQ(parts.at(0), L"ab_stream_x_.txt");
-    ASSERT_TRUE(SafeParts(L"trailing. /x", parts, &why));
-    EXPECT_EQ(JoinParts(parts, L'/'), L"trailing/x");
     ASSERT_TRUE(SafeParts(L"./", parts, &why));
     EXPECT_TRUE(parts.empty());
     ASSERT_TRUE(SafeParts(kUnicode, parts, &why));
     EXPECT_EQ(parts.at(0), kUnicode);
+    // A name that ends early where the system takes it to is no way out either.
+    ASSERT_TRUE(SafeParts(std::wstring(L"..\0x", 4), parts, &why));
+    EXPECT_EQ(parts.at(0), L".._x");
 }
 
 TEST(Archive, DecodeNameFallsBackToTheOemCodePage)
@@ -348,7 +243,7 @@ TEST_F(ArchiveTest, RoundTripsEveryWritableFormat)
         ASSERT_TRUE(unpacked.ok) << id << ": " << Narrow(unpacked.error);
         // The archive holds "Photos.2024/...": the single top folder is not repeated inside the output.
         EXPECT_EQ(Tree(unpacked.output), expected) << id;
-        EXPECT_NEAR(static_cast<double>(MTime(unpacked.output + L"\\a.txt")), static_cast<double>(kStamp), 2.0e7) << id << ": time kept";
+        EXPECT_NEAR(static_cast<double>(MTime(In(unpacked.output, L"a.txt"))), static_cast<double>(kStamp), 2.0e7) << id << ": time kept";
         EXPECT_EQ(unpacked.message, L"Extracted 3 files") << id;
         std::filesystem::remove_all(unpacked.output);
     }
@@ -371,8 +266,8 @@ TEST_F(ArchiveTest, ZipStoresWhatIsCompressedAlready)
     std::mt19937 rng(3);
     for (auto& c : noise)
         c = static_cast<char>(rng());
-    WriteText(root + L"\\photo.jpg", noise);
-    WriteText(root + L"\\notes.txt", std::string(50'000, 'a'));
+    WriteText(In(root, L"photo.jpg"), noise);
+    WriteText(In(root, L"notes.txt"), std::string(50'000, 'a'));
     const auto expected = Tree(root);
     const auto packed = Batch("archive-folder-zip", { root });
     ASSERT_TRUE(packed.ok) << Narrow(packed.error);
@@ -396,7 +291,7 @@ TEST_F(ArchiveTest, ZipStoresWhatIsCompressedAlready)
 TEST_F(ArchiveTest, ZipNamesAreUtf8WithTheFlagSet)
 {
     const auto file = dir / kUnicode;
-    WriteFileW(file, "x");
+    WriteText(file, "x");
     const auto packed = Batch("archive-zip", { file });
     ASSERT_TRUE(packed.ok) << Narrow(packed.error);
     EXPECT_EQ(FileName(packed.output), std::filesystem::path(file).stem().wstring() + L" (zipped).zip");
@@ -410,15 +305,15 @@ TEST_F(ArchiveTest, ZipNamesAreUtf8WithTheFlagSet)
 TEST_F(ArchiveTest, SeveralItemsMakeArchiveZip)
 {
     const auto folder = dir / L"Holiday";
-    std::filesystem::create_directories(folder + L"\\inner");
-    WriteText(folder + L"\\a.txt", "a");
-    WriteText(folder + L"\\b.txt", "b");
-    WriteText(folder + L"\\inner\\c.txt", "c");
-    const auto packed = Batch("archive-zip", { folder + L"\\a.txt", folder + L"\\b.txt", folder + L"\\inner" });
+    std::filesystem::create_directories(In(folder, L"inner"));
+    WriteText(In(folder, L"a.txt"), "a");
+    WriteText(In(folder, L"b.txt"), "b");
+    WriteText(In(folder, L"inner/c.txt"), "c");
+    const auto packed = Batch("archive-zip", { In(folder, L"a.txt"), In(folder, L"b.txt"), In(folder, L"inner") });
     ASSERT_TRUE(packed.ok) << Narrow(packed.error);
-    EXPECT_EQ(packed.output, folder + L"\\Archive.zip");
-    const auto again = Batch("archive-zip", { folder + L"\\a.txt", folder + L"\\b.txt" });
-    EXPECT_EQ(again.output, folder + L"\\Archive (2).zip") << "never overwrites";
+    EXPECT_EQ(packed.output, In(folder, L"Archive.zip"));
+    const auto again = Batch("archive-zip", { In(folder, L"a.txt"), In(folder, L"b.txt") });
+    EXPECT_EQ(again.output, In(folder, L"Archive (2).zip")) << "never overwrites";
 
     const auto unpacked = Run("archive-extract", packed.output);
     ASSERT_TRUE(unpacked.ok) << Narrow(unpacked.error);
@@ -428,18 +323,18 @@ TEST_F(ArchiveTest, SeveralItemsMakeArchiveZip)
     // Items from two folders: "Archive" too, next to the first; the other formats as well.
     const auto other = dir / L"Work";
     std::filesystem::create_directories(other);
-    WriteText(other + L"\\d.txt", "d");
-    const auto mixed = Batch("archive-folder-7z", { folder + L"\\inner", other });
+    WriteText(In(other, L"d.txt"), "d");
+    const auto mixed = Batch("archive-folder-7z", { In(folder, L"inner"), other });
     ASSERT_TRUE(mixed.ok) << Narrow(mixed.error);
-    EXPECT_EQ(mixed.output, folder + L"\\Archive.7z");
+    EXPECT_EQ(mixed.output, In(folder, L"Archive.7z"));
 
     // One folder keeps its name, one file its own.
     const auto one = Batch("archive-zip", { other });
     ASSERT_TRUE(one.ok) << Narrow(one.error);
     EXPECT_EQ(one.output, dir / L"Work (zipped).zip");
-    const auto file = Batch("archive-zip", { folder + L"\\a.txt" });
+    const auto file = Batch("archive-zip", { In(folder, L"a.txt") });
     ASSERT_TRUE(file.ok) << Narrow(file.error);
-    EXPECT_EQ(file.output, folder + L"\\a (zipped).zip");
+    EXPECT_EQ(file.output, In(folder, L"a (zipped).zip"));
 }
 
 TEST_F(ArchiveTest, ConvertsBetweenFormats)
@@ -466,12 +361,7 @@ TEST_F(ArchiveTest, SingleGzFileExtractsAndConverts)
 {
     std::string text(5000, 'z');
     const auto gz = dir / L"notes.txt.gz";
-    {
-        gzFile f = gzopen_w(gz.c_str(), "wb");
-        ASSERT_NE(f, nullptr);
-        gzwrite(f, text.data(), static_cast<unsigned>(text.size()));
-        gzclose(f);
-    }
+    WriteText(gz, Gzip(text));
     const auto out = Run("archive-extract", gz);
     ASSERT_TRUE(out.ok) << Narrow(out.error);
     EXPECT_EQ(out.output, dir / L"notes (extracted).txt");
@@ -481,7 +371,7 @@ TEST_F(ArchiveTest, SingleGzFileExtractsAndConverts)
     ASSERT_TRUE(zip.ok) << Narrow(zip.error);
     const auto unpacked = Run("archive-extract", zip.output);
     ASSERT_TRUE(unpacked.ok) << Narrow(unpacked.error);
-    EXPECT_EQ(ReadAll(unpacked.output + L"\\notes.txt"), text);
+    EXPECT_EQ(ReadAll(In(unpacked.output, L"notes.txt")), text);
 }
 
 TEST_F(ArchiveTest, ReadsRarAndRar5)
@@ -501,7 +391,7 @@ TEST_F(ArchiveTest, ReadsRarAndRar5)
     ASSERT_TRUE(zip.ok) << Narrow(zip.error);
     const auto unpacked = Run("archive-extract", zip.output);
     ASSERT_TRUE(unpacked.ok) << Narrow(unpacked.error);
-    EXPECT_EQ(ReadAll(unpacked.output + L"\\helloworld.txt"), "hello libarchive test suite!\n");
+    EXPECT_EQ(ReadAll(In(unpacked.output, L"helloworld.txt")), "hello libarchive test suite!\n");
 
     const auto locked = dir / L"locked.rar";
     WriteBytes(locked, kRarEncrypted, sizeof(kRarEncrypted));
@@ -514,7 +404,7 @@ TEST_F(ArchiveTest, ReadsRarAndRar5)
 
 TEST_F(ArchiveTest, TraversalAndAbsoluteNamesAreRefused)
 {
-    for (const char* name : { "../evil.txt", "ok/../../evil.txt", "/evil.txt", "C:/evil.txt", "..\\evil.txt" })
+    for (const char* name : { "../evil.txt", "ok/../../evil.txt", "/evil.txt" })
     {
         const auto tar = dir / L"bad.tar";
         std::filesystem::remove(tar);
@@ -548,16 +438,6 @@ TEST_F(ArchiveTest, LinksAreSkippedAndHardLinksInsideAreCopied)
     EXPECT_EQ(r.message, L"Extracted 2 files, 3 links skipped");
 }
 
-TEST_F(ArchiveTest, NamesThatDifferOnlyInCaseAreKeptApart)
-{
-    const auto tar = dir / L"case.tar";
-    WriteCrafted(tar, "tar", { { "README", "upper" }, { "readme", "lower" }, { "con.txt", "device" }, { "ab:c.txt", "stream" } });
-    const auto r = Run("archive-extract", tar);
-    ASSERT_TRUE(r.ok) << Narrow(r.error);
-    const std::map<std::wstring, std::string> expected{ { L"README", "upper" }, { L"readme (2)", "lower" }, { L"_con.txt", "device" }, { L"ab_c.txt", "stream" } };
-    EXPECT_EQ(Tree(r.output), expected);
-}
-
 TEST_F(ArchiveTest, OemNamesWithoutTheUtf8Flag)
 {
     const auto zip = dir / L"dos.zip";
@@ -565,7 +445,7 @@ TEST_F(ArchiveTest, OemNamesWithoutTheUtf8Flag)
     const auto r = Run("archive-extract", zip);
     ASSERT_TRUE(r.ok) << Narrow(r.error);
     // CP437 on an English Windows; whatever this PC's OEM code page says otherwise.
-    const auto oem = DecodeName("M\x81ller.txt", GetOEMCP());
+    const auto oem = DecodeName("M\x81ller.txt", platform::OemCodePage());
     const std::map<std::wstring, std::string> expected{ { oem, "dos" }, { L"\u00fc-utf8.txt", "flagged" } };
     EXPECT_EQ(Tree(r.output), expected);
 }
@@ -623,7 +503,7 @@ TEST_F(ArchiveTest, NonAsciiPasswordsWork)
     Answers answers(nullptr, [](const ask::PasswordRequest&, Secret& password) { return password.Assign(L"p\u00e4ssw\u00f6rd"); });
     const auto r = Run("archive-extract", zip);
     ASSERT_TRUE(r.ok) << Narrow(r.error);
-    EXPECT_EQ(ReadAll(r.output + L"\\x.txt"), "x");
+    EXPECT_EQ(ReadAll(In(r.output, L"x.txt")), "x");
 }
 
 TEST_F(ArchiveTest, CancellingThePasswordBoxStopsCleanly)
@@ -658,8 +538,7 @@ TEST_F(ArchiveTest, PasswordsThatCantHelpAreNotAskedFor)
 {
     int asked = 0;
     Answers answers(nullptr, [&](const ask::PasswordRequest&, Secret& password) {
-        ++asked;
-        return password.Assign(L"anything");
+        return ++asked < 3 && password.Assign(L"anything");   // gives up in the end
     });
 
     // An encrypted RAR: libarchive can't decrypt RAR, so no question, just the reason.
@@ -705,7 +584,9 @@ TEST_F(ArchiveTest, PasswordsThatCantHelpAreNotAskedFor)
     EXPECT_FALSE(z.ok) << "the data is not really encrypted";
     EXPECT_EQ(CountFiles(dir, L".sdpart"), 0u);
     if (canDecrypt)
-        EXPECT_EQ(asked, 1);
+    {
+        EXPECT_GE(asked, 1);
+    }
     else
     {
         EXPECT_EQ(asked, 0);

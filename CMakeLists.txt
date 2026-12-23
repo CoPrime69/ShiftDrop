@@ -99,17 +99,23 @@ add_library(shiftdrop_core STATIC
   src/Theme.cpp         # Windows' colours, fonts and bitmaps for what draws with Direct2D
   src/TempPath.cpp
   # The Win32 side of shared code, behind small seams (src/platform/*.h)
+  src/platform/win/ArchiveWorker.cpp
   src/platform/win/AudioOutput.cpp
   src/platform/win/PreviewPicture.cpp
   src/platform/win/SaveFrame.cpp
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
+  src/platform/win/CodePages.cpp
+  src/platform/win/CompoundFile.cpp
   src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
   src/platform/win/MarkText.cpp     # text on pictures, laid out by DirectWrite
   src/platform/win/PhotoRender.cpp  # the photo tools' results on the GPU
   src/platform/win/DraggedFiles.cpp
+  src/platform/win/Editors.cpp
+  src/platform/win/EntryNames.cpp
   src/platform/win/Errors.cpp
   src/platform/win/FileNames.cpp
+  src/platform/win/Files.cpp
   src/platform/win/FrameFiles.cpp
   src/platform/win/Ini.cpp
   src/platform/win/MoveItems.cpp   # Move and Rename, through the shell
@@ -118,6 +124,8 @@ add_library(shiftdrop_core STATIC
   src/platform/win/ProgramRun.cpp
   src/platform/win/QuestionUi.cpp
   src/platform/win/RecycleBin.cpp
+  src/platform/win/Region.cpp
+  src/platform/win/RichText.cpp
   src/platform/win/SecureWipe.cpp
   src/platform/win/SettingsPath.cpp
   src/platform/win/Staging.cpp
@@ -126,6 +134,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/SvgFonts.cpp
   src/platform/win/Text.cpp
   src/platform/win/Threads.cpp
+  src/platform/win/Worker.cpp
   src/Ffmpeg.cpp
   src/FileActions.cpp
   src/FileMove.cpp
@@ -212,6 +221,7 @@ add_library(shiftdrop_core STATIC
   src/redact/Vision.cpp
   src/sharesafe/ShareSafeEngine.cpp
   # PDF module: plain C++ and QPDF; the WinRT and UI parts are in the libraries below
+  src/pdf/EditFolders.cpp
   src/pdf/FontSubset.cpp
   src/pdf/ImagePdf.cpp
   src/pdf/PageEdits.cpp
@@ -237,6 +247,7 @@ add_library(shiftdrop_core STATIC
   src/docs/Bytes.cpp
   src/docs/DocModel.cpp
   src/docs/DocsModule.cpp
+  src/docs/DocumentPdf.cpp
   src/docs/Docx.cpp
   src/docs/Epub.cpp
   src/docs/Html.cpp
@@ -287,6 +298,7 @@ add_library(shiftdrop_core STATIC
   src/archive/Sinks.cpp
   src/sandbox/MediaSandbox.cpp
   src/sandbox/Sandbox.cpp
+  src/sandbox/SandboxSettings.cpp
   src/sandbox/Worker.cpp
   # Image formats beyond WIC (AVIF, SVG, HEIC through Windows' codec), plugged into ImagePipeline,
   # and every frame of an animated GIF or multi-page TIFF
@@ -491,7 +503,9 @@ if(SHIFTDROP_TESTS)
     tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Linux
     # Cases that need Windows (Win32 calls, COM streams, Windows paths, every feature module); Linux
     # has its own in tests/platform/linux
+    tests/platform/win/WinArchiveTests.cpp
     tests/platform/win/WinAskTests.cpp
+    tests/platform/win/WinDocsTests.cpp
     tests/platform/win/WinEditorDrawingTests.cpp
     tests/platform/win/WinFormatsTests.cpp
     tests/platform/win/WinFramesTests.cpp
@@ -508,6 +522,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinRenameTests.cpp
     tests/platform/win/WinShelfDrawingTests.cpp
     tests/platform/win/WinShelfTests.cpp
+    tests/platform/win/WinSheetsTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
     # The wheel, the top panel, the Float shelf, the picture, PDF and media editors and the windows' controls themselves,

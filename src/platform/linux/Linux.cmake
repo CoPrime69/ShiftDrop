@@ -38,6 +38,10 @@ find_package(WebP CONFIG REQUIRED)
 find_package(libavif CONFIG REQUIRED)          # AVIF (formats/Avif.cpp, as on Windows)
 find_package(lunasvg CONFIG REQUIRED)          # SVG (formats/Svg.cpp, as on Windows)
 find_package(Fontconfig REQUIRED)              # the fonts SVG text is drawn with
+pkg_check_modules(ARCHIVE REQUIRED IMPORTED_TARGET libarchive>=3.6)   # archives, as on Windows (src/archive)
+pkg_check_modules(GSF REQUIRED IMPORTED_TARGET libgsf-1)   # old .xls workbooks (platform/linux/CompoundFile.cpp), where Windows has COM's structured storage
+# Documents and spreadsheets to PDF (platform/linux/PdfPrint.cpp), where Windows has DirectWrite and its PDF printer
+pkg_check_modules(PANGOCAIRO REQUIRED IMPORTED_TARGET pangocairo cairo-pdf)
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)   # the Trash, for Undo (platform/linux/RecycleBin.cpp)
 
 set(SHIFTDROP_LINUX_OPTIONS -Wall -Wextra
@@ -81,14 +85,28 @@ add_library(shiftdrop_core STATIC
   src/WheelContents.cpp
   src/WheelDrawing.cpp
   src/archive/ArchiveFormats.cpp
+  src/archive/ArchiveModule.cpp
+  src/archive/ArchiveReader.cpp
+  src/archive/ArchiveSource.cpp
+  src/archive/ArchiveWriter.cpp
+  src/archive/Entries.cpp
+  src/archive/EntryPipe.cpp
+  src/archive/Sinks.cpp
   src/audiotools/AudioTools.cpp
   src/canvas/Geometry.cpp
   src/canvas/Regions.cpp
+  src/docs/Bytes.cpp
   src/docs/DocModel.cpp
+  src/docs/DocsModule.cpp
+  src/docs/DocumentPdf.cpp
   src/docs/Docx.cpp
+  src/docs/Epub.cpp
+  src/docs/Html.cpp
   src/docs/Markdown.cpp
   src/docs/PageLayout.cpp
   src/docs/Pages.cpp
+  src/docs/Paper.cpp
+  src/docs/PdfSource.cpp
   src/docs/PlainText.cpp
   src/docs/Zip.cpp
   src/formats/Avif.cpp
@@ -106,20 +124,37 @@ add_library(shiftdrop_core STATIC
   src/metadata/Container.cpp
   src/metadata/Exif.cpp
   src/metadata/MediaMetadata.cpp
+  src/ocr/Ocr.cpp
+  src/ocr/TextLayer.cpp
   src/officebridge/LibreOffice.cpp
   src/officebridge/OfficeFiles.cpp
   src/officebridge/OfficeModule.cpp
+  src/pdf/DocumentPages.cpp
+  src/pdf/EditFolders.cpp
   src/pdf/FontSubset.cpp
+  src/pdf/ImagePdf.cpp
   src/pdf/PagePlan.cpp
+  src/pdf/PageRenderer.cpp
+  src/pdf/PdfCompress.cpp
+  src/pdf/PdfContent.cpp
   src/pdf/PdfDoc.cpp
+  src/pdf/PdfEngine.cpp
+  src/pdf/PdfImages.cpp
+  src/pdf/PdfModule.cpp
+  src/pdf/PdfText.cpp
   src/pdf/PdfWriter.cpp
+  src/pdf/TextLayout.cpp
   src/photo/Adjust.cpp
   src/photo/Annotations.cpp
   src/photo/Layout.cpp
   src/photo/TextBox.cpp
   src/redact/Pii.cpp
+  src/sandbox/SandboxSettings.cpp
+  src/sandbox/Worker.cpp
   src/sheets/Ods.cpp
+  src/sheets/SheetsModule.cpp
   src/sheets/Workbook.cpp
+  src/sheets/Xls.cpp
   src/sheets/Xlsx.cpp
   src/shelf/ShelfCore.cpp
   src/shelf/ShelfDrawing.cpp
@@ -135,14 +170,20 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/app/StatusNotifier.cpp
   # The Linux versions of Windows files (named after them) and of src/platform/win/
   src/platform/linux/AccentColour.cpp
+  src/platform/linux/ArchiveWorker.cpp
   src/platform/linux/Bmp.cpp
   src/platform/linux/Clock.cpp
+  src/platform/linux/CodePages.cpp
+  src/platform/linux/CompoundFile.cpp
   src/platform/linux/DesktopSettings.cpp
   src/platform/linux/DraggedFiles.cpp
+  src/platform/linux/Editors.cpp
+  src/platform/linux/EntryNames.cpp
   src/platform/linux/Errors.cpp
   src/platform/linux/Ffmpeg.cpp
   src/platform/linux/FileIo.cpp
   src/platform/linux/FileNames.cpp
+  src/platform/linux/Files.cpp
   src/platform/linux/FormatHooks.cpp
   src/platform/linux/FrameFiles.cpp
   src/platform/linux/Gif.cpp
@@ -151,6 +192,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/ImagePipeline.cpp
   src/platform/linux/Ini.cpp
   src/platform/linux/MoveItems.cpp
+  src/platform/linux/NoPdfium.cpp
   src/platform/linux/OwnFiles.cpp
   src/platform/linux/Jpeg.cpp
   src/platform/linux/Log.cpp
@@ -159,12 +201,17 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/OpenFile.cpp
   src/platform/linux/Orientation.cpp
   src/platform/linux/PathUtil.cpp
+  src/platform/linux/PdfPrint.cpp
+  src/platform/linux/PdfWic.cpp
   src/platform/linux/Png.cpp
   src/platform/linux/Process.cpp
   src/platform/linux/ProgramRun.cpp
   src/platform/linux/QuestionUi.cpp
   src/platform/linux/RecycleBin.cpp
+  src/platform/linux/Region.cpp
   src/platform/linux/Resize.cpp
+  src/platform/linux/Rtf.cpp
+  src/platform/linux/Seal.cpp
   src/platform/linux/SecureWipe.cpp
   src/platform/linux/SettingsPath.cpp
   src/platform/linux/Spawn.cpp
@@ -175,7 +222,9 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Text.cpp
   src/platform/linux/Threads.cpp
   src/platform/linux/Tiff.cpp
+  src/platform/linux/Unshown.cpp
   src/platform/linux/WebP.cpp
+  src/platform/linux/Worker.cpp
   src/platform/linux/Xdg.cpp
 )
 target_include_directories(shiftdrop_core PUBLIC src "${SHIFTDROP_GENERATED_DIR}")
@@ -199,7 +248,18 @@ target_link_libraries(shiftdrop_core PUBLIC
   lunasvg::lunasvg
   Fontconfig::Fontconfig
   PkgConfig::GIO
+  PkgConfig::GSF
+  PkgConfig::PANGOCAIRO
+  PkgConfig::ARCHIVE
 )
+
+# The sealed engine host: parses archives in a process that can open nothing and reach no network
+# (platform/linux/Seal.cpp). It lives in "engines" beside the program, with ffmpeg.
+add_executable(ShiftDropWorker src/platform/linux/WorkerExe.cpp)
+target_compile_options(ShiftDropWorker PRIVATE ${SHIFTDROP_LINUX_OPTIONS})
+target_link_libraries(ShiftDropWorker PRIVATE shiftdrop_core)
+target_link_options(ShiftDropWorker PRIVATE -Wl,--gc-sections -Wl,--as-needed)
+set_target_properties(ShiftDropWorker PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/engines")
 
 if(SHIFTDROP_TESTS)
   enable_testing()
@@ -209,6 +269,7 @@ if(SHIFTDROP_TESTS)
     tests/TestMain.cpp
     tests/AccentTests.cpp
     tests/AppCoreTests.cpp
+    tests/ArchiveTests.cpp
     tests/AskTests.cpp
     tests/FormatsTests.cpp
     tests/FramesTests.cpp
@@ -218,7 +279,9 @@ if(SHIFTDROP_TESTS)
     tests/OutputPathTests.cpp
     tests/PipelineTests.cpp
     tests/RecipeTests.cpp
+    tests/DocsTests.cpp
     tests/FileMoveTests.cpp
+    tests/SheetsTests.cpp
     tests/RenameTests.cpp
     tests/SettingsTests.cpp
     tests/KitDrawingTests.cpp
@@ -231,6 +294,7 @@ if(SHIFTDROP_TESTS)
     tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Windows
     # Linux's own cases where the rules differ (POSIX paths, the XDG folders, fewer feature modules);
     # Windows' are in tests/platform/win
+    tests/platform/linux/LinuxArchiveTests.cpp
     tests/platform/linux/LinuxCodecTests.cpp
     tests/platform/linux/LinuxDesktopTests.cpp
     tests/platform/linux/LinuxFfmpegTests.cpp
@@ -240,10 +304,13 @@ if(SHIFTDROP_TESTS)
     tests/platform/linux/LinuxMoveTests.cpp
     tests/platform/linux/LinuxOfficeTests.cpp
     tests/platform/linux/LinuxOutputPathTests.cpp
+    tests/platform/linux/LinuxPdfTests.cpp
     tests/platform/linux/LinuxPipelineTests.cpp
     tests/platform/linux/LinuxPlatformTests.cpp
     tests/platform/linux/LinuxRecipeTests.cpp
+    tests/platform/linux/LinuxSheetsTests.cpp
     tests/platform/linux/LinuxShortcutTests.cpp
+    tests/platform/linux/LinuxTextTests.cpp
     tests/platform/linux/LinuxTrayTests.cpp
     tests/platform/linux/LinuxUndoTests.cpp
     tests/platform/linux/LinuxTestMain.cpp   # what TestMain.cpp needs from Windows' SandboxTests.cpp

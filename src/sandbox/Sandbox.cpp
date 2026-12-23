@@ -3,12 +3,10 @@
 #include "ErrorText.h"
 #include "Log.h"
 #include "PathUtil.h"
-#include "Settings.h"
 
 #include <aclapi.h>
 #include <sddl.h>
 #include <algorithm>
-#include <atomic>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -39,22 +37,6 @@ namespace sd::sandbox
         {
             const HMODULE m = UserEnv();
             return m ? reinterpret_cast<Fn>(reinterpret_cast<void*>(GetProcAddress(m, name))) : nullptr;
-        }
-
-        std::mutex g_mutex;
-        std::wstring g_workerPath;          // SetWorkerPath override
-        std::atomic<int> g_archives{ -1 };  // -1 = not read from settings.ini yet
-        std::atomic<int> g_media{ -1 };
-
-        bool ReadSetting(std::atomic<int>& cache, const wchar_t* key, int fallback)
-        {
-            int v = cache.load();
-            if (v < 0)
-            {
-                v = GetPrivateProfileIntW(L"Sandbox", key, fallback, SettingsPath().c_str()) != 0 ? 1 : 0;
-                cache = v;
-            }
-            return v != 0;
         }
 
         // A handle list attribute must name only inheritable handles, each once.
@@ -360,25 +342,4 @@ namespace sd::sandbox
         p.process = std::move(process);
         return p;
     }
-
-    std::wstring WorkerPath()
-    {
-        {
-            std::scoped_lock lock(g_mutex);
-            if (!g_workerPath.empty())
-                return g_workerPath;
-        }
-        return EngineExe(L"SHIFTDROP_WORKER", SD_NAME L"Worker.exe");
-    }
-
-    void SetWorkerPath(std::wstring path)
-    {
-        std::scoped_lock lock(g_mutex);
-        g_workerPath = std::move(path);
-    }
-
-    bool ArchiveSandboxEnabled() { return ReadSetting(g_archives, L"Archives", 1); }
-    bool MediaSandboxEnabled() { return ReadSetting(g_media, L"Media", 0); }
-    void SetMediaSandbox(bool on) { g_media = on ? 1 : 0; }
-    void SetArchiveSandbox(bool on) { g_archives = on ? 1 : 0; }
 }

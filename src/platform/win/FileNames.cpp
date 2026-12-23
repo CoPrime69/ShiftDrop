@@ -2,6 +2,9 @@
 #include "Strings.h"
 #include "platform/FileNames.h"
 
+#include <windows.h>
+#include <shlwapi.h>
+
 #include <cwctype>
 #include <format>
 
@@ -43,5 +46,15 @@ namespace sd::platform
     bool SameItem(const std::wstring& from, const std::wstring& to)
     {
         return NameKey(from) == NameKey(to);
+    }
+
+    bool PathFromFileUrl(const std::wstring& url, std::wstring& path)
+    {
+        wchar_t buffer[2048]{};
+        DWORD n = ARRAYSIZE(buffer);
+        if (FAILED(PathCreateFromUrlW(url.c_str(), buffer, &n, 0)))
+            return false;
+        path = buffer;
+        return true;
     }
 }

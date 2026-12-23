@@ -1,4 +1,7 @@
 // What TestMain.cpp needs on Linux, and a home of the test program's own.
+#include "platform/linux/Pdfium.h"
+#include "sandbox/Worker.h"
+
 #include <unistd.h>
 
 #include <cstdlib>
@@ -8,16 +11,22 @@
 
 namespace sd::test
 {
-    // The sandbox worker isn't part of the Linux build yet, so the tests never start this exe as one
-    // (SandboxTests.cpp has Windows' side).
+    int Probe(const std::vector<std::wstring>& args);   // LinuxArchiveTests.cpp
+
+    // The archive tests start this program as their worker.
     int RunWorkerIfAsked()
     {
+        if (const auto args = sandbox::WorkerArgs(); !args.empty())
+            return args[0] == L"probe" ? Probe(args) : sandbox::WorkerMain(args);
+        sd::pdf::InstallPdfium();   // as the app does
         return -1;
     }
 }
 
 namespace
 {
+    using namespace sd;
+
     // Before main runs, HOME and the XDG folders point into a throwaway folder in the temporary folder,
     // removed at exit, so no test can reach the user's settings, history, logs or Trash, whatever it
     // calls (GIO reads HOME once, on first use). It is on the same filesystem as each test's TempDir,
@@ -28,6 +37,8 @@ namespace
 
         ThrowawayHome()
         {
+            if (!sandbox::WorkerArgs().empty())
+                return;   // the worker has no use for one, and once sealed could not remove it
             std::error_code ec;
             path = std::filesystem::temp_directory_path(ec) / std::format("sdtest-home-{}", getpid());
             std::filesystem::remove_all(path, ec);
@@ -51,7 +62,8 @@ namespace
         ~ThrowawayHome()
         {
             std::error_code ec;
-            std::filesystem::remove_all(path, ec);
+            if (!path.empty())
+                std::filesystem::remove_all(path, ec);
         }
         ThrowawayHome(const ThrowawayHome&) = delete;
         ThrowawayHome& operator=(const ThrowawayHome&) = delete;

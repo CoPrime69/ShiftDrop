@@ -1,9 +1,9 @@
 #include "docs/Bytes.h"
 #include "Strings.h"
 #include "Utf.h"
-
-#include <windows.h>
-#include <objbase.h>
+#include "platform/Process.h"
+#include "platform/Clock.h"
+#include "platform/CodePages.h"
 
 #include <format>
 
@@ -88,10 +88,7 @@ namespace sd::docs
         }
         case TextEncoding::Ansi:
         {
-            const int n = MultiByteToWideChar(CP_ACP, 0, b.data(), static_cast<int>(b.size()), nullptr, 0);
-            std::wstring w(static_cast<size_t>(n), L'\0');
-            MultiByteToWideChar(CP_ACP, 0, b.data(), static_cast<int>(b.size()), w.data(), n);
-            return Narrow(w);
+            return Narrow(platform::FromAnsiCodePage(b));
         }
         }
         return std::string(b);
@@ -246,16 +243,12 @@ namespace sd::docs
 
     std::string NewUuid()
     {
-        GUID g{};
-        CoCreateGuid(&g);
-        return std::format("urn:uuid:{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}", g.Data1, g.Data2, g.Data3, g.Data4[0],
-                           g.Data4[1], g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
+        return "urn:uuid:" + platform::NewGuidText();
     }
 
     std::string UtcNowIso()
     {
-        SYSTEMTIME t{};
-        GetSystemTime(&t);
-        return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        const auto t = platform::UtcTimeNow();
+        return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", t.year, t.month, t.day, t.hour, t.minute, t.second);
     }
 }

@@ -30,6 +30,7 @@ namespace sd::archive
         int64_t mtime = 0;        // FILETIME ticks (100 ns since 1601, UTC); 0 = not stored
         int64_t atime = 0;
         std::wstring link;        // symlink or hard link target
+        bool runnable = false;    // a program or a script, where files say so themselves (never on Windows)
     };
 
     enum class Status : uint8_t
@@ -77,21 +78,16 @@ namespace sd::archive
         uint64_t ratioAfterBytes = 1ull << 30;
     };
 
-    // Turns an archive entry name into a safe relative path, one valid Windows name per part.
-    // False (with `why`) for a name that must never be extracted: absolute paths, drive letters, UNC
-    // paths and ".." anywhere. Characters Windows forbids become '_', reserved device names (CON,
-    // NUL, COM1...) get a '_' prefix, and trailing dots and spaces are dropped (Windows would drop them
-    // anyway, which turns "..." into ".."). A name of only "." parts gives no parts and true.
+    // Turns an archive entry name into a safe relative path, one valid file name per part.
+    // False (with `why`) for a name that must never be extracted: absolute paths, ".." anywhere and, on
+    // Windows, drive letters and UNC paths. What a name can't hold on this system is replaced
+    // (platform/EntryNames.h). A name of only "." parts gives no parts and true.
     bool SafeParts(std::wstring_view name, std::vector<std::wstring>& parts, std::wstring* why);
     std::wstring JoinParts(const std::vector<std::wstring>& parts, wchar_t separator);
 
     // Raw name bytes from an archive that has no charset flag: UTF-8 when they are valid UTF-8,
     // otherwise the OEM code page (CP437 in the US), which is what old Windows and DOS zip tools wrote.
     std::wstring DecodeName(std::string_view raw, unsigned codePage);
-
-    // "\\?\C:\long\path" or "\\?\UNC\server\share\..." so extraction is not limited to MAX_PATH.
-    // Only for paths built from SafeParts: the prefix turns off Windows' own path clean-up.
-    std::wstring LongPath(const std::wstring& path);
 
     // FILETIME ticks <-> Unix seconds + nanoseconds.
     int64_t TicksFromUnix(int64_t seconds, long nanoseconds);

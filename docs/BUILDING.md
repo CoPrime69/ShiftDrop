@@ -462,11 +462,15 @@ or Clang 17 or later. On Fedora:
 sudo dnf install gcc-c++ clang cmake ninja-build git \
   sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel \
   turbojpeg-devel libpng-devel libtiff-devel giflib-devel libwebp-devel libavif-devel lunasvg-devel fontconfig-devel \
-  glib2-devel dbus-daemon
+  glib2-devel libarchive-devel libgsf-devel pango-devel cairo-devel default-fonts-core-mono dbus-daemon
 cmake --preset linux-gcc      # or linux-clang
 cmake --build --preset linux-gcc
 ctest --preset linux-gcc
 ```
+
+Documents and spreadsheets become PDFs through Pango and cairo, where Windows prints them to
+"Microsoft Print to PDF". RTF documents and slices that need PDF pages as pictures are dimmed for now, with
+the reason.
 
 The tray, shortcut and desktop-settings tests start a D-Bus of their own with `dbus-daemon`, and skip
 without it. One test makes a PDF with LibreOffice, and skips when it isn't installed
