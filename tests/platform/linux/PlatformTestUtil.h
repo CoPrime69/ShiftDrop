@@ -1,12 +1,14 @@
 #pragma once
 // The test helpers that need the platform, Linux's side: pictures written and read through the Linux
 // image pipeline's codecs (src/platform/linux/ImageCodecs.h), where Windows uses WIC
-// (tests/platform/win/PlatformTestUtil.h), and the UI thread's loop for questions (Ask.h). The sandbox
-// worker isn't on Linux yet. Only TestUtil.h includes this, at its end, after the helpers these use
+// (tests/platform/win/PlatformTestUtil.h), the UI thread's loop for questions (Ask.h), and the archive
+// worker. Only TestUtil.h includes this, at its end, after the helpers these use
 // (TempDir, ReadAll).
 #include "FileIo.h"
+#include "PathUtil.h"
 #include "formats/Pixels.h"
 #include "platform/linux/ImageCodecs.h"
+#include "sandbox/SandboxSettings.h"
 
 #include <gtest/gtest.h>
 #include <fcntl.h>
@@ -31,6 +33,12 @@ namespace sd::test
     {
         static int window = 0;
         return reinterpret_cast<HWND>(&window);
+    }
+
+    // Archives are read by the sandboxed worker; in the tests the worker is this program (LinuxTestMain.cpp).
+    inline void UseTestWorker()
+    {
+        sandbox::SetWorkerPath(ThisExe());
     }
 
     // Turns the UI thread's GLib main context (the default one, which GTK runs) until `done` (or `ms`

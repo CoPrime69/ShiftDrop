@@ -38,6 +38,7 @@ find_package(WebP CONFIG REQUIRED)
 find_package(libavif CONFIG REQUIRED)          # AVIF (formats/Avif.cpp, as on Windows)
 find_package(lunasvg CONFIG REQUIRED)          # SVG (formats/Svg.cpp, as on Windows)
 find_package(Fontconfig REQUIRED)              # the fonts SVG text is drawn with
+pkg_check_modules(ARCHIVE REQUIRED IMPORTED_TARGET libarchive>=3.6)   # archives, as on Windows (src/archive)
 pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)   # the Trash, for Undo (platform/linux/RecycleBin.cpp)
 
 set(SHIFTDROP_LINUX_OPTIONS -Wall -Wextra
@@ -81,6 +82,13 @@ add_library(shiftdrop_core STATIC
   src/WheelContents.cpp
   src/WheelDrawing.cpp
   src/archive/ArchiveFormats.cpp
+  src/archive/ArchiveModule.cpp
+  src/archive/ArchiveReader.cpp
+  src/archive/ArchiveSource.cpp
+  src/archive/ArchiveWriter.cpp
+  src/archive/Entries.cpp
+  src/archive/EntryPipe.cpp
+  src/archive/Sinks.cpp
   src/audiotools/AudioTools.cpp
   src/canvas/Geometry.cpp
   src/canvas/Regions.cpp
@@ -118,6 +126,8 @@ add_library(shiftdrop_core STATIC
   src/photo/Layout.cpp
   src/photo/TextBox.cpp
   src/redact/Pii.cpp
+  src/sandbox/SandboxSettings.cpp
+  src/sandbox/Worker.cpp
   src/sheets/Ods.cpp
   src/sheets/Workbook.cpp
   src/sheets/Xlsx.cpp
@@ -135,14 +145,18 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/app/StatusNotifier.cpp
   # The Linux versions of Windows files (named after them) and of src/platform/win/
   src/platform/linux/AccentColour.cpp
+  src/platform/linux/ArchiveWorker.cpp
   src/platform/linux/Bmp.cpp
   src/platform/linux/Clock.cpp
+  src/platform/linux/CodePages.cpp
   src/platform/linux/DesktopSettings.cpp
   src/platform/linux/DraggedFiles.cpp
+  src/platform/linux/EntryNames.cpp
   src/platform/linux/Errors.cpp
   src/platform/linux/Ffmpeg.cpp
   src/platform/linux/FileIo.cpp
   src/platform/linux/FileNames.cpp
+  src/platform/linux/Files.cpp
   src/platform/linux/FormatHooks.cpp
   src/platform/linux/FrameFiles.cpp
   src/platform/linux/Gif.cpp
@@ -165,6 +179,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/QuestionUi.cpp
   src/platform/linux/RecycleBin.cpp
   src/platform/linux/Resize.cpp
+  src/platform/linux/Seal.cpp
   src/platform/linux/SecureWipe.cpp
   src/platform/linux/SettingsPath.cpp
   src/platform/linux/Spawn.cpp
@@ -176,6 +191,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/Threads.cpp
   src/platform/linux/Tiff.cpp
   src/platform/linux/WebP.cpp
+  src/platform/linux/Worker.cpp
   src/platform/linux/Xdg.cpp
 )
 target_include_directories(shiftdrop_core PUBLIC src "${SHIFTDROP_GENERATED_DIR}")
@@ -199,7 +215,16 @@ target_link_libraries(shiftdrop_core PUBLIC
   lunasvg::lunasvg
   Fontconfig::Fontconfig
   PkgConfig::GIO
+  PkgConfig::ARCHIVE
 )
+
+# The sealed engine host: parses archives in a process that can open nothing and reach no network
+# (platform/linux/Seal.cpp). It lives in "engines" beside the program, with ffmpeg.
+add_executable(ShiftDropWorker src/platform/linux/WorkerExe.cpp)
+target_compile_options(ShiftDropWorker PRIVATE ${SHIFTDROP_LINUX_OPTIONS})
+target_link_libraries(ShiftDropWorker PRIVATE shiftdrop_core)
+target_link_options(ShiftDropWorker PRIVATE -Wl,--gc-sections -Wl,--as-needed)
+set_target_properties(ShiftDropWorker PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/engines")
 
 if(SHIFTDROP_TESTS)
   enable_testing()
@@ -209,6 +234,7 @@ if(SHIFTDROP_TESTS)
     tests/TestMain.cpp
     tests/AccentTests.cpp
     tests/AppCoreTests.cpp
+    tests/ArchiveTests.cpp
     tests/AskTests.cpp
     tests/FormatsTests.cpp
     tests/FramesTests.cpp
@@ -231,6 +257,7 @@ if(SHIFTDROP_TESTS)
     tests/PlatformTests.cpp   # the platform seams (src/platform), the same tests as on Windows
     # Linux's own cases where the rules differ (POSIX paths, the XDG folders, fewer feature modules);
     # Windows' are in tests/platform/win
+    tests/platform/linux/LinuxArchiveTests.cpp
     tests/platform/linux/LinuxCodecTests.cpp
     tests/platform/linux/LinuxDesktopTests.cpp
     tests/platform/linux/LinuxFfmpegTests.cpp
