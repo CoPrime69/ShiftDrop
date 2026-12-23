@@ -24,6 +24,8 @@ namespace sd::linuxapp
             bool startAtSignIn = false;
             bool fileManagerMenu = false;   // ShiftDrop is in the file manager's right-click menu
             bool shelf = false;             // the Float shelf is on
+            std::vector<std::wstring> ocrLanguages;   // the text recognition languages; none without Tesseract
+            int ocrChoice = 0;                        // 0 automatic, else 1 + the index in ocrLanguages
         };
         using FeaturesChange = std::function<void(const Features&)>;
         using PreferencesChange = std::function<void(const Preferences&)>;

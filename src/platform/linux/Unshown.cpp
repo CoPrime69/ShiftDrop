@@ -1,9 +1,6 @@
-// The Linux side of share/Share.h and ocr/OcrEngine.h: features of Windows itself that Linux doesn't
-// offer, so their slices are not on the wheel at all (rather than dimmed on every file). Share is
-// Windows' share sheet; text recognition is Windows.Media.Ocr, and Linux has none without a trained
-// model of its own (#96).
+// The Linux side of share/Share.h: Windows' share sheet, which Linux doesn't have, so its slice is not on the
+// wheel at all (rather than dimmed on every file).
 #include "PathUtil.h"
-#include "ocr/OcrEngine.h"
 #include "share/Share.h"
 
 namespace sd
@@ -44,14 +41,6 @@ namespace sd
         std::unique_ptr<IEngine> MakeShareEngine(const EngineServices&)
         {
             return std::make_unique<UnshownEngine>("share.");
-        }
-    }
-
-    namespace ocr
-    {
-        std::unique_ptr<IEngine> MakeOcrEngine(const EngineServices&)
-        {
-            return std::make_unique<UnshownEngine>("ocr.");
         }
     }
 }

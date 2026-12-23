@@ -151,6 +151,7 @@ add_library(shiftdrop_core STATIC
   src/metadata/MediaMetadata.cpp
   src/metadata/Metadata.cpp
   src/ocr/Ocr.cpp
+  src/ocr/OcrEngine.cpp
   src/ocr/TextLayer.cpp
   src/officebridge/LibreOffice.cpp
   src/officebridge/OfficeFiles.cpp
@@ -225,6 +226,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/ArchiveWorker.cpp
   src/platform/linux/Bmp.cpp
   src/platform/linux/CairoPainter.cpp
+  src/platform/linux/Clipboard.cpp
   src/platform/linux/Clock.cpp
   src/platform/linux/CodePages.cpp
   src/platform/linux/CompoundFile.cpp
@@ -280,6 +282,7 @@ add_library(shiftdrop_core STATIC
   src/platform/linux/StdioFile.cpp
   src/platform/linux/SvgFonts.cpp
   src/platform/linux/TempPath.cpp
+  src/platform/linux/Tesseract.cpp
   src/platform/linux/Text.cpp
   src/platform/linux/Threads.cpp
   src/platform/linux/Thumbnail.cpp
@@ -406,6 +409,7 @@ if(SHIFTDROP_TESTS)
     tests/FramesTests.cpp
     tests/HelperTests.cpp
     tests/HistoryTests.cpp
+    tests/OcrTests.cpp
     tests/OfficeTests.cpp
     tests/OutputPathTests.cpp
     tests/PipelineTests.cpp

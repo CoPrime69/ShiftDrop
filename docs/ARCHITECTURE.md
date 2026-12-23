@@ -128,6 +128,9 @@ declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Proce
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
   OS calls (`PathUtil`, `FileIo`, `FileMove`, `TempPath`, `Log`, `Hash`, `Ffmpeg`), named after them. CMake builds one side or
   the other, so shared files have no `#ifdef _WIN32`.
+- **Text recognition** on Linux is Tesseract, when the user has installed it and its language data
+  (`platform/linux/Tesseract.cpp`). It is looked for with `dlopen`, so ShiftDrop neither links it nor asks
+  for it, and Copy text and Searchable PDF are on the wheel only when it is there.
 - **Types only.** `platform/WinTypes.h` is `<windows.h>` on Windows. Elsewhere it has only the Win32
   types and error codes shared code names (`HRESULT`, `HWND`, `ERROR_ALREADY_EXISTS`...), with Windows'
   values, and nothing that imitates a Win32 function. `platform/DrawTypes.h` does the same for Direct2D's

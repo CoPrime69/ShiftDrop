@@ -1,4 +1,5 @@
 // The Settings window in GTK (SettingsWindow.h): Windows' SettingsWindow.cpp, card for card.
+#include "ocr/Ocr.h"
 #include "platform/linux/app/SettingsWindow.h"
 #include "platform/linux/app/FileManagerMenu.h"
 #include "Accent.h"
@@ -107,9 +108,9 @@ namespace sd::linuxapp
     {
         switch (item)
         {
-        // Not on Linux yet, or not for it: text recognition, browser drops, and updates, which the
-        // package manager does.
-        case Item::OcrLanguage: case Item::BrowserDrops:
+        case Item::OcrLanguage: return ocr::Available(nullptr);   // with Tesseract installed
+        // Not on Linux yet, or not for it: browser drops, and updates, which the package manager does.
+        case Item::BrowserDrops:
         case Item::UpdateMode: case Item::CheckUpdates: return false;
         default: return true;
         }
@@ -237,6 +238,20 @@ namespace sd::linuxapp
             return s;
         }
 
+        GtkWidget* DropDown(const std::vector<std::wstring>& names, int chosen, std::function<void(int)> pick)
+        {
+            GtkStringList* list = gtk_string_list_new(nullptr);
+            for (const auto& name : names)
+                gtk_string_list_append(list, N(name).c_str());
+            GtkWidget* d = gtk_drop_down_new(G_LIST_MODEL(list), nullptr);
+            gtk_drop_down_set_selected(GTK_DROP_DOWN(d), static_cast<guint>(chosen));
+            OnNotify(d, "notify::selected", [this, d, pick] {
+                if (!filling)
+                    pick(static_cast<int>(gtk_drop_down_get_selected(GTK_DROP_DOWN(d))));
+            });
+            return d;
+        }
+
         GtkWidget* CommandButton(Item item, UINT id)
         {
             GtkWidget* b = gtk_button_new_with_label(N(settings::Options(item)[0]).c_str());
@@ -259,6 +274,15 @@ namespace sd::linuxapp
                         command(IDM_START_WITH_WINDOWS);
                     }
                 })));
+                if (!state.ocrLanguages.empty())
+                {
+                    std::vector<std::wstring> languages{ L"Automatic" };
+                    languages.insert(languages.end(), state.ocrLanguages.begin(), state.ocrLanguages.end());
+                    add(Card(Item::OcrLanguage, DropDown(languages, state.ocrChoice, [this](int i) {
+                        state.ocrChoice = i;
+                        command(IDM_OCR_BASE + static_cast<UINT>(i));
+                    })));
+                }
                 add(Card(Item::FloatShelf, shelfSwitch = Switch(state.shelf, [this](bool on) {
                     if (on != state.shelf)
                         command(IDM_SHOW_SHELF);   // ShowShelf says when it is

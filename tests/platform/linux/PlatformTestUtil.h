@@ -6,11 +6,14 @@
 // (TempDir, ReadAll).
 #include "FileIo.h"
 #include "PathUtil.h"
+#include "Utf.h"
 #include "formats/Pixels.h"
+#include "pdf/Bitmap.h"
 #include "platform/WinTypes.h"
 #include "platform/linux/ImageCodecs.h"
 #include "sandbox/SandboxSettings.h"
 
+#include <cairo.h>
 #include <gtest/gtest.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -256,6 +259,42 @@ namespace sd::test
         if (FAILED(hr))
             return ::testing::AssertionSuccess();
         return ::testing::AssertionFailure() << "Expected: " << expression << " fails.\n  Actual: 0x" << std::hex << static_cast<uint32_t>(hr);
+    }
+
+    // The text shared code last put on the clipboard. The tests have no display, so it goes here (LinuxTestMain.cpp
+    // installs this), with Windows' line ends, as the shared tests read it.
+    inline std::string& TestClipboard()
+    {
+        static std::string text;
+        return text;
+    }
+    inline std::wstring ReadClipboard()
+    {
+        std::wstring out;
+        for (const wchar_t c : Widen(TestClipboard()))
+            out += c == L'\n' ? std::wstring(L"\r\n") : std::wstring(1, c);
+        return out;
+    }
+
+    // A white bitmap with black text, for the real recogniser.
+    inline pdf::Bitmap TextBitmap(const wchar_t* text, int width, int height, int fontPx)
+    {
+        pdf::Bitmap b;
+        b.width = static_cast<uint32_t>(width);
+        b.height = static_cast<uint32_t>(height);
+        b.bgra.assign(static_cast<size_t>(width) * height * 4, 255);
+        cairo_surface_t* surface = cairo_image_surface_create_for_data(b.bgra.data(), CAIRO_FORMAT_RGB24, width, height, width * 4);
+        cairo_t* cr = cairo_create(surface);
+        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+        cairo_set_font_size(cr, fontPx);
+        cairo_move_to(cr, fontPx, 2 * fontPx);
+        cairo_show_text(cr, Narrow(text).c_str());
+        cairo_destroy(cr);
+        cairo_surface_finish(surface);
+        cairo_surface_destroy(surface);
+        for (size_t i = 3; i < b.bgra.size(); i += 4)
+            b.bgra[i] = 255;
+        return b;
     }
 }
 

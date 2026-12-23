@@ -477,7 +477,9 @@ the reason.
 `build/linux-gcc/shiftdrop` runs the app from the build folder. The desktop shows its notifications
 and icon only once its desktop entry is installed: `sudo cmake --install build/linux-gcc` puts the
 program, the entry, its AppStream entry and the icon under `/usr/local`. The tray, shortcut and
-desktop-settings tests start a D-Bus of their own with `dbus-daemon`, and skip without it. One test makes a PDF with LibreOffice, and skips when it isn't installed
+desktop-settings tests start a D-Bus of their own with `dbus-daemon`, and skip without it. One test reads a picture with
+Tesseract, and skips when it or its language data isn't installed (`sudo dnf install tesseract
+tesseract-langpack-eng`). One test makes a PDF with LibreOffice, and skips when it isn't installed
 (`sudo dnf install libreoffice-writer`).
 
 The Linux presets show only on Linux; `linux-ci` is CI's (Release, every compile through sccache).

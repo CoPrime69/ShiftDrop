@@ -1,5 +1,8 @@
 // What TestMain.cpp needs on Linux, and a home of the test program's own.
+#include "TestUtil.h"
+#include "platform/linux/ClipboardWriter.h"
 #include "platform/linux/Pdfium.h"
+#include "platform/linux/Tesseract.h"
 #include "sandbox/Worker.h"
 
 #include <unistd.h>
@@ -19,6 +22,11 @@ namespace sd::test
         if (const auto args = sandbox::WorkerArgs(); !args.empty())
             return args[0] == L"probe" ? Probe(args) : sandbox::WorkerMain(args);
         sd::pdf::InstallPdfium();   // as the app does
+        ocr::InstallTesseract();
+        linuxapp::InstallClipboard([](const std::string& text) {
+            TestClipboard() = text;
+            return true;
+        });
         return -1;
     }
 }

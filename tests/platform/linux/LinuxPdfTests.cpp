@@ -6,6 +6,7 @@
 #include "PathUtil.h"
 #include "PdfTestUtil.h"
 #include "PipelineRunner.h"
+#include "ocr/Ocr.h"
 #include "pdf/ImagePdf.h"
 #include "pdf/PageRenderer.h"
 #include "docs/PdfPrint.h"
@@ -151,9 +152,9 @@ TEST(LinuxPdf, WhatLinuxCantDoYetIsDimmedOrNotShown)
     {
         EXPECT_EQ(why, L"PDFium, which draws PDF pages, is not available");
     }
-    // Text recognition and Windows' share sheet are not on the wheel at all.
-    EXPECT_FALSE(runner.Applies(recipes.Get("ocr-copy-text"), source));
-    EXPECT_FALSE(runner.Applies(recipes.Get("ocr-searchable-pdf"), source));
+    // Text recognition is on the wheel with Tesseract installed, and Windows' share sheet not at all.
+    EXPECT_EQ(runner.Applies(recipes.Get("ocr-copy-text"), source), ocr::Available(nullptr));
+    EXPECT_EQ(runner.Applies(recipes.Get("ocr-searchable-pdf"), source), ocr::Available(nullptr));
     EXPECT_FALSE(runner.Applies(recipes.Get("share"), source));
     // Pages and Edit are windows Linux doesn't have yet: their slices are dimmed.
     for (const char* id : { "pdf-organize", "pdf-edit" })

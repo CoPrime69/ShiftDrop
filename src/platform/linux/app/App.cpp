@@ -32,7 +32,10 @@
 #include "platform/linux/app/Terminal.h"
 #include "platform/linux/app/WheelWindow.h"
 #include "platform/linux/DesktopSettings.h"
+#include "ocr/Ocr.h"
+#include "platform/linux/ClipboardWriter.h"
 #include "platform/linux/Pdfium.h"
+#include "platform/linux/Tesseract.h"
 #include "platform/linux/app/InspectorWindow.h"
 #include "inspect/InspectModule.h"
 #include "resource.h"
@@ -40,7 +43,9 @@
 #include <gtk/gtk.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -55,6 +60,10 @@ namespace sd::linuxapp
         constexpr guint kProgressWaitMs = 1500;
         // The job's notification: its progress, then what came of it in the same place.
         constexpr char kJobNotice[] = "job";
+        // Text that is read and waits for a click, and that click's action.
+        constexpr char kTextNotice[] = "text", kCopyTextAction[] = "copy-text";
+        // How long the desktop has to say that it doesn't take what was put on the clipboard.
+        constexpr guint kClipboardAnswerMs = 250;
 
         // The tray menu's platform words (TrayWords): Linux has no Shift-drag, and starts at sign-in.
         TrayWords LinuxWords()
@@ -153,6 +162,9 @@ namespace sd::linuxapp
             log::Info(L"codecs: {}", m_codecs->Summary());
             if (!pdf::InstallPdfium())
                 log::Info(L"pdf: no PDFium in this build; pages aren't drawn");
+            ocr::InstallTesseract();
+            ocr::LoadLanguageChoice();
+            InstallClipboard([this](const std::string& text) { return CopyFromWorker(text); });
             // The Inspect slice's window (inspect/InspectModule.h).
             inspect::SetWindowOpener(+[](HWND, const std::vector<std::wstring>& files, std::shared_ptr<const FfmpegEngine> ffmpeg) {
                 OpenInspector(files, std::move(ffmpeg));
@@ -313,7 +325,8 @@ namespace sd::linuxapp
 
         void ShowSettings()
         {
-            m_settingsWindow->Show(BuildSettingsTree(), { m_features, m_preferences, m_appearance, StartChoice(), FileManagerMenu::OfThisUser().On(), m_shelf->IsOn() });
+            m_ocrLanguages = ocr::ListLanguages(IDM_OCR_LAST - IDM_OCR_BASE);
+            m_settingsWindow->Show(BuildSettingsTree(), { m_features, m_preferences, m_appearance, StartChoice(), FileManagerMenu::OfThisUser().On(), m_shelf->IsOn(), m_ocrLanguages.names, m_ocrLanguages.chosen });
         }
         void ChangeFeatures(const Features& features)
         {
@@ -501,6 +514,19 @@ namespace sd::linuxapp
             m_cancelJob = {};
             const auto outputs = actions.files ? m_carried : std::vector<std::wstring>();
             m_result = { title, subtitle, outputs };
+            if (std::exchange(m_textRefused, false))
+            {
+                // Read, but not on the clipboard yet: a click on this notification lets the app come to the front.
+                m_fromWheel = false;
+                m_shownHere = true;
+                m_jobPanel->Close();
+                g_application_withdraw_notification(G_APPLICATION(m_app), kJobNotice);
+                const std::string copy = std::string("app.") + kCopyTextAction;
+                GNotification* n = MakeNotification({ "Text ready to copy", "Another window was in front when it was read. Press Copy to put it on the clipboard.", copy, {}, { { "Copy", copy, {} } } });
+                g_application_send_notification(G_APPLICATION(m_app), kTextNotice, n);
+                g_object_unref(n);
+                return;
+            }
             m_result.failed = outcome == Outcome::Failure;
             m_shownHere = !(std::exchange(m_fromWheel, false) || m_jobPanel->InSight());
             if (m_shownHere)
@@ -512,6 +538,86 @@ namespace sd::linuxapp
             g_application_withdraw_notification(G_APPLICATION(m_app), kJobNotice);   // its progress, from before
             m_jobPanel->ShowResult(outcome, title, subtitle, std::move(actions), outputs, m_appearance, m_preferences.panelSize, m_dark);
         }
+
+        // ---- Copy text ----------------------------------------------------------------------------------
+
+        // Its result, on its worker: the clipboard is the app's thread's, so it is asked and waited for. Not for
+        // long: an app that is quitting waits for its workers and answers nobody.
+        bool CopyFromWorker(const std::string& text)
+        {
+            struct Copy
+            {
+                App* app;
+                std::string text;
+                std::promise<bool> done;
+            };
+            using Shared = std::shared_ptr<Copy>;
+            const auto copy = std::make_shared<Copy>(Copy{ this, text, {} });
+            auto done = copy->done.get_future();
+            const auto drop = +[](gpointer data) { delete static_cast<Shared*>(data); };
+            g_main_context_invoke_full(nullptr, G_PRIORITY_DEFAULT, +[](gpointer data) {
+                const Shared& c = *static_cast<Shared*>(data);
+                gdk_clipboard_set_text(c->app->Clipboard(), c->text.c_str());
+                // The desktop has the last word: GNOME takes it only from the app in front, and says so by taking it
+                // away again.
+                g_timeout_add_full(G_PRIORITY_DEFAULT, kClipboardAnswerMs, +[](gpointer later) {
+                    const Shared& c = *static_cast<Shared*>(later);
+                    if (!gdk_clipboard_is_local(c->app->Clipboard()))
+                    {
+                        log::Info(L"clipboard: the desktop didn't take the text; asking for a click");
+                        c->app->m_text = c->text;
+                        c->app->m_textRefused = true;   // ShowResult says so in place of "Copied"
+                    }
+                    c->done.set_value(true);
+                    return G_SOURCE_REMOVE;
+                }, new Shared(c), +[](gpointer later) { delete static_cast<Shared*>(later); });
+                return G_SOURCE_REMOVE;
+            }, new Shared(copy), drop);
+            return done.wait_for(std::chrono::seconds(3)) == std::future_status::ready && done.get();
+        }
+        GdkClipboard* Clipboard() const { return gdk_display_get_clipboard(gdk_display_get_default()); }
+
+        // The notification's Copy: a small window comes to the front with the click's permission, copies, and goes.
+        // Where the desktop doesn't let it, it stays with a button that does the same.
+        void CopyWaitingText()
+        {
+            if (m_text.empty())
+                return;
+            GtkWindow* window = GTK_WINDOW(gtk_application_window_new(m_app));
+            gtk_window_set_title(window, Narrow(SD_NAME).c_str());
+            gtk_window_set_resizable(window, FALSE);
+            GtkWidget* button = gtk_button_new_with_label("Copy the text");
+            for (const auto margin : { &gtk_widget_set_margin_start, &gtk_widget_set_margin_end, &gtk_widget_set_margin_top, &gtk_widget_set_margin_bottom })
+                margin(button, 24);
+            gtk_window_set_child(window, button);
+            g_signal_connect_swapped(button, "clicked", G_CALLBACK(+[](App* self) { self->CopyNow(); }), this);
+            g_signal_connect(window, "notify::is-active", G_CALLBACK(+[](GtkWindow* w, GParamSpec*, App* self) {
+                if (gtk_window_is_active(w))
+                    self->CopyNow();
+            }), this);
+            if (m_copyWindow)
+                gtk_window_destroy(m_copyWindow);
+            m_copyWindow = window;
+            g_object_add_weak_pointer(G_OBJECT(window), reinterpret_cast<gpointer*>(&m_copyWindow));
+            gtk_window_present(window);
+        }
+        void CopyNow()
+        {
+            gdk_clipboard_set_text(Clipboard(), m_text.c_str());
+            if (m_copyWait)
+                g_source_remove(m_copyWait);
+            m_copyWait = g_timeout_add_once(kClipboardAnswerMs, +[](gpointer data) {
+                auto* self = static_cast<App*>(data);
+                self->m_copyWait = 0;
+                if (!gdk_clipboard_is_local(self->Clipboard()))
+                    return;   // the button is there still
+                log::Info(L"clipboard: text copied after a click");
+                self->m_text.clear();
+                if (self->m_copyWindow)
+                    gtk_window_destroy(self->m_copyWindow);
+            }, this);
+        }
+
         void CancelJob()
         {
             if (m_cancelJob)
@@ -543,6 +649,7 @@ namespace sd::linuxapp
                 self->Reveal(wide);
             });
             add(kOpenAction, G_VARIANT_TYPE_STRING, [](App*, GVariant* value) { OpenInDefaultApp(Widen(g_variant_get_string(value, nullptr))); });
+            add(kCopyTextAction, G_VARIANT_TYPE_STRING_ARRAY, [](App* self, GVariant*) { self->CopyWaitingText(); });
             add("cancel", nullptr, [](App* self, GVariant*) { self->CancelJob(); });
             add("history", nullptr, [](App* self, GVariant*) { self->OnCommand(IDM_HISTORY); });
             add("settings", nullptr, [](App* self, GVariant*) { self->OnCommand(IDM_SETTINGS); });
@@ -630,6 +737,8 @@ namespace sd::linuxapp
                     g_cancellable_cancel(m_picking);   // what waits for it goes on, so the app can end
                 if (m_trayWait)
                     g_source_remove(std::exchange(m_trayWait, 0));
+                if (m_copyWait)
+                    g_source_remove(std::exchange(m_copyWait, 0));
                 if (std::exchange(m_held, false))
                     g_application_release(G_APPLICATION(m_app));
                 CloseEditors();
@@ -677,6 +786,12 @@ namespace sd::linuxapp
                 m_shelf->SwitchOn(!m_shelf->IsOn());   // ticked: on screen
                 break;
             default:
+                if (id >= IDM_OCR_BASE && id <= IDM_OCR_LAST)
+                {
+                    ocr::ChooseLanguage(m_ocrLanguages, id - IDM_OCR_BASE);   // from the list the menu or Settings showed
+                    RefreshTray();
+                    break;
+                }
                 log::Info(L"tray: command {} is not on Linux yet", id);
                 break;
             }
@@ -689,6 +804,14 @@ namespace sd::linuxapp
             TrayExtras extras;
             extras.shelf = m_shelf != nullptr;
             extras.shelfOn = m_shelf && m_shelf->IsOn();
+            // A text-recognition language choice, only when there is more than one to pick from.
+            m_ocrLanguages = ocr::ListLanguages(IDM_OCR_LAST - IDM_OCR_BASE);
+            if (m_ocrLanguages.names.size() > 1)
+            {
+                TrayChoice choice{ L"Text recognition language", IDM_OCR_BASE, { L"Automatic" }, m_ocrLanguages.chosen };
+                choice.items.insert(choice.items.end(), m_ocrLanguages.names.begin(), m_ocrLanguages.names.end());
+                extras.choices.push_back(std::move(choice));
+            }
             m_tray->SetMenu(BuildTrayMenu(StartChoice(), m_appearance, extras, LinuxWords()));
         }
 
@@ -780,6 +903,11 @@ namespace sd::linuxapp
         bool m_begun = false;     // Begin() ran
         bool m_held = false;      // ... and the app runs until Quit releases it
         guint m_trayWait = 0;
+        std::string m_text;                 // Copy text's, while it waits for a click
+        bool m_textRefused = false;         // the job that is ending couldn't put its text on the clipboard
+        GtkWindow* m_copyWindow = nullptr;
+        guint m_copyWait = 0;
+        ocr::LanguageList m_ocrLanguages;   // as the tray menu or Settings last listed them
         Appearance m_appearance;
         bool m_dark = false;
         std::unique_ptr<WheelWindow> m_wheel;
