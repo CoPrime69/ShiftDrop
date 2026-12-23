@@ -68,7 +68,7 @@ namespace
             look.folder = path.ends_with(L"folder");
             look.size = 2048;
             if (path.ends_with(L".png"))
-                look.pixels = { std::vector<uint32_t>(px * px, 0xFF00FF00u), px, px };
+                look.pixels = { std::vector<uint32_t>(size_t{ px } * px, 0xFF00FF00u), px, px };
             return look;
         }
         bool IsGone(const std::wstring& path) const override { return gone.contains(path); }
