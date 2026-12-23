@@ -111,3 +111,18 @@ TEST(TrayMenu, WhatFeaturesAdd)
     extras.choices[0].checked = -1;
     EXPECT_EQ(Checked(Find(BuildTrayMenu(false, Appearance{}, extras), L"Text recognition language")), -1);
 }
+
+// Another platform says it its own way: the hint and the start-up entry, nothing else.
+TEST(TrayMenu, ThePlatformsOwnWords)
+{
+    TrayWords words;
+    words.hint = L"ShiftDrop: open files with it";
+    words.startup = L"Start at sign-in";
+    const auto menu = BuildTrayMenu(true, Appearance{}, TrayExtras{}, words);
+    EXPECT_EQ(menu.front().text, L"ShiftDrop: open files with it");
+    EXPECT_FALSE(menu.front().enabled);
+    const auto& startup = Find(menu, L"Start at sign-in");
+    EXPECT_EQ(startup.id, static_cast<UINT>(IDM_START_WITH_WINDOWS));
+    EXPECT_TRUE(startup.checked);
+    EXPECT_EQ(Texts(menu).size(), Texts(BuildTrayMenu(true, Appearance{}, TrayExtras{})).size());
+}

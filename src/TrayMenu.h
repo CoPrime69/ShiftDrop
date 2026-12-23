@@ -1,4 +1,5 @@
 #pragma once
+#include "Brand.h"
 #include "Settings.h"
 #include "platform/WinTypes.h"
 
@@ -55,6 +56,14 @@ namespace sd
         std::vector<TrayMenuItem> children;
     };
 
+    // The two entries that name the platform, in Windows' words; another platform gives its own.
+    struct TrayWords
+    {
+        std::wstring hint = L"" SD_NAME L": drag a file, press Shift, scroll for sections";   // the first line, greyed
+        std::wstring startup = L"Start with Windows";
+    };
+
     // The tray menu, for whether ShiftDrop starts with Windows, the wheel's look and what features add.
-    std::vector<TrayMenuItem> BuildTrayMenu(bool startWithWindows, const Appearance& appearance, const TrayExtras& extras);
+    std::vector<TrayMenuItem> BuildTrayMenu(bool startWithWindows, const Appearance& appearance, const TrayExtras& extras,
+                                            const TrayWords& words = {});
 }

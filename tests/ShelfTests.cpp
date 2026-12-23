@@ -617,3 +617,16 @@ TEST(Shelf, WhatGoesOnTheClipboardAsAPictureToo)
     EXPECT_TRUE(IsClipboardImage(L"x.gif"));
     EXPECT_FALSE(IsClipboardImage(L"x.mp4"));
 }
+
+// ---- The Float slice -------------------------------------------------------------------------------
+
+TEST(Shelf, FloatIsAFileActionOnTheAltWheel)
+{
+    TempDir dir;
+    Recipes recipes(dir);
+    const auto& f = recipes.Get("float");
+    EXPECT_EQ(f.ring, "files");
+    EXPECT_TRUE(f.IsFileAction());
+    EXPECT_EQ(f.icon, 0xE718);
+    EXPECT_NE(recipes.registry.Find("file.float"), nullptr);
+}

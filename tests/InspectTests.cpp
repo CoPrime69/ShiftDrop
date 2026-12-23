@@ -5,6 +5,7 @@
 #include "inspect/InspectModule.h"
 #include "inspect/Metadata.h"
 #include "inspect/MetadataReader.h"
+#include "inspect/PropertyText.h"
 #include "inspect/ProbeReport.h"
 
 #include <propvarutil.h>

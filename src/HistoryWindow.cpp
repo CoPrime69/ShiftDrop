@@ -10,7 +10,6 @@
 #include <windowsx.h>
 
 #include <algorithm>
-#include <format>
 
 namespace sd
 {
@@ -30,19 +29,6 @@ namespace sd
         constexpr int kMargin = 24, kGap = 8, kControlH = 32, kActionW = 200, kWhenW = 150, kRowH = 58;
         constexpr wchar_t kGlyphUndo = 0xE7A7, kGlyphFolder = 0xE8B7, kGlyphFile = 0xE8A5, kGlyphError = 0xE783, kGlyphDelete = 0xE74D;
 
-        // The When filter, in history::Period order.
-        constexpr const wchar_t* kPeriods[] = { L"Any time", L"Today", L"Last 7 days" };
-
-        // A row's second line: the action and how many files.
-        std::wstring Detail(const RunRecord& run)
-        {
-            if (run.items <= 1)
-                return run.recipeLabel;
-            if (run.done < run.items)
-                return std::format(L"{} \u00B7 {} of {} files", run.recipeLabel, run.done, run.items);
-            return std::format(L"{} \u00B7 {} files", run.recipeLabel, run.items);
-        }
-
         int Selection(HWND combo)
         {
             return static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0));
@@ -59,7 +45,7 @@ namespace sd
 
     void HistoryWindow::Show()
     {
-        if (!m_hwnd && !Create(L"" SD_NAME L" history"))
+        if (!m_hwnd && !Create(history::kWindowTitle))
             return;
         Refresh();
         Present(m_list);   // allowed in front: we are handling the user's tray-menu click
@@ -73,7 +59,7 @@ namespace sd
         Describe(m_search, L"Search files and actions");
         m_action = DropDown(kIdAction, std::span<const std::wstring>{}, Surface::Window);
         Describe(m_action, L"Action", L"Show the runs of one action");
-        const std::wstring periods[] = { kPeriods[0], kPeriods[1], kPeriods[2] };
+        const std::wstring periods[] = { history::kPeriodNames[0], history::kPeriodNames[1], history::kPeriodNames[2] };
         m_when = DropDown(kIdWhen, periods, Surface::Window);
         Describe(m_when, L"When", L"Show the runs of today or the last 7 days");
         SendMessageW(m_when, CB_SETCURSEL, 0, 0);
@@ -164,7 +150,7 @@ namespace sd
         const float right = r.right - 16, textRight = right - std::max(whenW, pillW) - 16;
         kit.DrawText(history::FilesText(run), kit.TextFormat(ControlKit::kNavText, DWRITE_FONT_WEIGHT_SEMI_BOLD), D2D1::RectF(r.left + 62, cy - 20, textRight, cy),
                      muted ? c.textDim : c.text);
-        kit.DrawText(Detail(run), kit.TextFormat(ControlKit::kSmallText), D2D1::RectF(r.left + 62, cy + 1, textRight, cy + 19), c.textDim);
+        kit.DrawText(history::DetailText(run), kit.TextFormat(ControlKit::kSmallText), D2D1::RectF(r.left + 62, cy + 1, textRight, cy + 19), c.textDim);
         kit.DrawText(when, kit.TextFormat(ControlKit::kSmallText, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_ALIGNMENT_TRAILING),
                      D2D1::RectF(right - whenW, cy - 20, right, cy), c.textDim);
         if (pill)
@@ -185,14 +171,10 @@ namespace sd
     {
         const int picked = Selection(m_action);
         const std::wstring keep = picked > 0 && static_cast<size_t>(picked) <= m_actions.size() ? m_actions[static_cast<size_t>(picked) - 1] : L"";
-        m_actions = history::Actions(m_runs);
-        // An action picked before keeps its place in the list while the filter is on it, even once
-        // no run of it is left (after Clear history): the filter then shows nothing, as it says.
-        if (!keep.empty() && std::find(m_actions.begin(), m_actions.end(), keep) == m_actions.end())
-            m_actions.push_back(keep);
+        m_actions = history::ActionChoices(m_runs, keep);
         m_filling = true;
         SendMessageW(m_action, CB_RESETCONTENT, 0, 0);
-        SendMessageW(m_action, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"All actions"));
+        SendMessageW(m_action, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(history::kAllActions));
         int select = 0;
         for (size_t i = 0; i < m_actions.size(); ++i)
         {
@@ -261,14 +243,7 @@ namespace sd
         SendMessageW(m_list, WM_SETREDRAW, TRUE, 0);
         InvalidateRect(m_list, nullptr, TRUE);
 
-        std::wstring status;
-        if (m_runs.empty())
-            status = L"Nothing here yet: every file job shows up here.";
-        else if (m_shown.empty())
-            status = L"No run matches the search and filters.";
-        else if (m_shown.size() < m_runs.size())
-            status = std::format(L"{} of {} runs", m_shown.size(), m_runs.size());
-        SetWindowTextW(m_status, status.c_str());
+        SetWindowTextW(m_status, history::StatusText(m_shown.size(), m_runs.size()).c_str());
         UpdateButtons();
     }
 
@@ -313,20 +288,10 @@ namespace sd
         if (!run || !m_reveal)
             return;
         // Outputs that still exist; for undone or failed runs, the sources instead.
-        std::vector<std::wstring> outputs, sources;
-        for (const auto& item : m_history->Items(run->id))
-        {
-            if (item.status == status::Done && !item.output.empty() && PathExists(item.output))
-                outputs.push_back(item.output);
-            else if (PathExists(item.source))
-                sources.push_back(item.source);
-        }
-        if (!outputs.empty())
-            m_reveal(outputs);
-        else if (!sources.empty())
-            m_reveal(sources);
+        if (const auto files = history::FilesToShow(m_history->Items(run->id), &PathExists); !files.empty())
+            m_reveal(files);
         else
-            SetWindowTextW(m_status, L"Those files are no longer there.");
+            SetWindowTextW(m_status, history::kNoFilesText);
     }
 
     void HistoryWindow::OnClear()
@@ -334,18 +299,15 @@ namespace sd
         if (!m_history || m_runs.empty())
             return;
         ask::Question q;
-        q.title = L"" SD_NAME L" history";
-        q.heading = L"Clear history?";
-        q.text = L"Only the list is cleared: files " SD_NAME L" made stay where they are and nothing is deleted. "
-                 L"Cleared runs can no longer be undone from History.";
-        q.choices = { { 1, L"Clear history", L"Remove every finished run from this list" } };
+        q.title = history::kWindowTitle;
+        q.heading = history::kClearHeading;
+        q.text = history::kClearText;
+        q.choices = { { 1, history::kClearChoice, history::kClearChoiceNote } };
         if (ask::ChooseNow(m_hwnd, q) != 1)   // modal over the window
             return;
         const int cleared = m_history->Clear();
         Refresh();
-        const auto message = cleared == 1 ? std::wstring(L"Cleared 1 run. No file was changed.")
-                                          : std::format(L"Cleared {} runs. No file was changed.", cleared);
-        SetWindowTextW(m_status, message.c_str());
+        SetWindowTextW(m_status, history::ClearedText(cleared).c_str());
         SetFocus(m_search);   // the buttons went grey; keep the focus somewhere that works
     }
 

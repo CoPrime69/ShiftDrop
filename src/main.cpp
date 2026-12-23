@@ -803,58 +803,6 @@ namespace sd
                 m_island->SetPanelSize(m_preferences.panelSize);
         }
 
-        // Every slice, by section and by the kind of file it is for, for the Settings window.
-        SettingsTree BuildSettingsTree() const
-        {
-            SettingsTree tree;
-            struct Kind
-            {
-                const wchar_t* title;
-                const wchar_t* sample;   // a name its slices apply to (by extension; the file need not exist)
-            };
-            static constexpr Kind kKinds[] = {
-                { L"Photos", L"x.jpg" },          { L"Video", L"x.mp4" },          { L"Audio", L"x.mp3" },
-                { L"PDF", L"x.pdf" },             { L"Documents", L"x.docx" },     { L"Spreadsheets", L"x.xlsx" },
-                { L"Subtitles", L"x.srt" },       { L"Archives", L"x.zip" },
-            };
-            for (int i = 0; i < kRingCount; ++i)
-            {
-                const auto ring = static_cast<Ring>(i);
-                SettingsTree::Section section{ ring, RingTitle(ring), {} };
-                std::vector<SettingsTree::Group> groups;
-                const auto groupFor = [&](const std::wstring& title) -> SettingsTree::Group& {
-                    for (auto& g : groups)
-                        if (g.title == title)
-                            return g;
-                    return groups.emplace_back(SettingsTree::Group{ title, {} });
-                };
-                for (const auto& recipe : m_recipes.All())
-                {
-                    if (recipe.ring != RingId(ring))
-                        continue;
-                    std::vector<bool> applies;
-                    for (const auto& k : kKinds)
-                        applies.push_back(m_runner->Applies(recipe, k.sample));
-                    std::wstring title = L"Other";
-                    if (recipe.IsFileAction() || std::all_of(applies.begin(), applies.begin() + 4, [](bool b) { return b; }))
-                        title = L"Any file";
-                    else if (applies[1] && applies[2])
-                        title = L"Video and audio";
-                    else
-                        for (size_t k = 0; k < applies.size(); ++k)
-                            if (applies[k])
-                            {
-                                title = kKinds[k].title;
-                                break;
-                            }
-                    groupFor(title).slices.push_back(SettingsTree::Slice{ recipe.id, recipe.label, recipe.description, SliceLook(recipe).icon });
-                }
-                section.groups = std::move(groups);
-                tree.sections.push_back(std::move(section));
-            }
-            return tree;
-        }
-
         // What the Settings window opens on: the slices, the preferences and what the tray menu offers.
         SettingsState SettingsSnapshot()
         {

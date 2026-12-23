@@ -71,24 +71,6 @@ namespace sd::canvas
         }
     }
 
-    bool Raster::Allocate(UINT w, UINT h)
-    {
-        const uint64_t bytes = uint64_t{ w } * h * 4;
-        if (w == 0 || h == 0 || bytes > (uint64_t{ 1 } << 32))
-            return false;
-        try
-        {
-            px.assign(static_cast<size_t>(bytes), 0);
-        }
-        catch (const std::bad_alloc&)
-        {
-            return false;
-        }
-        width = w;
-        height = h;
-        return true;
-    }
-
     HRESULT LoadRaster(const std::wstring& path, Raster& out, std::wstring& error, UINT maxEdge, uint64_t maxPixels)
     {
         out = {};
@@ -163,24 +145,6 @@ namespace sd::canvas
             return Fail(error, L"decode", hr);
         }
         return S_OK;
-    }
-
-    const ImageFormatInfo& EditedFormatFor(const std::wstring& ext)
-    {
-        if (const auto* kept = KeptFormatOf(ext))   // HEIC: HEIC with Windows' HEIF encoder, else JPEG
-            return *kept;
-        static const wchar_t* const kCamera[] = { L".heic", L".heif", L".hif", L".avif", L".jxr", L".wdp", L".hdp", L".jxl", L".dng",
-                                                  L".cr2", L".cr3", L".nef", L".arw", L".orf", L".rw2", L".raf", L".srw", L".pef" };
-        for (const wchar_t* c : kCamera)
-            if (ext == c)
-                return *FindImageFormat("jpg");
-        return *FindImageFormat("png");
-    }
-
-    int EditedQuality(const ImageFormatInfo& format)
-    {
-        const std::string_view id(format.id);
-        return id == "jpg" ? 92 : id == "webp" ? 90 : id == "avif" ? 80 : 100;
     }
 
     HRESULT SaveRaster(const Raster& image, const ImageFormatInfo& format, int quality, IStream* out, std::wstring& error)
@@ -332,20 +296,4 @@ namespace sd::canvas
         return S_OK;
     }
 
-    HRESULT SaveEdited(const Raster& image, const std::wstring& source, const std::wstring& target, std::wstring& error, const ImageFormatInfo** format)
-    {
-        const auto& edited = EditedFormatFor(LowerExtension(source));
-        if (format)
-            *format = &edited;
-        return SaveRasterToFile(image, edited, EditedQuality(edited), target, error);
-    }
-
-    HRESULT EncodeEdited(const Raster& image, const std::wstring& source, std::vector<uint8_t>& bytes, std::wstring& error,
-                         const ImageFormatInfo** format)
-    {
-        const auto& edited = EditedFormatFor(LowerExtension(source));
-        if (format)
-            *format = &edited;
-        return EncodeRaster(image, edited, EditedQuality(edited), bytes, error);
-    }
 }

@@ -349,8 +349,10 @@ TEST(ShareSafe, RemoveMetadataIsVerifiedAndReported)
     EXPECT_TRUE(check.opens);
     // WIC's own metadata readers see nothing personal either (where WIC exposes JPEG metadata).
     if (!WicMetadataPaths(source).empty())
+    {
         for (const auto& path : WicMetadataPaths(r.output))
             EXPECT_FALSE(IsPersonalWicPath(path)) << Narrow(path);
+    }
 
     // A clean file: nothing to do, said plainly.
     const auto again = f.Run(recipe, r.output);

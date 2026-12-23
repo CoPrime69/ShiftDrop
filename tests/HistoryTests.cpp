@@ -242,6 +242,64 @@ TEST(History, RowsSayTheFileAndWhen)
     EXPECT_EQ(t.hour, 10);
 }
 
+// The window's own lines, the same on every platform: a row's detail, the Action filter's choices,
+// the status line and what Show files shows.
+TEST(History, TheWindowSaysWhatItShows)
+{
+    RunRecord run;
+    run.recipeLabel = L"Convert to PNG";
+    run.items = 1;
+    run.done = 1;
+    EXPECT_EQ(history::DetailText(run), L"Convert to PNG");
+    run.items = 3;
+    run.done = 3;
+    EXPECT_EQ(history::DetailText(run), L"Convert to PNG \u00B7 3 files");
+    run.done = 2;
+    EXPECT_EQ(history::DetailText(run), L"Convert to PNG \u00B7 2 of 3 files");
+
+    std::vector<RunRecord> runs(2);
+    runs[0].recipeLabel = L"Reduce size";
+    runs[1].recipeLabel = L"Convert to PNG";
+    EXPECT_EQ(history::ActionChoices(runs, L""), (std::vector<std::wstring>{ L"Convert to PNG", L"Reduce size" }));
+    EXPECT_EQ(history::ActionChoices(runs, L"Reduce size"), (std::vector<std::wstring>{ L"Convert to PNG", L"Reduce size" }));
+    // Picked, then cleared: it stays, last, so the filter keeps its place.
+    EXPECT_EQ(history::ActionChoices({}, L"Reduce size"), std::vector<std::wstring>{ L"Reduce size" });
+
+    EXPECT_EQ(history::StatusText(0, 0), L"Nothing here yet: every file job shows up here.");
+    EXPECT_EQ(history::StatusText(0, 5), L"No run matches the search and filters.");
+    EXPECT_EQ(history::StatusText(2, 5), L"2 of 5 runs");
+    EXPECT_EQ(history::StatusText(5, 5), L"");
+    EXPECT_EQ(history::ClearedText(1), L"Cleared 1 run. No file was changed.");
+    EXPECT_EQ(history::ClearedText(3), L"Cleared 3 runs. No file was changed.");
+    EXPECT_EQ(std::size(history::kPeriodNames), 3u);   // in Period order
+    EXPECT_EQ(std::wstring(history::kPeriodNames[static_cast<int>(history::Period::Week)]), L"Last 7 days");
+    EXPECT_EQ(std::wstring(history::kWindowTitle), L"ShiftDrop history");
+    EXPECT_TRUE(std::wstring(history::kClearText).starts_with(L"Only the list is cleared: files ShiftDrop made"));
+}
+
+TEST(History, ShowFilesShowsWhatIsStillThere)
+{
+    static std::vector<std::wstring> present;
+    const auto exists = [](const std::wstring& p) { return std::find(present.begin(), present.end(), p) != present.end(); };
+    const auto item = [](const char* status, std::wstring source, std::wstring output) {
+        ItemRecord i;
+        i.status = status;
+        i.source = std::move(source);
+        i.output = std::move(output);
+        return i;
+    };
+    const std::vector<ItemRecord> items = { item(status::Done, L"/a/1.heic", L"/a/1.png"), item(status::Done, L"/a/2.heic", L"/a/2.png"),
+                                            item(status::Failed, L"/a/3.heic", L""), item(status::Undone, L"/a/4.heic", L"/a/4.png") };
+    present = { L"/a/1.png", L"/a/1.heic", L"/a/3.heic", L"/a/4.png", L"/a/4.heic" };
+    // The outputs that are left; an undone item's output isn't one, even if a file has its name now.
+    EXPECT_EQ(history::FilesToShow(items, exists), std::vector<std::wstring>{ L"/a/1.png" });
+    // No output left: the sources that are.
+    present = { L"/a/1.heic", L"/a/3.heic" };
+    EXPECT_EQ(history::FilesToShow(items, exists), (std::vector<std::wstring>{ L"/a/1.heic", L"/a/3.heic" }));
+    present.clear();
+    EXPECT_TRUE(history::FilesToShow(items, exists).empty());
+}
+
 // The Float shelf's Recent conversions read History: the latest outputs, newest first, each once,
 // without failed or undone items and without the file actions' moves and copies.
 TEST(History, RecentOutputsForTheFloatShelf)

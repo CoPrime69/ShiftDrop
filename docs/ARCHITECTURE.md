@@ -122,7 +122,7 @@ shared helpers. Cases that hold only on one platform are in `tests/platform/win/
 ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
 makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
 declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `ProgramRun.h`, `StdioFile.h`,
-`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `MoveItems.h`, `FileNames.h`, `QuestionUi.h`, `FrameFiles.h`, `DraggedFiles.h`, `OwnFiles.h`, `Files.h`, `EntryNames.h`, `CodePages.h`, `CompoundFile.h`, `RichText.h`, `Region.h`, `Editors.h`).
+`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `MoveItems.h`, `FileNames.h`, `QuestionUi.h`, `FrameFiles.h`, `DraggedFiles.h`, `OwnFiles.h`, `Files.h`, `EntryNames.h`, `CodePages.h`, `CompoundFile.h`, `RichText.h`, `Region.h`, `Editors.h`, `ImageMetadata.h`).
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
@@ -152,8 +152,10 @@ declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Proce
   `~/.local/share/ShiftDrop`, logs in `~/.local/state/ShiftDrop`, scratch files in
   `~/.cache/ShiftDrop/tmp` (on disk: Fedora's `/tmp` is in memory).
 
-The Linux build so far is the core library and its tests, with no app yet:
-[BUILDING.md](BUILDING.md#linux) says how to build it.
+The Linux app (`src/platform/linux/app`) is a `GtkApplication` with the tray (a StatusNotifierItem), global
+shortcuts, notifications and the desktop's portals. The wheel, the top panel, the Float shelf and the editors are
+drawn by the shared code through `CairoPainter`, as on Windows; Settings, History and Inspect are GTK
+widgets with the same sections, order and words. [BUILDING.md](BUILDING.md#linux) says how to build it.
 
 ## Threads
 

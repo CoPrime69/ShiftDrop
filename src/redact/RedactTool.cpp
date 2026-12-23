@@ -2,7 +2,6 @@
 #include "Utf.h"
 #include "redact/Vision.h"
 
-#include <windows.h>
 
 #include <format>
 #include <map>

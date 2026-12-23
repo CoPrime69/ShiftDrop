@@ -2,6 +2,7 @@
 #include "FormatText.h"
 #include "TestUtil.h"
 #include "Utf.h"
+#include "platform/Editors.h"
 
 #include <algorithm>
 #include <condition_variable>
@@ -151,6 +152,7 @@ namespace
         using AppCore::StartBatch;
         using AppCore::m_recipes;
         using AppCore::BuildRings;
+        using AppCore::BuildSettingsTree;
         using AppCore::ContentFor;
         using AppCore::m_features;
         using AppCore::m_settings;
@@ -226,6 +228,26 @@ TEST(AppCore, ToolsHaveTheirIcons)
     EXPECT_EQ(left->icon, right->icon);
     EXPECT_FALSE(right->mirrorIcon);
     EXPECT_TRUE(left->mirrorIcon) << "the same glyph the other way round";
+}
+
+TEST(AppCore, AToolThatIsAWindowIsDimmedWhereThereIsNone)
+{
+    TempDir dir;
+    const Core core(dir);
+    const auto png = dir / L"photo.png";
+    ASSERT_TRUE(SUCCEEDED(WritePng(png, 8, 8)));
+    const auto content = core.ContentFor({ png }, Ring::Tools);
+    // Frame is its window: a system without the picture editor (these tests, on Linux) dims it and says why.
+    const auto* frame = Find(content, L"add-background");
+    ASSERT_NE(frame, nullptr);
+    EXPECT_EQ(frame->enabled, platform::HasPictureEditor());
+    if (!platform::HasPictureEditor())
+    {
+        EXPECT_EQ(frame->detail, L"the picture editor is not available in this build");
+    }
+    // Rotate needs no window.
+    ASSERT_NE(Find(content, L"rotate-right"), nullptr);
+    EXPECT_TRUE(Find(content, L"rotate-right")->enabled);
 }
 
 TEST(AppCore, WhatSettingsTurnedOffIsNotThere)
@@ -342,6 +364,33 @@ TEST(AppCore, AFolderHasNoSizeOfItsOwn)
     const auto content = core.ContentFor({ photo, folder }, Ring::Reduce);
     ASSERT_FALSE(content.slices.empty());
     EXPECT_EQ(content.slices[0].detail, L"was " + SizeText(1000)) << "only the photo is counted";
+}
+
+// What Settings lists: every section, the kinds of file its slices are for, and each slice once.
+TEST(AppCore, TheSettingsWindowsTree)
+{
+    TempDir dir;
+    const Core core(dir);
+    const auto tree = core.BuildSettingsTree();
+    ASSERT_EQ(tree.sections.size(), static_cast<size_t>(kRingCount));
+    const auto groupOf = [&](Ring ring, std::string_view id) {
+        std::wstring group;
+        int times = 0;
+        for (const auto& g : tree.Find(ring)->groups)
+            for (const auto& s : g.slices)
+                if (s.id == id)
+                {
+                    group = g.title;
+                    ++times;
+                }
+        EXPECT_EQ(times, 1) << std::string(id);
+        return group;
+    };
+    EXPECT_EQ(groupOf(Ring::Convert, "to-jpg"), L"Photos");
+    EXPECT_EQ(groupOf(Ring::Convert, "to-mp4"), L"Video");
+    EXPECT_EQ(groupOf(Ring::Convert, "to-mp3"), L"Video and audio");
+    EXPECT_EQ(groupOf(Ring::Reduce, "reduce-image-50"), L"Photos");
+    EXPECT_EQ(groupOf(Ring::Files, "copy"), L"Any file");
 }
 
 // ---- Drops and batches ------------------------------------------------------------------------------

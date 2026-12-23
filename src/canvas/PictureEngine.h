@@ -1,6 +1,6 @@
 #pragma once
 #include "Engine.h"
-#include "ImagePipeline.h"
+#include "ImageRecipe.h"
 #include "canvas/Raster.h"
 
 #include <memory>
@@ -18,6 +18,7 @@ namespace sd::canvas
     public:
         bool Applies(const Recipe& recipe, const std::wstring& path) const override;
         bool Accepts(const Recipe& recipe, const std::wstring& path, std::wstring* why) const override;
+        bool EditorAvailable(const Recipe& recipe, std::wstring* why) const override;
 
     protected:
         PictureEngine(const EngineServices& services, std::shared_ptr<const ImageCodecs> codecs);

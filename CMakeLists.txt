@@ -117,6 +117,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/FileNames.cpp
   src/platform/win/Files.cpp
   src/platform/win/FrameFiles.cpp
+  src/platform/win/ImageMetadata.cpp
   src/platform/win/Ini.cpp
   src/platform/win/MoveItems.cpp   # Move and Rename, through the shell
   src/platform/win/OwnFiles.cpp
@@ -187,9 +188,11 @@ add_library(shiftdrop_core STATIC
   src/preview/Prediction.cpp
   src/preview/Predictor.cpp
   src/inspect/InspectModule.cpp
+  src/inspect/InspectorView.cpp
   src/inspect/Metadata.cpp
   src/inspect/MetadataReader.cpp
   src/inspect/ProbeReport.cpp
+  src/inspect/ReadMetadata.cpp
   src/shelf/Carry.cpp
   src/shelf/ShelfCore.cpp      # the Float shelf's logic, shared with the Linux app (unit-tested)
   src/shelf/ShelfDrawing.cpp   # how the shelf looks, drawn through Painter.h on every platform
@@ -205,6 +208,7 @@ add_library(shiftdrop_core STATIC
   src/canvas/Geometry.cpp
   src/canvas/PictureEngine.cpp   # what Crop, Redact and the photo tools share: the files they take, edited copies
   src/canvas/Raster.cpp
+  src/canvas/RasterFormats.cpp
   src/canvas/RegionTool.cpp
   src/canvas/Regions.cpp
   src/crop/CropEngine.cpp
@@ -464,6 +468,7 @@ if(SHIFTDROP_TESTS)
     tests/ShelfTests.cpp
     tests/PdfTests.cpp
     tests/OcrTests.cpp
+    tests/InspectorViewTests.cpp
     tests/DocsTests.cpp
     tests/SheetsTests.cpp
     tests/SubtitlesTests.cpp
@@ -517,6 +522,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinPagesDrawingTests.cpp
     tests/platform/win/WinPanelDrawingTests.cpp
+    tests/platform/win/WinPanelTests.cpp
     tests/platform/win/WinPhotoDrawingTests.cpp
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp

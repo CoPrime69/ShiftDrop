@@ -11,6 +11,7 @@
 #include "RecipeStore.h"
 #include "Settings.h"
 #include "TopPanel.h"
+#include "WheelContents.h"
 #include "WheelTypes.h"
 #include "platform/WinTypes.h"
 #include "toast/ToastXml.h"
@@ -101,6 +102,8 @@ namespace sd
         int SectionIndex(Ring ring) const;
         // The wheel keys by place on the wheel, for the click-mode wheel (KeyboardController).
         std::array<UINT, kRingCount> SectionKeys() const;
+        // Every slice, by section and by the kind of file it is for, for the Settings window.
+        SettingsTree BuildSettingsTree() const;
 
         // Called from inside OLE's IDropTarget::Drop, while Explorer's drag loop waits for us. Queue the
         // work and return at once; RunPendingDrop() does it a moment later.
