@@ -6,11 +6,11 @@ name: Linux
 # manual runs also with Clang. Not a required check yet.
 on:
   pull_request:
-    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml',
+    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', 'packaging/linux/**', '.github/workflows/linux.yml',
             'scripts/build-ffmpeg-linux.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt', 'scripts/build-ffmpeg.sh']
   push:
     branches: [main]
-    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml',
+    paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', 'packaging/linux/**', '.github/workflows/linux.yml',
             'scripts/build-ffmpeg-linux.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt', 'scripts/build-ffmpeg.sh']
   workflow_dispatch:
 
@@ -86,7 +86,7 @@ jobs:
           dnf -y -q --setopt=install_weak_deps=False install git cmake ninja-build \
             ${{ matrix.compiler == 'clang' && 'clang' || 'gcc-c++' }} \
             sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel \
-            turbojpeg-devel libpng-devel libtiff-devel giflib-devel libwebp-devel libavif-devel lunasvg-devel fontconfig-devel glib2-devel libarchive-devel libgsf-devel pango-devel cairo-devel default-fonts-core-mono dbus-daemon
+            turbojpeg-devel libpng-devel libtiff-devel giflib-devel libwebp-devel libavif-devel lunasvg-devel fontconfig-devel glib2-devel libarchive-devel libgsf-devel pango-devel cairo-devel gtk4-devel harfbuzz-devel pipewire-devel default-fonts-core-mono dbus-daemon
 
       - uses: actions/checkout@v7
         with:

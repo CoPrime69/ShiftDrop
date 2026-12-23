@@ -24,9 +24,9 @@ TEST(Recipe, BuiltInsAndExampleLoadWithoutErrors)
     for (const auto& r : recipes.store.All())
         ++(r.ring == "convert" ? convert : r.ring == "tools" ? tools : r.ring == "reduce" ? reduce : files);
     EXPECT_EQ(convert, 49u);   // PNG, JPG, WebP, AVIF, HEIC, TIFF, BMP + Web + 15 video/audio formats + 5 for spreadsheets + 6 for documents + 5 for PDFs + 3 for the Office bridge + 7 for archives and folders
-    EXPECT_EQ(tools, 19u);     // 6 quick edits + 2 image and 4 media compress presets + 5 PDF tools + 2 for OCR (not shown on Linux)
+    EXPECT_EQ(tools, 36u);     // 6 quick edits + 2 image and 4 media compress presets + 5 PDF tools + 2 for OCR (not shown on Linux) + Inspect + 4 photo tools + 7 video and 5 audio tools
     EXPECT_EQ(reduce, 24u);    // 90% to 20% smaller, for pictures, for video and audio, and for PDFs
-    EXPECT_EQ(files, 8u);      // Copy, Move to folder, Copy path, Terminal, Duplicate, Rename + Share (not shown on Linux) + Zip
+    EXPECT_EQ(files, 9u);      // Copy, Move to folder, Copy path, Terminal, Duplicate, Rename + the shelf's Float + Share (not shown on Linux) + Zip
     EXPECT_TRUE(recipes.Get("move").IsFileAction());
 }
 
