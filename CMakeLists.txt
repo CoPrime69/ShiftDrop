@@ -96,10 +96,14 @@ add_library(shiftdrop_core STATIC
   src/FormatText.cpp
   src/PathUtil.cpp
   src/Strings.cpp
+  src/Theme.cpp         # Windows' colours, fonts and bitmaps for what draws with Direct2D
   src/TempPath.cpp
   # The Win32 side of shared code, behind small seams (src/platform/*.h)
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
+  src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
+  src/platform/win/MarkText.cpp     # text on pictures, laid out by DirectWrite
+  src/platform/win/PhotoRender.cpp  # the photo tools' results on the GPU
   src/platform/win/DraggedFiles.cpp
   src/platform/win/Errors.cpp
   src/platform/win/FileNames.cpp
@@ -125,6 +129,7 @@ add_library(shiftdrop_core STATIC
   src/Hash.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp   # what the History window shows: search, filters, row states
+  src/KitButtons.cpp    # the editors' push buttons and what the mouse does to them
   src/KitDrawing.cpp    # how the windows' buttons look, drawn through Painter.h on every platform
   src/ImagePipeline.cpp
   src/ImageRecipe.cpp
@@ -181,6 +186,8 @@ add_library(shiftdrop_core STATIC
   src/shelf/ShelfStore.cpp
   src/canvas/Covers.cpp
   src/canvas/Editor.cpp
+  src/canvas/EditorView.cpp      # the picture editor itself; its window is the platform's
+  src/canvas/SignatureView.cpp   # the signature pad, the same way
   src/canvas/Geometry.cpp
   src/canvas/PictureEngine.cpp   # what Crop, Redact and the photo tools share: the files they take, edited copies
   src/canvas/Raster.cpp
@@ -288,6 +295,7 @@ add_library(shiftdrop_core STATIC
   src/photo/BackgroundTool.cpp
   src/photo/CollageTool.cpp
   src/photo/Compose.cpp
+  src/photo/Drawing.cpp      # the results of Annotate, Background and Collage, through Painter.h on every platform
   src/photo/EditTool.cpp
   src/photo/Effects.cpp
   src/photo/Filters.cpp
@@ -319,6 +327,7 @@ target_link_libraries(shiftdrop_core PUBLIC
   windowscodecs bcrypt shlwapi ole32 oleaut32 shell32 user32 advapi32 propsys
   dwrite gdi32 winspool   # documents to PDF: DirectWrite layout printed to Microsoft Print to PDF
   d2d1 d3d11 dxgi dxguid  # photo tools: Direct2D on the GPU (WARP without one); dxguid has the effect CLSIDs
+  dwmapi shcore           # Theme.cpp
 )
 
 # Windows Runtime parts of the PDF module: Windows.Data.Pdf rendering, Windows.Media.Ocr, the
@@ -350,8 +359,6 @@ add_executable(ShiftDrop WIN32
   src/Accessibility.cpp   # screen readers: the wheel and the top panel through UI Automation
   src/Canvas.cpp
   src/PanelWindow.cpp   # what the wheel, the top panel, the shelf and the preview card share
-  src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
-  src/Theme.cpp
   src/Tray.cpp
   src/DialogWindow.cpp   # the frame of Settings, History, Rename and the inspector
   src/AskWindow.cpp      # the question window: a password, how loud, print every row?
@@ -433,6 +440,7 @@ if(SHIFTDROP_TESTS)
     tests/WheelLabelTests.cpp
     tests/PreviewTests.cpp
     tests/InspectTests.cpp
+    tests/KitDrawingTests.cpp
     tests/ShelfCoreTests.cpp
     tests/ShelfTests.cpp
     tests/PdfTests.cpp
@@ -446,6 +454,7 @@ if(SHIFTDROP_TESTS)
     tests/CanvasTests.cpp
     tests/CropTests.cpp
     tests/RedactTests.cpp
+    tests/SignatureViewTests.cpp
     tests/ShareSafeTests.cpp
     tests/ArchiveTests.cpp
     tests/SandboxTests.cpp
@@ -474,6 +483,7 @@ if(SHIFTDROP_TESTS)
     # Cases that need Windows (Win32 calls, COM streams, Windows paths, every feature module); Linux
     # has its own in tests/platform/linux
     tests/platform/win/WinAskTests.cpp
+    tests/platform/win/WinEditorDrawingTests.cpp
     tests/platform/win/WinFormatsTests.cpp
     tests/platform/win/WinFramesTests.cpp
     tests/platform/win/WinHelperTests.cpp
@@ -482,22 +492,24 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinOfficeTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
     tests/platform/win/WinPanelDrawingTests.cpp
+    tests/platform/win/WinPhotoDrawingTests.cpp
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp
     tests/platform/win/WinShelfDrawingTests.cpp
     tests/platform/win/WinShelfTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
-    # The wheel, the top panel, the Float shelf and the windows' controls themselves, which are the
-    # app's: how they look is compared with recorded pictures.
+    # The wheel, the top panel, the Float shelf, the picture editor and the windows' controls themselves,
+    # which are the app's: how they look is compared with recorded pictures.
     src/Accessibility.cpp
     src/Canvas.cpp
+    src/DialogWindow.cpp
     src/EditorFrame.cpp
     src/Island.cpp
     src/Overlay.cpp
     src/PanelWindow.cpp
-    src/Theme.cpp
-    src/platform/win/D2DPainter.cpp
+    src/canvas/EditorWindow.cpp
+    src/canvas/SignaturePad.cpp
     src/shelf/ShelfWindow.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})
@@ -509,7 +521,7 @@ if(SHIFTDROP_TESTS)
     SHIFTDROP_VERSION_FILE="${CMAKE_SOURCE_DIR}/VERSION"   # VersionTests reads it
     SHIFTDROP_PICTURES="${CMAKE_SOURCE_DIR}/tests/platform/win/pictures")   # Pictures.h
   # ws2_32: only the sandbox test's probe (a socket that must fail inside the AppContainer).
-  target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core shiftdrop_winrt GTest::gtest ws2_32 d2d1 dwrite dwmapi shcore gdi32 uiautomationcore oleacc)
+  target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core shiftdrop_winrt GTest::gtest ws2_32 d2d1 dwrite dwmapi shcore gdi32 comctl32 uxtheme uiautomationcore oleacc)
   include(GoogleTest)
   # The MediaEngine tests run the real ffmpeg.exe when there is one; they are skipped otherwise.
   if(EXISTS "${SHIFTDROP_ENGINES_DIR}/ffmpeg.exe")

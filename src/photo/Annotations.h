@@ -9,7 +9,7 @@
 #include <vector>
 
 // Annotate Photos (tool 4): the marks a picture gets, in picture pixels, with hit-testing, grips and
-// editing. Plain data and maths (Compose.cpp draws the marks), so the editing is unit-tested.
+// editing. Plain data and maths (Drawing.cpp draws the marks), so the editing is unit-tested.
 namespace sd::photo
 {
     using canvas::PointD;

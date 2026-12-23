@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace sd::platform
 {
@@ -12,6 +13,10 @@ namespace sd::platform
     {
         uint16_t year = 0, month = 0, day = 0;
         uint16_t hour = 0, minute = 0, second = 0;
+        uint16_t millisecond = 0;
     };
     LocalDateTime LocalTimeNow();
+
+    // Today's date as the user writes dates, in short.
+    std::wstring ShortDateToday();
 }

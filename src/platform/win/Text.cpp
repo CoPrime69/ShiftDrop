@@ -27,6 +27,12 @@ namespace sd
         return out;
     }
 
+    std::wstring LowerAnyLetter(std::wstring s)
+    {
+        CharLowerBuffW(s.data(), static_cast<DWORD>(s.size()));
+        return s;
+    }
+
     bool EqualsNoCase(std::wstring_view a, std::wstring_view b)
     {
         return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;

@@ -1,4 +1,5 @@
 #pragma once
+#include "KitButtons.h"
 #include "KitDrawing.h"
 #include "Theme.h"
 
@@ -19,8 +20,7 @@
 // window lays them out, tracks their state and draws their labels; labels of disabled controls are
 // drawn at kDisabledAlpha like the controls. It draws in DIPs on the target SetTarget() gave it: an
 // editor's window (EditorFrame below) or a custom-drawn standard control (DialogWindow::CustomDraw).
-// Its buttons, and the fills, lines and focus ring of all its controls, are KitDrawing.h's, which every
-// platform has. UI thread only.
+// How they look is KitDrawing.h's, which every platform has. UI thread only.
 namespace sd
 {
     class D2DPainter;
@@ -38,6 +38,8 @@ namespace sd
         void SetPalette(const theme::EditorPalette& colors) { m_colors = colors; }
         const theme::EditorPalette& Theme() const { return m_colors; }
         IDWriteFactory* DWrite() const { return m_dwrite.Get(); }
+        // What the kit draws with on the target, in DIPs; null without DirectWrite.
+        Painter* KitPainter() const;
 
         ID2D1SolidColorBrush* Brush(const D2D1_COLOR_F& color);
         // Cached one-line formats, vertically centred, that end in "..." when the text doesn't fit.
@@ -96,9 +98,9 @@ namespace sd
 
         // ---- The windows' pieces (App Windows page: Settings, History, Rename, the inspector and the
         // questions). Each draws one control in `r`; the window says where and in what state. ----
-        static constexpr float kCardRadius = 6.f;
-        static constexpr float kNavText = 14.f;     // navigation, tabs, a card's title
-        static constexpr float kSmallText = 12.f;   // a card's description, hints
+        static constexpr float kCardRadius = kit::kCardRadius;
+        static constexpr float kNavText = kit::kNavText;
+        static constexpr float kSmallText = kit::kSmallText;
         // A glyph of the icon font, centred in `r`.
         void DrawGlyph(wchar_t glyph, float sizeDip, const D2D1_RECT_F& r, const D2D1_COLOR_F& color);
         // Text that wraps at the width of `r`, from its top; and how tall it is at `width`.
@@ -115,7 +117,7 @@ namespace sd
         // One option of a segmented choice (Windows 11's): a grey track around the options, the
         // selected one raised in the card colour with the accent under it. Each option draws its part
         // of the track, so the options side by side make the whole.
-        enum class Part { Only, First, Middle, Last };
+        using Part = kit::Part;
         void DrawSegment(const D2D1_RECT_F& r, std::wstring_view text, bool selected, Part part, ControlState s);
         float SegmentWidth(std::wstring_view text);
         // A radio button: a round mark, its text, and `detail` after it in the subtle colour.
@@ -148,16 +150,13 @@ namespace sd
         // A small picture of the wheel: `tiles` placed where the real wheel places them
         // (keyboard/WheelLayout.h), in the wheel's own colours (`palette`), tile `hot` in the accent,
         // and `centre` over `detail` in the middle.
-        struct MiniTile
-        {
-            std::wstring label;
-            wchar_t icon = 0;
-        };
+        using MiniTile = kit::MiniTile;
         void DrawMiniWheel(D2D1_POINT_2F centre, float radius, const std::vector<MiniTile>& tiles, int hot, const theme::Palette& palette,
                            std::wstring_view centreText, std::wstring_view detail);
 
     private:
         ID2D1RenderTarget* m_target = nullptr;
+        unsigned m_targets = 0;   // how many there have been: pictures made for one are no use on the next
         theme::EditorPalette m_colors{};
         Microsoft::WRL::ComPtr<IDWriteFactory> m_dwrite;
         std::wstring m_textFamily, m_iconFamily;
@@ -220,17 +219,7 @@ namespace sd
         // closing instead.
         virtual void RequestClose() { Close(); }
 
-        struct Button
-        {
-            std::wstring text;
-            wchar_t icon = 0;          // a glyph of the icon font, drawn before the text
-            bool primary = false;
-            bool enabled = true;
-            D2D1_RECT_F rect{};        // DIPs, set by the subclass's layout
-            std::function<void()> action;
-            bool visible = true;       // hidden buttons are neither drawn nor clicked
-            bool flat = false;         // an icon alone with no box, like the tool bar's undo and redo (DrawIconButton)
-        };
+        using Button = kit::Button;
 
         // ---- For subclasses ----------------------------------------------------------------------
         // Between BeginDraw and EndDraw, after the window is cleared to Theme().window.
@@ -265,6 +254,7 @@ namespace sd
         static bool Alt() { return GetKeyState(VK_MENU) < 0; }
 
     private:
+        friend struct EditorPictures;   // the tests' (WinEditorDrawingTests.cpp): draws the window on a target of their own
         static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
         LRESULT Handle(UINT msg, WPARAM wParam, LPARAM lParam);
         void Render();
@@ -278,6 +268,6 @@ namespace sd
         Microsoft::WRL::ComPtr<ID2D1Factory> m_d2d;
         Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_rt;
         unsigned m_generation = 0;
-        int m_hot = -1, m_pressed = -1;   // buttons
+        kit::ButtonRow m_row;   // what the mouse does to the buttons
     };
 }

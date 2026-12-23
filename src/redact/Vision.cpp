@@ -16,6 +16,8 @@ namespace sd::vision
 
     void RegisterFaceProvider(const FaceProvider* provider) { Faces() = provider; }
 
+    bool OffersFinding() { return Faces().load() || CanReadText(); }
+
     bool CanReadText() { return ocr::Available(nullptr); }
 
     bool CanFindFaces()

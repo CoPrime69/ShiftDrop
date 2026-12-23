@@ -84,7 +84,7 @@ namespace sd::photo
     void EditTool::PictureReady(size_t)
     {
         m_haze.reset();
-        m_cpu = {};
+        m_adjusted->PictureChanged();
         if (m_photo.Empty())
             return;
         // The dark channel analysis is a small statistical pass (on a 512-pixel copy): done once per
@@ -96,8 +96,7 @@ namespace sd::photo
             return;
         }
         m_host->RunAsync([this, raster](std::stop_token) -> std::function<void()> {
-            std::wstring error;
-            fx::CompileShaders(error);   // once per process, here rather than on the first preview
+            PrepareAdjusting();   // here rather than on the first preview
             auto haze = std::make_shared<const HazeModel>(AnalyseHaze(*raster));
             return [this, raster, haze] {
                 if (m_photo.raster != raster)
@@ -112,11 +111,10 @@ namespace sd::photo
 
     void EditTool::DeviceChanged()
     {
-        m_graph = {};
-        m_cpu = {};
+        m_adjusted->DeviceChanged();
     }
 
-    bool EditTool::Render(ID2D1DeviceContext* dc, double scale, unsigned device)
+    bool EditTool::Render(Painter& painter, double scale, unsigned device)
     {
         UseDevice(device);
         if (m_photo.Empty())
@@ -124,7 +122,7 @@ namespace sd::photo
         static const Adjustments none;
         const Adjustments& a = m_compare ? none : m_adjust;
         const HazeModel* haze = m_haze && a.dehaze != 0 ? m_haze.get() : nullptr;
-        return SUCCEEDED(DrawAdjusted(dc, device, scale, m_photo, a, haze, m_graph, m_bitmaps, m_cpu));
+        return SUCCEEDED(m_adjusted->Draw(painter, device, scale, m_photo, a, haze));
     }
 
     Response EditTool::PointerDown(const Pointer&)

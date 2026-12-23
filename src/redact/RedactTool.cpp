@@ -381,33 +381,36 @@ namespace sd::redact
         note.text = L"Solid covers are the safest: blur and pixelation can sometimes be partly undone.";
         out.push_back(note);
 
-        section.label = L"Find";
-        out.push_back(section);
-        const bool busy = m_host && m_host->Busy();
-        const bool ocr = vision::CanReadText();
-        Control button;
-        button.kind = ControlKind::Button;
-        button.id = "findPii";
-        button.label = L"Personal details";
-        button.icon = 0xE72E;   // Lock
-        button.enabled = ocr && !busy;
-        out.push_back(button);
-        button.id = "findText";
-        button.label = L"All text";
-        button.icon = 0xE8D2;   // Font
-        button.half = true;
-        out.push_back(button);
-        button.id = "findFaces";
-        button.label = L"Faces";
-        button.icon = 0xE77B;   // Contact
-        button.enabled = vision::CanFindFaces() && !busy;
-        out.push_back(button);
-        if (!ocr)
+        if (vision::OffersFinding())
         {
-            Control none;
-            none.kind = ControlKind::Note;
-            none.text = L"Finding text needs a Windows language with text recognition (Settings > Time & language > Language).";
-            out.push_back(none);
+            section.label = L"Find";
+            out.push_back(section);
+            const bool busy = m_host && m_host->Busy();
+            const bool ocr = vision::CanReadText();
+            Control button;
+            button.kind = ControlKind::Button;
+            button.id = "findPii";
+            button.label = L"Personal details";
+            button.icon = 0xE72E;   // Lock
+            button.enabled = ocr && !busy;
+            out.push_back(button);
+            button.id = "findText";
+            button.label = L"All text";
+            button.icon = 0xE8D2;   // Font
+            button.half = true;
+            out.push_back(button);
+            button.id = "findFaces";
+            button.label = L"Faces";
+            button.icon = 0xE77B;   // Contact
+            button.enabled = vision::CanFindFaces() && !busy;
+            out.push_back(button);
+            if (!ocr)
+            {
+                Control none;
+                none.kind = ControlKind::Note;
+                none.text = L"Finding text needs a Windows language with text recognition (Settings > Time & language > Language).";
+                out.push_back(none);
+            }
         }
 
         const size_t proposals = ProposalCount();
@@ -531,7 +534,7 @@ namespace sd::redact
             if (!file.empty())
                 return true;
         if (why)
-            *why = L"Drag over what to hide, or use Find";
+            *why = vision::OffersFinding() ? L"Drag over what to hide, or use Find" : L"Drag over what to hide";
         return false;
     }
 

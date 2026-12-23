@@ -24,7 +24,7 @@ namespace sd::canvas
 
     using EditorWindowFactory = bool (*)(EditorRequest request);
 
-    // EditorWindow.cpp registers its factory from a static initialiser in the app.
+    // The app registers its own (EditorWindow.h) as it starts.
     void RegisterEditorWindow(EditorWindowFactory factory);
     bool HasEditorWindow();
     // Opens the window (UI thread). False when the app has no editor window (the unit tests).

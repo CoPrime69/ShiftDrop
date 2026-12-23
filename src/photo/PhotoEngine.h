@@ -1,6 +1,7 @@
 #pragma once
 #include "canvas/PictureEngine.h"
-#include "photo/Compose.h"
+#include "photo/Adjust.h"
+#include "photo/Drawing.h"
 
 #include <cstdint>
 #include <memory>

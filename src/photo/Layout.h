@@ -8,7 +8,7 @@
 #include <vector>
 
 // Add a Background (tool 5) and Create a Collage (tool 8): their settings and the layout maths, in
-// whole output pixels. Plain data, tested on its own; Compose.cpp draws the result.
+// whole output pixels. Plain data, tested on its own; Drawing.cpp draws the result.
 namespace sd::photo
 {
     using canvas::RectD;
