@@ -462,7 +462,7 @@ or Clang 17 or later. On Fedora:
 sudo dnf install gcc-c++ clang cmake ninja-build git \
   sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel \
   turbojpeg-devel libpng-devel libtiff-devel giflib-devel libwebp-devel libavif-devel lunasvg-devel fontconfig-devel \
-  glib2-devel libarchive-devel libgsf-devel pango-devel cairo-devel dbus-daemon
+  glib2-devel libarchive-devel libgsf-devel pango-devel cairo-devel default-fonts-core-mono dbus-daemon
 cmake --preset linux-gcc      # or linux-clang
 cmake --build --preset linux-gcc
 ctest --preset linux-gcc
