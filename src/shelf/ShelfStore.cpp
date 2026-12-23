@@ -1,10 +1,16 @@
 #include "shelf/ShelfStore.h"
+#include "Action.h"
+#include "ErrorText.h"
 #include "FileIo.h"
 #include "Log.h"
+#include "OutputPath.h"
 #include "Strings.h"
 #include "Utf.h"
+#include "platform/Errors.h"
+#include "platform/MoveItems.h"
+#include "platform/OwnFiles.h"
+#include "platform/Staging.h"
 
-#include <windows.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -118,10 +124,10 @@ namespace sd::shelf
                 return false;
         }
         // Our own state file, so replacing it is right (outputs are never replaced; see StagedOutput).
-        if (!MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        if (!platform::ReplaceOwnFile(temp, path))
         {
-            log::Warn(L"shelf: could not save {} ({})", path, GetLastError());
-            DeleteFileW(temp.c_str());
+            log::Warn(L"shelf: could not save {} ({})", path, HexCode(platform::LastErrorCode()));
+            platform::RemoveFile(temp);
             return false;
         }
         return true;
@@ -140,12 +146,8 @@ namespace sd::shelf
 
     bool SamePath(std::wstring_view a, std::wstring_view b)
     {
-        if (a.size() != b.size())
-            return false;
-        std::wstring x(a), y(b);
-        std::replace(x.begin(), x.end(), L'/', L'\\');
-        std::replace(y.begin(), y.end(), L'/', L'\\');
-        return EqualsNoCase(x, y);
+        // Asked for each row of each frame: most paths already differ in length.
+        return a.size() == b.size() && platform::SamePath(std::wstring(a), std::wstring(b));
     }
 
     size_t AddToTop(std::vector<std::wstring>& items, const std::vector<std::wstring>& added, size_t limit)
@@ -328,5 +330,20 @@ namespace sd::shelf
         if (files == 0)
             return folders == 1 ? std::wstring(L"1 folder") : std::format(L"{} folders", folders);
         return CountText(files + folders);
+    }
+
+    OpenTarget ChooseOpen(const std::vector<std::wstring>& files)
+    {
+        if (files.empty())
+            return {};
+        if (files.size() <= kOpenFirstAtMost)
+            return { files.front(), false };
+        return { std::filesystem::path(files.front()).parent_path().wstring(), true };
+    }
+
+    bool IsClipboardImage(const std::wstring& path)
+    {
+        const auto ext = LowerExtension(path);
+        return FormatOfExtension(ext) != nullptr || ext == L".gif";
     }
 }

@@ -53,6 +53,16 @@ namespace sd::panel
     // window with its shadow room reaches no lower than half way down it.
     float FitScale(float scale, float base, const std::vector<float>& namesDip, float workWidth, float workHeight);
 
+    // The panel's window at `scale`, in pixels: as wide as the panel may get on a screen whose work area is
+    // `workWidth` wide, with room around it for its shadow.
+    struct Room
+    {
+        float pad = 0.f;           // the room on each side
+        float maxContent = 0.f;    // the widest the panel may be
+        float width = 0.f, height = 0.f;
+    };
+    Room RoomFor(float scale, float workWidth);
+
     struct Switcher
     {
         float pad = 0.f;           // each side of a tab

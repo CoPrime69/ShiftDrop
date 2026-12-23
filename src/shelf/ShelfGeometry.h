@@ -104,6 +104,7 @@ namespace sd::shelf
     {
         std::vector<RowKind> rows;
         bool clear = false, footer = false, drop = false;
+        bool pin = true;      // the header's pin: not where the shelf can't sit at the screen's edge
         float dropDown = 0;   // the header's drop-down button (the title and its chevron), pixels wide; 0 for none
     };
     ListShape ShelfShape(size_t count);   // the shelf's own list, no drop-down button

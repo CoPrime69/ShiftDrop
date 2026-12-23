@@ -13,6 +13,14 @@ namespace sd
             ComPtr<ID2D1PathGeometry> path;
         };
         ID2D1Geometry* Of(const Painter::Shape& shape) { return static_cast<const Geometry&>(shape).path.Get(); }
+
+        struct Image final : Painter::Picture
+        {
+            theme::Pixels pixels;
+            mutable ComPtr<ID2D1Bitmap> bitmap;   // for the device of `generation`
+            mutable unsigned generation = 0;
+            const theme::Pixels& Pixels() const override { return pixels; }
+        };
     }
 
     void D2DPainter::SetScale(float scale)
@@ -36,6 +44,7 @@ namespace sd
     {
         m_rt = target;
         m_saved.clear();
+        m_clips.clear();
         if (generation != m_generation)
             m_backdrop.Reset();
         m_generation = generation;
@@ -51,17 +60,19 @@ namespace sd
             sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
         for (const auto& figure : figures)
         {
-            sink->BeginFigure(figure.start, D2D1_FIGURE_BEGIN_FILLED);
+            sink->BeginFigure(figure.start, figure.open ? D2D1_FIGURE_BEGIN_HOLLOW : D2D1_FIGURE_BEGIN_FILLED);
             for (const auto& s : figure.segments)
             {
-                if (s.radius > 0.f)
+                if (s.bend)
+                    sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(*s.bend, s.to));
+                else if (s.radius > 0.f)
                     sink->AddArc(D2D1::ArcSegment(s.to, D2D1::SizeF(s.radius, s.radius), 0.f,
                                                   s.clockwise ? D2D1_SWEEP_DIRECTION_CLOCKWISE : D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
                                                   s.large ? D2D1_ARC_SIZE_LARGE : D2D1_ARC_SIZE_SMALL));
                 else
                     sink->AddLine(s.to);
             }
-            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->EndFigure(figure.open ? D2D1_FIGURE_END_OPEN : D2D1_FIGURE_END_CLOSED);
         }
         sink->Close();
         return shape;
@@ -92,9 +103,12 @@ namespace sd
         }
     }
 
-    void D2DPainter::OutlineShape(const Shape& shape, const D2D1_COLOR_F& colour, float alpha, float width)
+    void D2DPainter::OutlineShape(const Shape& shape, const D2D1_COLOR_F& colour, float alpha, float width, bool roundEnds)
     {
-        m_rt->DrawGeometry(Of(shape), Brush(colour, alpha).Get(), width);
+        ComPtr<ID2D1StrokeStyle> round;
+        if (roundEnds)
+            m_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &round);
+        m_rt->DrawGeometry(Of(shape), Brush(colour, alpha).Get(), width, round.Get());
     }
 
     void D2DPainter::FillCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float alpha)
@@ -114,49 +128,118 @@ namespace sd
             m_rt->FillEllipse(D2D1::Ellipse(centre, radius, radius), fill.Get());
     }
 
-    void D2DPainter::OutlineCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float width)
+    void D2DPainter::OutlineCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float width, float alpha)
     {
-        m_rt->DrawEllipse(D2D1::Ellipse(centre, radius, radius), Brush(colour).Get(), width);
+        m_rt->DrawEllipse(D2D1::Ellipse(centre, radius, radius), Brush(colour, alpha).Get(), width);
     }
 
-    bool D2DPainter::FillCircleWithBackdrop(D2D1_POINT_2F centre, float radius)
+    bool D2DPainter::HasBackdrop()
     {
         if (!m_backdrop && m_backdropPx)
             m_backdrop = theme::ToBitmap(m_rt, *m_backdropPx);
-        if (!m_backdrop)
-            return false;
+        return m_backdrop != nullptr;
+    }
+
+    ComPtr<ID2D1BitmapBrush> D2DPainter::BackdropBrush()
+    {
         ComPtr<ID2D1BitmapBrush> glass;
         m_rt->CreateBitmapBrush(m_backdrop.Get(),
                                 D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR), &glass);
         if (glass)
-        {
             glass->SetTransform(D2D1::Matrix3x2F::Scale(m_backdropStep, m_backdropStep) * D2D1::Matrix3x2F::Translation(m_backdropAt.x, m_backdropAt.y));
+        return glass;
+    }
+
+    bool D2DPainter::FillCircleWithBackdrop(D2D1_POINT_2F centre, float radius)
+    {
+        if (!HasBackdrop())
+            return false;
+        if (const auto glass = BackdropBrush())
             m_rt->FillEllipse(D2D1::Ellipse(centre, radius, radius), glass.Get());
-        }
+        return true;
+    }
+
+    bool D2DPainter::FillRoundedWithBackdrop(const D2D1_RECT_F& box, float corner)
+    {
+        if (!HasBackdrop())
+            return false;
+        if (const auto glass = BackdropBrush())
+            m_rt->FillRoundedRectangle(D2D1::RoundedRect(box, corner, corner), glass.Get());
         return true;
     }
 
     void D2DPainter::FillRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha)
     {
-        m_rt->FillRoundedRectangle(D2D1::RoundedRect(box, corner, corner), Brush(colour, alpha).Get());
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->FillRoundedRectangle(D2D1::RoundedRect(box, corner, corner), brush.Get());
     }
 
-    void D2DPainter::OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width)
+    void D2DPainter::OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes)
     {
-        m_rt->DrawRoundedRectangle(D2D1::RoundedRect(box, corner, corner), Brush(colour, alpha).Get(), width);
+        ComPtr<ID2D1StrokeStyle> dashed;
+        if (!dashes.empty())
+            m_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND, 10.f,
+                                                                 D2D1_DASH_STYLE_CUSTOM),
+                                     dashes.data(), static_cast<UINT32>(dashes.size()), &dashed);
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawRoundedRectangle(D2D1::RoundedRect(box, corner, corner), brush.Get(), width, dashed.Get());
+    }
+
+    void D2DPainter::FillBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha)
+    {
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->FillRectangle(box, brush.Get());
+    }
+
+    void D2DPainter::Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width)
+    {
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawLine(from, to, brush.Get(), width);
+    }
+
+    std::shared_ptr<Painter::Picture> D2DPainter::MakePicture(theme::Pixels pixels)
+    {
+        auto image = std::make_shared<Image>();
+        image->pixels = std::move(pixels);
+        return image;
+    }
+
+    bool D2DPainter::DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha)
+    {
+        const auto& image = static_cast<const Image&>(picture);
+        if (!image.bitmap || image.generation != m_generation)
+        {
+            image.bitmap = theme::ToBitmap(m_rt, image.pixels);
+            image.generation = m_generation;
+        }
+        if (!image.bitmap)
+            return false;
+        // A bitmap brush gives rounded corners without a clip layer.
+        ComPtr<ID2D1BitmapBrush> brush;
+        m_rt->CreateBitmapBrush(image.bitmap.Get(),
+                                D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
+                                D2D1::BrushProperties(alpha), &brush);
+        if (!brush)
+            return true;
+        brush->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale) * D2D1::Matrix3x2F::Translation(at.x, at.y));
+        const float w = static_cast<float>(image.pixels.w) * scale, h = static_cast<float>(image.pixels.h) * scale;
+        m_rt->FillRoundedRectangle(D2D1::RoundedRect(D2D1::RectF(at.x, at.y, at.x + w, at.y + h), corner, corner), brush.Get());
+        return true;
     }
 
     IDWriteTextFormat* D2DPainter::Format(const Font& font)
     {
         const bool icon = font.face == Font::Face::Icon;
-        const int key = (static_cast<int>(std::lround(font.dip * 4.f)) << 5) | (icon ? 16 : 0) | (font.semibold ? 8 : 0) | (font.wraps ? 4 : 0) |
+        const int key = (static_cast<int>(std::lround(font.dip * 4.f)) << 8) | (font.inUnits ? 128 : 0) | (font.bold ? 64 : 0) | (font.left ? 32 : 0) | (icon ? 16 : 0) | (font.semibold ? 8 : 0) | (font.wraps ? 4 : 0) |
                         (font.fromTop ? 2 : 0) | (font.ellipsis ? 1 : 0);
         auto& format = m_formats[key];
         if (format || FAILED(m_dwrite->CreateTextFormat((icon ? m_iconFamily : m_textFamily).c_str(), nullptr,
-                                                        font.semibold ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                                        DWRITE_FONT_STRETCH_NORMAL, font.dip * m_scale, L"", &format)))
+                                                        font.bold       ? DWRITE_FONT_WEIGHT_BOLD
+                                                        : font.semibold ? DWRITE_FONT_WEIGHT_SEMI_BOLD
+                                                                        : DWRITE_FONT_WEIGHT_NORMAL,
+                                                        DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, font.inUnits ? font.dip : font.dip * m_scale, L"", &format)))
             return format.Get();
-        format->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+        format->SetTextAlignment(font.left ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER);
         format->SetParagraphAlignment(font.fromTop ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         format->SetWordWrapping(font.wraps ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
         if (font.ellipsis)
@@ -174,7 +257,8 @@ namespace sd
         auto* format = Format(font);
         if (text.empty() || !format || alpha <= 0.f)
             return;
-        m_rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format, box, Brush(colour, alpha).Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format, box, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
     float D2DPainter::TextWidth(const std::wstring& text, const Font& font)
@@ -226,5 +310,49 @@ namespace sd
     void D2DPainter::Scale(float x, float y, D2D1_POINT_2F centre)
     {
         Transform(D2D1::Matrix3x2F::Scale(x, y, centre));
+    }
+
+    std::optional<Painter::PixelGrid> D2DPainter::Grid() const
+    {
+        // The target's pixels per unit, and whether its transform only moves (no zoom or turn): only then
+        // do edges land on pixel edges we can choose.
+        D2D1_MATRIX_3X2_F m{};
+        m_rt->GetTransform(&m);
+        if (m._11 != 1.f || m._22 != 1.f || m._12 != 0.f || m._21 != 0.f)
+            return std::nullopt;
+        float dx = 96.f, dy = 96.f;
+        m_rt->GetDpi(&dx, &dy);
+        if (dx <= 0.f || dy <= 0.f)
+            return std::nullopt;
+        const auto size = m_rt->GetSize();
+        return PixelGrid{ m._31, m._32, dx / 96.f, dy / 96.f, D2D1::RectF(-m._31, -m._32, size.width - m._31, size.height - m._32) };
+    }
+
+    bool D2DPainter::Clip(const D2D1_RECT_F& box, float corner, float alpha)
+    {
+        ComPtr<ID2D1RoundedRectangleGeometry> inside;
+        auto& layer = m_clips.emplace_back().layer;
+        if (SUCCEEDED(m_d2d->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, corner, corner), &inside)) && SUCCEEDED(m_rt->CreateLayer(&layer)))
+            m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), inside.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), layer.Get());
+        else
+            layer.Reset();
+        return layer != nullptr;
+    }
+
+    void D2DPainter::Clip(const D2D1_RECT_F& box)
+    {
+        m_clips.emplace_back().box = true;
+        m_rt->PushAxisAlignedClip(box, D2D1_ANTIALIAS_MODE_ALIASED);
+    }
+
+    void D2DPainter::Unclip()
+    {
+        if (m_clips.empty())
+            return;
+        if (m_clips.back().box)
+            m_rt->PopAxisAlignedClip();
+        else if (m_clips.back().layer)
+            m_rt->PopLayer();
+        m_clips.pop_back();
     }
 }

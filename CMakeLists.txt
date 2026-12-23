@@ -106,6 +106,7 @@ add_library(shiftdrop_core STATIC
   src/platform/win/FrameFiles.cpp
   src/platform/win/Ini.cpp
   src/platform/win/MoveItems.cpp   # Move and Rename, through the shell
+  src/platform/win/OwnFiles.cpp
   src/platform/win/Process.cpp
   src/platform/win/ProgramRun.cpp
   src/platform/win/QuestionUi.cpp
@@ -124,6 +125,7 @@ add_library(shiftdrop_core STATIC
   src/Hash.cpp
   src/HistoryStore.cpp
   src/HistoryView.cpp   # what the History window shows: search, filters, row states
+  src/KitDrawing.cpp    # how the windows' buttons look, drawn through Painter.h on every platform
   src/ImagePipeline.cpp
   src/ImageRecipe.cpp
   src/JobQueue.cpp
@@ -132,6 +134,7 @@ add_library(shiftdrop_core STATIC
   src/Modules.cpp          # the list of feature modules (Windows)
   src/ModuleRegistry.cpp   # what the core does with that list
   src/OutputPath.cpp
+  src/PanelDrawing.cpp  # how the top panel looks, drawn through Painter.h on every platform
   src/PanelLayout.cpp   # the top panel's size and the switcher's layout
   src/PipelineRunner.cpp
   src/Recipe.cpp
@@ -171,6 +174,8 @@ add_library(shiftdrop_core STATIC
   src/inspect/MetadataReader.cpp
   src/inspect/ProbeReport.cpp
   src/shelf/Carry.cpp
+  src/shelf/ShelfCore.cpp      # the Float shelf's logic, shared with the Linux app (unit-tested)
+  src/shelf/ShelfDrawing.cpp   # how the shelf looks, drawn through Painter.h on every platform
   src/shelf/ShelfGeometry.cpp
   src/shelf/ShelfModule.cpp
   src/shelf/ShelfStore.cpp
@@ -428,6 +433,7 @@ if(SHIFTDROP_TESTS)
     tests/WheelLabelTests.cpp
     tests/PreviewTests.cpp
     tests/InspectTests.cpp
+    tests/ShelfCoreTests.cpp
     tests/ShelfTests.cpp
     tests/PdfTests.cpp
     tests/OcrTests.cpp
@@ -472,19 +478,27 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinFramesTests.cpp
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
+    tests/platform/win/WinKitDrawingTests.cpp
     tests/platform/win/WinOfficeTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
+    tests/platform/win/WinPanelDrawingTests.cpp
     tests/platform/win/WinRecipeTests.cpp
     tests/platform/win/WinRenameTests.cpp
+    tests/platform/win/WinShelfDrawingTests.cpp
+    tests/platform/win/WinShelfTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
-    # The wheel itself, which is the app's: how it looks is compared with recorded pictures.
+    # The wheel, the top panel, the Float shelf and the windows' controls themselves, which are the
+    # app's: how they look is compared with recorded pictures.
     src/Accessibility.cpp
     src/Canvas.cpp
+    src/EditorFrame.cpp
+    src/Island.cpp
     src/Overlay.cpp
     src/PanelWindow.cpp
     src/Theme.cpp
     src/platform/win/D2DPainter.cpp
+    src/shelf/ShelfWindow.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})
   # tests: TestUtil.h for the test files in tests/platform/win. tests/platform/win: TestUtil.h's
@@ -493,7 +507,7 @@ if(SHIFTDROP_TESTS)
   # What the bundled ffmpeg.exe is built with; FfmpegComponentsTests checks it covers every argument builder.
   target_compile_definitions(shiftdrop_tests PRIVATE SHIFTDROP_FFMPEG_COMPONENTS="${CMAKE_SOURCE_DIR}/scripts/ffmpeg-components.txt"
     SHIFTDROP_VERSION_FILE="${CMAKE_SOURCE_DIR}/VERSION"   # VersionTests reads it
-    SHIFTDROP_WHEEL_PICTURES="${CMAKE_SOURCE_DIR}/tests/platform/win/wheel")
+    SHIFTDROP_PICTURES="${CMAKE_SOURCE_DIR}/tests/platform/win/pictures")   # Pictures.h
   # ws2_32: only the sandbox test's probe (a socket that must fail inside the AppContainer).
   target_link_libraries(shiftdrop_tests PRIVATE shiftdrop_core shiftdrop_winrt GTest::gtest ws2_32 d2d1 dwrite dwmapi shcore gdi32 uiautomationcore oleacc)
   include(GoogleTest)

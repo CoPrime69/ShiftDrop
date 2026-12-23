@@ -29,6 +29,17 @@ namespace sd::panel
         return std::min(scale, std::max(base, std::min(across, down)));
     }
 
+    Room RoomFor(float scale, float workWidth)
+    {
+        Room room;
+        room.pad = std::round(kPadDip * scale);
+        // Never wider than the screen (a 1366 px laptop at Large): the switcher fits itself into this.
+        room.maxContent = std::floor(MaxContentWidth(scale, workWidth));
+        room.width = room.maxContent + 2.f * room.pad;
+        room.height = std::round(kMaxHeightDip * scale) + 2.f * room.pad;
+        return room;
+    }
+
     Switcher FitSwitcher(const std::vector<float>& names, float hint, float scale, float available)
     {
         const float s = scale, count = static_cast<float>(names.size());

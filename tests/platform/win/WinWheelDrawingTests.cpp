@@ -1,38 +1,20 @@
-// The wheel's look is locked: this draws it in the states it can be in, and compares every byte with a
-// recorded picture (tests/platform/win/wheel). The pictures hold the canvas's own bytes
-// (premultiplied BGRA, kept as they are in a PNG), drawn by Direct2D's software rasterizer, so they
-// don't depend on a graphics card. They do depend on Windows' fonts and its Direct2D: they are of CI's
-// windows-2022, and on another PC the comparison is skipped, but never on CI (docs/BUILDING.md).
-//
-// SHIFTDROP_RECORD_WHEEL: a folder to write the pictures to instead of comparing them, for a change of
-// look that is meant, or when CI's Windows changed.
-// SHIFTDROP_WHEEL_DIFFERENT: a folder that gets each picture that came out different.
+// The wheel's look is locked: this draws it in the states it can be in, and compares each with its
+// recorded picture (Pictures.h).
 #include "Overlay.h"
+#include "Pictures.h"
 #include "TestUtil.h"
-#include "Utf.h"
-#include "Wic.h"
 
-#include <windows.h>
 #include <wil/result_macros.h>
 
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <functional>
-
-using Microsoft::WRL::ComPtr;
 
 namespace sd
 {
     // Overlay's friend: puts a wheel in a state and draws it, with no window, cursor or clock.
     struct WheelPictures
     {
-        struct Picture
-        {
-            UINT w = 0, h = 0;
-            std::vector<BYTE> px;
-        };
-
         Overlay wheel;
         bool ready = false;
 
@@ -126,30 +108,14 @@ namespace sd
             wheel.m_backdropOrigin = POINT{ -8, -8 };
         }
 
-        HRESULT Draw(Picture& out)
+        HRESULT Draw(test::Picture& out)
         {
-            auto factory = wic::Factory();
-            RETURN_HR_IF_NULL(E_FAIL, factory);
-            out.w = static_cast<UINT>(wheel.m_size.cx);
-            out.h = static_cast<UINT>(wheel.m_size.cy);
-            ComPtr<IWICBitmap> bitmap;
-            RETURN_IF_FAILED(factory->CreateBitmap(out.w, out.h, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap));
-            // As Canvas::Begin makes its target, but always the software rasterizer, on a WIC bitmap.
-            const auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-                                                            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96.f, 96.f);
-            ComPtr<ID2D1RenderTarget> target;
-            RETURN_IF_FAILED(wheel.m_d2d->CreateWicBitmapRenderTarget(bitmap.Get(), props, &target));
-            target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            target->BeginDraw();
-            target->SetTransform(D2D1::Matrix3x2F::Identity());
-            target->Clear(D2D1::ColorF(0, 0.f));
-            wheel.m_rt = target.Get();
-            wheel.DrawWheel();
-            wheel.m_rt = nullptr;
-            wheel.m_painter->SetBackdrop(nullptr, 1.f, {});   // its bitmap was this target's
-            RETURN_IF_FAILED(target->EndDraw());
-            out.px.resize(static_cast<size_t>(out.w) * out.h * 4);
-            return bitmap->CopyPixels(nullptr, out.w * 4, static_cast<UINT>(out.px.size()), out.px.data());
+            return test::DrawPicture(wheel.m_d2d.Get(), wheel.m_size, out, [this](ID2D1RenderTarget* target) {
+                wheel.m_rt = target;
+                wheel.DrawWheel();
+                wheel.m_rt = nullptr;
+                wheel.m_painter->SetBackdrop(nullptr, 1.f, {});   // its bitmap was this target's
+            });
         }
     };
 }
@@ -159,30 +125,6 @@ using namespace sd::test;
 
 namespace
 {
-    using Picture = WheelPictures::Picture;
-
-    HRESULT Save(const Picture& picture, const std::wstring& path)
-    {
-        auto factory = wic::Factory();
-        RETURN_HR_IF_NULL(E_FAIL, factory);
-        ComPtr<IWICStream> stream;
-        ComPtr<IWICBitmapEncoder> encoder;
-        ComPtr<IWICBitmapFrameEncode> frame;
-        RETURN_IF_FAILED(factory->CreateStream(&stream));
-        RETURN_IF_FAILED(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE));
-        RETURN_IF_FAILED(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, &encoder));
-        RETURN_IF_FAILED(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache));
-        RETURN_IF_FAILED(encoder->CreateNewFrame(&frame, nullptr));
-        RETURN_IF_FAILED(frame->Initialize(nullptr));
-        RETURN_IF_FAILED(frame->SetSize(picture.w, picture.h));
-        WICPixelFormatGUID format = GUID_WICPixelFormat32bppBGRA;   // the bytes as they are, not converted
-        RETURN_IF_FAILED(frame->SetPixelFormat(&format));
-        RETURN_HR_IF(E_FAIL, format != GUID_WICPixelFormat32bppBGRA);
-        RETURN_IF_FAILED(frame->WritePixels(picture.h, picture.w * 4, static_cast<UINT>(picture.px.size()), const_cast<BYTE*>(picture.px.data())));
-        RETURN_IF_FAILED(frame->Commit());
-        return encoder->Commit();
-    }
-
     WheelSlice Named(const wchar_t* label, const wchar_t* detail = L"", bool enabled = true)
     {
         return WheelSlice{ label, L"x", enabled, 0, false, detail };
@@ -298,59 +240,14 @@ namespace
         };
         return states;
     }
-
-    std::wstring Variable(const wchar_t* name)
-    {
-        wchar_t value[MAX_PATH]{};
-        return GetEnvironmentVariableW(name, value, MAX_PATH) ? std::wstring(value) : std::wstring();
-    }
-
-    // Windows Server 2022, what the pictures are of: its build, whose Direct2D and fonts drew them.
-    bool RecordedHere()
-    {
-        wchar_t build[16]{};
-        DWORD size = sizeof(build);
-        return RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"CurrentBuild", RRF_RT_REG_SZ, nullptr, build, &size) ==
-                   ERROR_SUCCESS &&
-               std::wstring_view(build) == L"20348";
-    }
 }
 
 TEST(WheelDrawing, EveryStateLooksAsRecorded)
 {
-    const auto record = Variable(L"SHIFTDROP_RECORD_WHEEL"), different = Variable(L"SHIFTDROP_WHEEL_DIFFERENT");
-    if (record.empty() && Variable(L"CI").empty() && !RecordedHere())
-        GTEST_SKIP() << "the recorded pictures are of Windows Server 2022, whose fonts differ from this PC's";
-    const std::wstring recorded = Widen(SHIFTDROP_WHEEL_PICTURES);
+    if (!RecordedHere())
+        GTEST_SKIP() << kOtherPc;
     for (const auto& state : States())
-    {
-        SCOPED_TRACE(Narrow(state.name));
-        Picture now;
-        const HRESULT hr = state.draw(now);
-        ASSERT_TRUE(SUCCEEDED(hr)) << std::hex << hr;
-        if (!record.empty())
-        {
-            ASSERT_TRUE(SUCCEEDED(Save(now, record + L"\\" + state.name + L".png")));
-            continue;
-        }
-        formats::Image then;
-        ASSERT_TRUE(ReadPixels(recorded + L"\\" + state.name + L".png", then)) << "no recorded picture";
-        ASSERT_EQ(then.width, now.w);
-        ASSERT_EQ(then.height, now.h);
-        size_t changed = 0;
-        int most = 0;
-        for (size_t i = 0; i < now.px.size(); i += 4)
-        {
-            int d = 0;
-            for (size_t c = 0; c < 4; ++c)
-                d = std::max(d, std::abs(int(now.px[i + c]) - int(then.bgra[i + c])));
-            changed += d != 0;
-            most = std::max(most, d);
-        }
-        EXPECT_EQ(changed, 0u) << "pixels differ, by at most " << most;
-        if (changed && !different.empty())
-            EXPECT_TRUE(SUCCEEDED(Save(now, different + L"\\" + state.name + L".png")));
-    }
+        CheckPicture(L"wheel", state.name, state.draw);
 }
 
 // The same state drawn twice is the same picture: what makes the comparison above mean anything.

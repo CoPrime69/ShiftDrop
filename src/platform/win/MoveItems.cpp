@@ -13,6 +13,7 @@
 #include <wrl/client.h>
 #include <wrl/implements.h>
 
+#include <algorithm>
 #include <format>
 
 using Microsoft::WRL::ClassicCom;
@@ -248,5 +249,13 @@ namespace sd::platform
 
     std::wstring ItemPath(const std::wstring& path) { return LongPath(path); }
     std::wstring FolderPath(const std::wstring& path) { return LongPath(path); }
-    bool SamePath(const std::wstring& a, const std::wstring& b) { return EqualsNoCase(a, b); }
+    bool SamePath(const std::wstring& a, const std::wstring& b)
+    {
+        if (a.size() != b.size())
+            return false;
+        std::wstring x(a), y(b);
+        std::replace(x.begin(), x.end(), L'/', L'\\');
+        std::replace(y.begin(), y.end(), L'/', L'\\');
+        return EqualsNoCase(x, y);
+    }
 }
