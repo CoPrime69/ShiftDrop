@@ -10,9 +10,8 @@
 #include "Log.h"
 #include "OutputPath.h"
 #include "Utf.h"
-
-#include <windows.h>
-#include <wil/resource.h>
+#include "platform/RichText.h"
+#include "platform/Staging.h"
 
 #include <filesystem>
 #include <format>
@@ -68,6 +67,8 @@ namespace sd::docs
                         *why = L"file not found";
                     return false;
                 }
+                if ((input == DocInput::Rtf || input == DocInput::Rtfd) && !platform::CanReadRichText(why))
+                    return false;
                 if (target == "pdf" && input != DocInput::Pages && !FindPdfPrinter(nullptr, why))
                     return false;
                 return true;
@@ -264,7 +265,11 @@ namespace sd::docs
             if (!PagesPreviewPdf(path, pdf, error))
                 return false;
             const auto temp = TempFilePath(L"pages", L".pdf");   // a fresh name of our own
-            auto remove = wil::scope_exit([&] { DeleteFileW(temp.c_str()); });
+            struct RemoveAfter
+            {
+                const std::wstring& path;
+                ~RemoveAfter() { platform::RemoveFile(path); }
+            } remove{ temp };
             if (!WriteFileBytes(temp, pdf, WriteMode::New))
             {
                 error = L"cannot write a temporary file";

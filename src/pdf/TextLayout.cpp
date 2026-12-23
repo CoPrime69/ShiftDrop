@@ -1,6 +1,5 @@
 #include "pdf/TextLayout.h"
-
-#include <windows.h>
+#include "Strings.h"
 
 #include <algorithm>
 #include <cmath>
@@ -127,8 +126,8 @@ namespace sd::pdf
                     out = text;
                     continue;
                 }
-                const bool hyphen = out.size() >= 2 && out.back() == L'-' && IsCharAlphaW(out[out.size() - 2]) && !text.empty() &&
-                                    IsCharLowerW(text[0]);
+                const bool hyphen = out.size() >= 2 && out.back() == L'-' && IsLetter(out[out.size() - 2]) && !text.empty() &&
+                                    IsLowerCaseLetter(text[0]);
                 if (hyphen)
                     out.pop_back();
                 else

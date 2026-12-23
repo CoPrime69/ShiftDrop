@@ -16,6 +16,8 @@ namespace sd::platform
         uint16_t millisecond = 0;
     };
     LocalDateTime LocalTimeNow();
+    // The same fields in UTC (Windows' GetSystemTime), for dates written into files.
+    LocalDateTime UtcTimeNow();
 
     // Today's date as the user writes dates, in short.
     std::wstring ShortDateToday();

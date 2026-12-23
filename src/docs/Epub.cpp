@@ -2,8 +2,8 @@
 #include "docs/Formats.h"
 #include "docs/Zip.h"
 #include "Utf.h"
+#include "platform/Region.h"
 
-#include <windows.h>
 
 #include <format>
 
@@ -29,10 +29,8 @@ namespace sd::docs
 
         std::string UserLanguage()
         {
-            wchar_t name[LOCALE_NAME_MAX_LENGTH]{};
-            if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) > 0)
-                return Narrow(name);
-            return "en";
+            const auto tag = platform::UserLanguageTag();
+            return tag.empty() ? std::string("en") : Narrow(tag);
         }
     }
 

@@ -1,7 +1,7 @@
 #pragma once
 #include "Engine.h"
 
-#include <windows.h>
+#include "platform/WinTypes.h"   // HWND
 
 #include <memory>
 #include <string>
