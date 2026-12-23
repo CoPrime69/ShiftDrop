@@ -19,6 +19,9 @@ namespace sd::test
         void FillShape(const Shape&, const D2D1_COLOR_F&, float) override { ++shapes; }
         void FillShape(const Shape&, const Stop&, const Stop&, D2D1_POINT_2F, D2D1_POINT_2F, float) override { ++lit; }
         void OutlineShape(const Shape&, const D2D1_COLOR_F&, float, float, bool) override {}
+        void Stroke(const Shape&, const D2D1_COLOR_F&, float) override { ++shapes; }
+        void FillEllipse(D2D1_POINT_2F, float, float, const D2D1_COLOR_F&) override {}
+        void OutlineEllipse(D2D1_POINT_2F, float, float, const D2D1_COLOR_F&, float) override {}
         void FillCircle(D2D1_POINT_2F, float, const D2D1_COLOR_F&, float) override {}
         void FillCircle(D2D1_POINT_2F, float, std::span<const Stop>) override {}
         void OutlineCircle(D2D1_POINT_2F, float, const D2D1_COLOR_F&, float, float) override {}
@@ -39,11 +42,22 @@ namespace sd::test
             image->pixels = std::move(pixels);
             return image;
         }
+        std::shared_ptr<Picture> MakePicture(Source source) override
+        {
+            return MakePicture(theme::Pixels{ {}, source.w, source.h });
+        }
+        bool CanDraw(const Picture&) override { return true; }
+        void DrawPart(const Picture&, const D2D1_RECT_F&, const D2D1_RECT_F&) override { ++pictures; }
         bool DrawPicture(const Picture&, D2D1_POINT_2F, float, float, float) override
         {
             ++pictures;
             return true;
         }
+        void DrawPicture(const Picture&, const D2D1_RECT_F&, float) override { ++pictures; }
+        void DrawPicture(const Picture&, const Matrix&, bool) override { ++pictures; }
+        void FillShape(const Shape&, const Picture&) override { ++shapes; }
+        void OutlineBox(const D2D1_RECT_F&, const D2D1_COLOR_F&, float, std::span<const float>) override {}
+        bool HasFont(const std::wstring&) override { return true; }
         void Text(const std::wstring& text, const Font&, const D2D1_RECT_F&, const D2D1_COLOR_F&, float alpha) override
         {
             if (alpha > 0.f)
@@ -60,6 +74,11 @@ namespace sd::test
             return true;
         }
         void Clip(const D2D1_RECT_F&) override { ++depth; }
+        bool ClipEllipse(D2D1_POINT_2F, float, float) override
+        {
+            ++depth;
+            return true;
+        }
         void Unclip() override { --depth; }
         void Move(float, float) override {}
         void Turn(float, D2D1_POINT_2F) override {}

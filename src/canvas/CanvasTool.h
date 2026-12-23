@@ -12,7 +12,10 @@
 #include <string>
 #include <vector>
 
-struct ID2D1DeviceContext;   // Direct2D; only IPreview's implementations (src/photo) include its header
+namespace sd
+{
+    class Painter;   // Painter.h; only IPreview's implementations (src/photo) include it
+}
 
 // The image canvas's plug-in interface. The editor window (EditorWindow, Direct2D) owns the image,
 // zoom, pan, the side panel, Apply/Cancel and undo; a tool (Crop, Redact, later Edit Photos,
@@ -219,10 +222,10 @@ namespace sd::canvas
         virtual ~IPreview() = default;
         virtual SizeD Size() const = 0;
         virtual uint64_t Revision() const = 0;
-        // Draws the result at `scale` result pixels per tool unit into `dc` (UI thread; its target is
-        // set and cleared, transform identity, 96 DPI). `device` changes when the window's Direct2D
-        // device is made again, so cached bitmaps must be too. False draws the plain picture instead.
-        virtual bool Render(ID2D1DeviceContext* dc, double scale, unsigned device) = 0;
+        // Draws the result at `scale` result pixels per tool unit with `painter` (UI thread; on a
+        // cleared target of its own, a unit to a pixel). `device` changes when the window's graphics
+        // device is made again, so what was made for it must be too. False draws the plain picture instead.
+        virtual bool Render(Painter& painter, double scale, unsigned device) = 0;
     };
 
     class ICanvasTool

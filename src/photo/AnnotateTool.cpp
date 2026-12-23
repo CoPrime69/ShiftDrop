@@ -1,7 +1,9 @@
 #include "photo/PhotoTools.h"
 #include "Utf.h"
 
-#include <windows.h>
+#include "Strings.h"
+#include "platform/Clock.h"
+#include "platform/WinTypes.h"   // the keys
 
 #include <algorithm>
 #include <cmath>
@@ -150,14 +152,7 @@ namespace sd::photo
 
     std::wstring AnnotateTool::TodayText()
     {
-        wchar_t text[80] = L"";
-        if (!GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_SHORTDATE, nullptr, nullptr, text, static_cast<int>(std::size(text)), nullptr))
-        {
-            SYSTEMTIME t{};
-            GetLocalTime(&t);
-            return std::format(L"{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay);
-        }
-        return text;
+        return platform::ShortDateToday();
     }
 
     void AnnotateTool::UseSignatures(SignatureStore store)
@@ -406,12 +401,12 @@ namespace sd::photo
         return kChanged;
     }
 
-    bool AnnotateTool::Render(ID2D1DeviceContext* dc, double scale, unsigned device)
+    bool AnnotateTool::Render(Painter& painter, double scale, unsigned device)
     {
         UseDevice(device);
         if (m_photo.Empty())
             return false;
-        return SUCCEEDED(DrawAnnotated(dc, device, scale, m_photo, Marks(), m_images, m_bitmaps));
+        return SUCCEEDED(DrawAnnotated(painter, scale, m_photo, Marks(), m_images, m_bitmaps));
     }
 
     void AnnotateTool::Draw(IPainter& p) const
@@ -1041,10 +1036,10 @@ namespace sd::photo
         family.kind = ControlKind::Dropdown;
         family.label = L"Font";
         family.fonts = true;
-        family.text = FontOf(source);
+        family.text = FontInUse(FontOf(source));
         family.options = SystemFontFamilies();
         for (size_t i = 0; i < family.options.size(); ++i)
-            if (_wcsicmp(family.options[i].c_str(), family.text.c_str()) == 0)
+            if (EqualsNoCase(family.options[i], family.text))
                 family.selected = static_cast<int>(i);
         out.push_back(std::move(family));
 

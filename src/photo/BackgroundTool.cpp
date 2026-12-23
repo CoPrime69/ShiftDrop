@@ -75,7 +75,7 @@ namespace sd::photo
         return { double(layout.width), double(layout.height) };
     }
 
-    bool BackgroundTool::Render(ID2D1DeviceContext* dc, double scale, unsigned device)
+    bool BackgroundTool::Render(Painter& painter, double scale, unsigned device)
     {
         UseDevice(device);
         if (m_photo.Empty())
@@ -83,7 +83,7 @@ namespace sd::photo
         const auto layout = LayoutBackground(m_width, m_height, m_params);
         const Picture none;
         const Picture& back = m_params.fill == Fill::Image && m_backPath == m_params.image ? m_backImage : none;
-        return SUCCEEDED(DrawBackground(dc, device, scale, m_photo, m_params, layout, back, m_bitmaps, m_cache));
+        return SUCCEEDED(DrawBackground(painter, scale, m_photo, m_params, layout, back, m_bitmaps, m_cache));
     }
 
     void BackgroundTool::SetBackgroundImage(const std::wstring& path, Picture picture)

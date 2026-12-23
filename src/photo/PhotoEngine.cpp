@@ -4,10 +4,8 @@
 #include "OutputPath.h"
 #include "Utf.h"
 #include "canvas/Editor.h"
-#include "photo/Gpu.h"
 #include "photo/PhotoTools.h"
-
-#include <d2d1_1.h>
+#include "photo/Render.h"
 
 #include <chrono>
 #include <format>
@@ -36,46 +34,6 @@ namespace sd::photo
         int64_t Since(std::chrono::steady_clock::time_point start)
         {
             return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-        }
-
-        // Draws `w` x `h` on the shared Direct2D device and reads it back; makes the device again once if
-        // it was lost.
-        HRESULT OnGpu(unsigned w, unsigned h, const std::function<HRESULT(ID2D1DeviceContext*)>& draw, Raster& out, std::wstring& error,
-                      std::wstring* device)
-        {
-            for (int attempt = 0; attempt < 2; ++attempt)
-            {
-                const auto gpu = gpu::Device::Get();
-                if (!gpu)
-                {
-                    error = L"Direct2D isn't available on this PC";
-                    return E_NOINTERFACE;
-                }
-                auto dc = gpu->NewContext();
-                if (!dc)
-                {
-                    error = L"no Direct2D context";
-                    return E_FAIL;
-                }
-                if (std::max(w, h) > gpu::MaxEdge(dc.Get()))
-                {
-                    error = std::format(L"the result would be {}x{}, larger than the {} pixels the GPU can draw", w, h, gpu::MaxEdge(dc.Get()));
-                    return E_INVALIDARG;
-                }
-                const HRESULT hr = gpu::RenderToRaster(dc.Get(), w, h, draw, out);
-                if (hr == static_cast<HRESULT>(D2DERR_RECREATE_TARGET))
-                {
-                    gpu::Device::Lost(gpu.get());
-                    continue;
-                }
-                if (FAILED(hr))
-                    error = L"drawing failed (" + HexCode(hr) + L")";
-                if (device)
-                    *device = gpu->Name();
-                return hr;
-            }
-            error = L"the GPU was reset twice while drawing";
-            return E_FAIL;
         }
 
         void Keep(const Raster& from, Raster& to)
@@ -115,26 +73,17 @@ namespace sd::photo
             haze = AnalyseHaze(in);
         std::wstring device = L"CPU", note;
         bool done = false;
-        if (allowGpu && gpu::Device::Get())
+        if (allowGpu)
         {
-            fx::AdjustGraph graph;
-            Bitmaps bitmaps;
-            CpuCopy cpu;
-            const Picture pic = Picture::Of(Borrow(in));
             Keep(in, out);
-            std::wstring gpuDevice;
-            const HRESULT hr = OnGpu(in.width, in.height, [&](ID2D1DeviceContext* dc) { return DrawAdjusted(dc, 0, 1.0, pic, a, &haze, graph, bitmaps, cpu); },
-                                     out, error, &gpuDevice);
-            if (SUCCEEDED(hr))
+            if (const auto hr = AdjustOnGpu(in, a, &haze, out, error, device, note))
             {
-                done = true;
-                device = graph.failed ? std::wstring(L"CPU") : gpuDevice;
-                note = graph.why;
-            }
-            else
-            {
-                log::Warn(L"photo: the GPU render failed ({}); using the CPU", error);
-                note = error;
+                done = SUCCEEDED(*hr);
+                if (!done)
+                {
+                    log::Warn(L"photo: the GPU render failed ({}); using the CPU", error);
+                    note = error;
+                }
             }
         }
         if (!done)
@@ -153,11 +102,11 @@ namespace sd::photo
     {
         const auto start = std::chrono::steady_clock::now();
         Annotations copy = marks;
-        Bitmaps bitmaps;
+        Pictures pictures;
         const Picture pic = Picture::Of(Borrow(in));
         Keep(in, out);
         std::wstring device;
-        const HRESULT hr = OnGpu(in.width, in.height, [&](ID2D1DeviceContext* dc) { return DrawAnnotated(dc, 0, 1.0, pic, copy, images, bitmaps); }, out,
+        const HRESULT hr = DrawToRaster(in.width, in.height, [&](Painter& painter) { return DrawAnnotated(painter, 1.0, pic, copy, images, pictures); }, out,
                                  error, &device);
         if (info)
             *info = { device, Since(start) };
@@ -169,14 +118,14 @@ namespace sd::photo
     {
         const auto start = std::chrono::steady_clock::now();
         const auto layout = LayoutBackground(static_cast<int>(in.width), static_cast<int>(in.height), p);
-        Bitmaps bitmaps;
+        Pictures pictures;
         BackgroundCache cache;
         const Picture pic = Picture::Of(Borrow(in));
         const Picture back = backgroundImage ? Picture::Of(Borrow(*backgroundImage)) : Picture{};
         Keep(in, out);
         std::wstring device;
-        const HRESULT hr = OnGpu(static_cast<unsigned>(layout.width), static_cast<unsigned>(layout.height),
-                                 [&](ID2D1DeviceContext* dc) { return DrawBackground(dc, 0, 1.0, pic, p, layout, back, bitmaps, cache); }, out, error,
+        const HRESULT hr = DrawToRaster(static_cast<unsigned>(layout.width), static_cast<unsigned>(layout.height),
+                                        [&](Painter& painter) { return DrawBackground(painter, 1.0, pic, p, layout, back, pictures, cache); }, out, error,
                                  &device);
         if (info)
             *info = { device, Since(start) };
@@ -190,10 +139,10 @@ namespace sd::photo
         for (const auto& pic : pictures)
             sizes.push_back({ double(pic.width), double(pic.height) });
         const auto layout = LayoutCollage(sizes, p);
-        Bitmaps bitmaps;
+        Pictures drawn;
         std::wstring device;
-        const HRESULT hr = OnGpu(static_cast<unsigned>(layout.width), static_cast<unsigned>(layout.height),
-                                 [&](ID2D1DeviceContext* dc) { return DrawCollage(dc, 0, 1.0, pictures, p, layout, bitmaps); }, out, error, &device);
+        const HRESULT hr = DrawToRaster(static_cast<unsigned>(layout.width), static_cast<unsigned>(layout.height),
+                                        [&](Painter& painter) { return DrawCollage(painter, 1.0, pictures, p, layout, drawn); }, out, error, &device);
         if (info)
             *info = { device, Since(start) };
         return hr;

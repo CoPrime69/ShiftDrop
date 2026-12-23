@@ -1,0 +1,2 @@
+apply {"auto":[0.0,-1,false],"blur":[30.0,-1,false],"colour":[0.0,0,false],"few":[0.0,1,false],"font":[0.0,1,false],"h":[320.0,-1,false],"head":[0.0,-1,false],"many":[0.0,3,false],"note":[0.0,-1,false],"ratio":[0.0,1,false],"reset":[0.0,-1,false],"saved":[0.0,-1,false],"steps":0,"style":[0.0,-1,false],"tiles":[0.0,0,false],"turn":[12.5,-1,false],"w":[480.0,-1,false],"wrap":[0.0,-1,true]}
+closed

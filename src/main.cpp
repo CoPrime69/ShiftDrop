@@ -39,6 +39,7 @@
 #include "Utf.h"
 #include "VirtualDrop.h"
 #include "resource.h"
+#include "canvas/EditorWindow.h"
 #include "inspect/InspectorWindow.h"
 #include "keyboard/KeyboardController.h"
 #include "keyboard/ShellVerb.h"
@@ -1128,6 +1129,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
     }
     // "--wheel <paths>" from Explorer's right-click entry: one process per selected item.
     auto wheelPaths = sd::wheelrequest::WheelPaths(args);
+
+    sd::canvas::RegisterEditorWindow(&sd::canvas::OpenPictureEditor);   // engines open it through canvas/Editor.h
 
     const bool autostart = HasArg(args, sd::startup::kAutostartArg);
     // Single instance per logon session. Read GetLastError immediately: CreateMutexW returns a valid

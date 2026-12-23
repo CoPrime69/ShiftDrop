@@ -100,6 +100,14 @@ namespace sd
         return out;
     }
 
+    std::wstring LowerAnyLetter(std::wstring s)
+    {
+        static const locale_t utf8 = newlocale(LC_CTYPE_MASK, "C.UTF-8", static_cast<locale_t>(nullptr));   // as Upper's
+        for (wchar_t& c : s)
+            c = static_cast<wchar_t>(utf8 ? towlower_l(static_cast<wint_t>(c), utf8) : towlower(static_cast<wint_t>(c)));
+        return s;
+    }
+
     bool EqualsNoCase(std::wstring_view a, std::wstring_view b)
     {
         if (a.size() != b.size())

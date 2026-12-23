@@ -1,4 +1,7 @@
 #include "platform/win/D2DPainter.h"
+#include "Log.h"
+
+#include <d2d1_1.h>
 
 #include <cmath>
 
@@ -17,6 +20,7 @@ namespace sd
         struct Image final : Painter::Picture
         {
             theme::Pixels pixels;
+            std::function<void(uint32_t*)> write;   // where they come from, when they aren't kept here
             mutable ComPtr<ID2D1Bitmap> bitmap;   // for the device of `generation`
             mutable unsigned generation = 0;
             const theme::Pixels& Pixels() const override { return pixels; }
@@ -29,6 +33,7 @@ namespace sd
             return;
         m_scale = scale;
         m_formats.clear();
+        m_otherFormats.clear();
     }
 
     void D2DPainter::SetBackdrop(const theme::Pixels* pixels, float step, D2D1_POINT_2F at)
@@ -50,11 +55,19 @@ namespace sd
         m_generation = generation;
     }
 
+    ComPtr<ID2D1Factory> D2DPainter::Factory() const
+    {
+        ComPtr<ID2D1Factory> factory = m_d2d;
+        if (!factory)
+            m_rt->GetFactory(&factory);
+        return factory;
+    }
+
     std::shared_ptr<Painter::Shape> D2DPainter::MakeShape(std::span<const Figure> figures)
     {
         auto shape = std::make_shared<Geometry>();
         ComPtr<ID2D1GeometrySink> sink;
-        if (FAILED(m_d2d->CreatePathGeometry(&shape->path)) || FAILED(shape->path->Open(&sink)))
+        if (FAILED(Factory()->CreatePathGeometry(&shape->path)) || FAILED(shape->path->Open(&sink)))
             return nullptr;
         if (figures.size() > 1)
             sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
@@ -87,7 +100,8 @@ namespace sd
 
     void D2DPainter::FillShape(const Shape& shape, const D2D1_COLOR_F& colour, float alpha)
     {
-        m_rt->FillGeometry(Of(shape), Brush(colour, alpha).Get());
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->FillGeometry(Of(shape), brush.Get());
     }
 
     void D2DPainter::FillShape(const Shape& shape, const Stop& first, const Stop& last, D2D1_POINT_2F from, D2D1_POINT_2F to, float alpha)
@@ -107,13 +121,36 @@ namespace sd
     {
         ComPtr<ID2D1StrokeStyle> round;
         if (roundEnds)
-            m_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &round);
-        m_rt->DrawGeometry(Of(shape), Brush(colour, alpha).Get(), width, round.Get());
+            Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND), nullptr, 0, &round);
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawGeometry(Of(shape), brush.Get(), width, round.Get());
+    }
+
+    void D2DPainter::Stroke(const Shape& shape, const D2D1_COLOR_F& colour, float width)
+    {
+        ComPtr<ID2D1StrokeStyle> round;
+        Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND), nullptr, 0,
+                                     &round);
+        if (const auto brush = Brush(colour))
+            m_rt->DrawGeometry(Of(shape), brush.Get(), width, round.Get());
+    }
+
+    void D2DPainter::FillEllipse(D2D1_POINT_2F centre, float across, float down, const D2D1_COLOR_F& colour)
+    {
+        if (const auto brush = Brush(colour))
+            m_rt->FillEllipse(D2D1::Ellipse(centre, across, down), brush.Get());
+    }
+
+    void D2DPainter::OutlineEllipse(D2D1_POINT_2F centre, float across, float down, const D2D1_COLOR_F& colour, float width)
+    {
+        if (const auto brush = Brush(colour))
+            m_rt->DrawEllipse(D2D1::Ellipse(centre, across, down), brush.Get(), width);
     }
 
     void D2DPainter::FillCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float alpha)
     {
-        m_rt->FillEllipse(D2D1::Ellipse(centre, radius, radius), Brush(colour, alpha).Get());
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->FillEllipse(D2D1::Ellipse(centre, radius, radius), brush.Get());
     }
 
     void D2DPainter::FillCircle(D2D1_POINT_2F centre, float radius, std::span<const Stop> stops)
@@ -130,7 +167,8 @@ namespace sd
 
     void D2DPainter::OutlineCircle(D2D1_POINT_2F centre, float radius, const D2D1_COLOR_F& colour, float width, float alpha)
     {
-        m_rt->DrawEllipse(D2D1::Ellipse(centre, radius, radius), Brush(colour, alpha).Get(), width);
+        if (const auto brush = Brush(colour, alpha))
+            m_rt->DrawEllipse(D2D1::Ellipse(centre, radius, radius), brush.Get(), width);
     }
 
     bool D2DPainter::HasBackdrop()
@@ -178,7 +216,7 @@ namespace sd
     {
         ComPtr<ID2D1StrokeStyle> dashed;
         if (!dashes.empty())
-            m_d2d->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND, 10.f,
+            Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_ROUND, 10.f,
                                                                  D2D1_DASH_STYLE_CUSTOM),
                                      dashes.data(), static_cast<UINT32>(dashes.size()), &dashed);
         if (const auto brush = Brush(colour, alpha))
@@ -189,6 +227,17 @@ namespace sd
     {
         if (const auto brush = Brush(colour, alpha))
             m_rt->FillRectangle(box, brush.Get());
+    }
+
+    void D2DPainter::OutlineBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float width, std::span<const float> dashes)
+    {
+        ComPtr<ID2D1StrokeStyle> dashed;
+        if (!dashes.empty())
+            Factory()->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10.f,
+                                                                     D2D1_DASH_STYLE_CUSTOM, 0.f),
+                                         dashes.data(), static_cast<UINT32>(dashes.size()), &dashed);
+        if (const auto brush = Brush(colour))
+            m_rt->DrawRectangle(box, brush.Get(), width, dashed.Get());
     }
 
     void D2DPainter::Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width)
@@ -204,19 +253,88 @@ namespace sd
         return image;
     }
 
-    bool D2DPainter::DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha)
+    std::shared_ptr<Painter::Picture> D2DPainter::MakePicture(Source source)
+    {
+        auto image = std::make_shared<Image>();
+        image->pixels.w = source.w;
+        image->pixels.h = source.h;
+        image->write = std::move(source.write);
+        return image;
+    }
+
+    void D2DPainter::DrawPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to)
+    {
+        auto* bitmap = BitmapOf(picture);
+        ComPtr<ID2D1DeviceContext> dc;
+        if (!bitmap)
+            return;
+        if (SUCCEEDED(m_rt->QueryInterface(IID_PPV_ARGS(&dc))))
+            dc->DrawBitmap(bitmap, to, 1.f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, &from);
+        else
+            m_rt->DrawBitmap(bitmap, to, 1.f, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, &from);
+    }
+
+    ID2D1Bitmap* D2DPainter::BitmapOf(const Picture& picture)
     {
         const auto& image = static_cast<const Image&>(picture);
         if (!image.bitmap || image.generation != m_generation)
         {
-            image.bitmap = theme::ToBitmap(m_rt, image.pixels);
+            if (image.write)
+            {
+                theme::Pixels now{ std::vector<uint32_t>(static_cast<size_t>(image.pixels.w) * image.pixels.h), image.pixels.w, image.pixels.h };
+                image.write(now.px.data());
+                image.bitmap = theme::ToBitmap(m_rt, now);
+            }
+            else
+                image.bitmap = theme::ToBitmap(m_rt, image.pixels);
             image.generation = m_generation;
+            if (!image.bitmap && image.pixels.w && image.pixels.h)
+                log::Warn(L"drawing: cannot make a {}x{} bitmap", image.pixels.w, image.pixels.h);
         }
-        if (!image.bitmap)
+        return image.bitmap.Get();
+    }
+
+    void D2DPainter::DrawPicture(const Picture& picture, const D2D1_RECT_F& box, float alpha)
+    {
+        if (auto* bitmap = BitmapOf(picture))
+            m_rt->DrawBitmap(bitmap, box, alpha, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    }
+
+    void D2DPainter::DrawPicture(const Picture& picture, const Matrix& lies, bool sharp)
+    {
+        auto* bitmap = BitmapOf(picture);
+        if (!bitmap)
+            return;
+        const auto& pixels = picture.Pixels();
+        const auto box = D2D1::RectF(0, 0, float(pixels.w), float(pixels.h));
+        D2D1_MATRIX_3X2_F was{};
+        m_rt->GetTransform(&was);
+        Transform(D2D1::Matrix3x2F(lies.xx, lies.xy, lies.yx, lies.yy, lies.x0, lies.y0));
+        ComPtr<ID2D1DeviceContext> dc;
+        if (SUCCEEDED(m_rt->QueryInterface(IID_PPV_ARGS(&dc))))
+            dc->DrawBitmap(bitmap, box, 1.f, sharp ? D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC);
+        else
+            m_rt->DrawBitmap(bitmap, box, 1.f, sharp ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        m_rt->SetTransform(was);
+    }
+
+    void D2DPainter::FillShape(const Shape& shape, const Picture& tile)
+    {
+        auto* bitmap = BitmapOf(tile);
+        ComPtr<ID2D1BitmapBrush> brush;
+        if (bitmap && SUCCEEDED(m_rt->CreateBitmapBrush(bitmap, D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_WRAP, D2D1_EXTEND_MODE_WRAP), &brush)))
+            m_rt->FillGeometry(Of(shape), brush.Get());
+    }
+
+    bool D2DPainter::DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha)
+    {
+        const auto& image = static_cast<const Image&>(picture);
+        auto* bitmap = BitmapOf(picture);
+        if (!bitmap)
             return false;
         // A bitmap brush gives rounded corners without a clip layer.
         ComPtr<ID2D1BitmapBrush> brush;
-        m_rt->CreateBitmapBrush(image.bitmap.Get(),
+        m_rt->CreateBitmapBrush(bitmap,
                                 D2D1::BitmapBrushProperties(D2D1_EXTEND_MODE_CLAMP, D2D1_EXTEND_MODE_CLAMP, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR),
                                 D2D1::BrushProperties(alpha), &brush);
         if (!brush)
@@ -230,16 +348,18 @@ namespace sd
     IDWriteTextFormat* D2DPainter::Format(const Font& font)
     {
         const bool icon = font.face == Font::Face::Icon;
-        const int key = (static_cast<int>(std::lround(font.dip * 4.f)) << 8) | (font.inUnits ? 128 : 0) | (font.bold ? 64 : 0) | (font.left ? 32 : 0) | (icon ? 16 : 0) | (font.semibold ? 8 : 0) | (font.wraps ? 4 : 0) |
+        const int key = (static_cast<int>(std::lround(font.dip * 4.f)) << 9) | (font.right ? 256 : 0) | (font.inUnits ? 128 : 0) | (font.bold ? 64 : 0) | (font.left ? 32 : 0) | (icon ? 16 : 0) | (font.semibold ? 8 : 0) | (font.wraps ? 4 : 0) |
                         (font.fromTop ? 2 : 0) | (font.ellipsis ? 1 : 0);
-        auto& format = m_formats[key];
-        if (format || FAILED(m_dwrite->CreateTextFormat((icon ? m_iconFamily : m_textFamily).c_str(), nullptr,
+        if (font.family && m_otherFormats.size() > 600)
+            m_otherFormats.clear();
+        auto& format = font.family ? m_otherFormats[std::to_wstring(key) + font.family] : m_formats[key];
+        if (format || FAILED(m_dwrite->CreateTextFormat(font.family ? font.family : (icon ? m_iconFamily : m_textFamily).c_str(), nullptr,
                                                         font.bold       ? DWRITE_FONT_WEIGHT_BOLD
                                                         : font.semibold ? DWRITE_FONT_WEIGHT_SEMI_BOLD
                                                                         : DWRITE_FONT_WEIGHT_NORMAL,
                                                         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, font.inUnits ? font.dip : font.dip * m_scale, L"", &format)))
             return format.Get();
-        format->SetTextAlignment(font.left ? DWRITE_TEXT_ALIGNMENT_LEADING : DWRITE_TEXT_ALIGNMENT_CENTER);
+        format->SetTextAlignment(font.left ? DWRITE_TEXT_ALIGNMENT_LEADING : font.right ? DWRITE_TEXT_ALIGNMENT_TRAILING : DWRITE_TEXT_ALIGNMENT_CENTER);
         format->SetParagraphAlignment(font.fromTop ? DWRITE_PARAGRAPH_ALIGNMENT_NEAR : DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
         format->SetWordWrapping(font.wraps ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
         if (font.ellipsis)
@@ -259,6 +379,21 @@ namespace sd
             return;
         if (const auto brush = Brush(colour, alpha))
             m_rt->DrawText(text.c_str(), static_cast<UINT32>(text.size()), format, box, brush.Get(), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+    }
+
+    bool D2DPainter::HasFont(const std::wstring& family)
+    {
+        if (const auto it = m_fonts.find(family); it != m_fonts.end())
+            return it->second;
+        ComPtr<IDWriteFontCollection> fonts;
+        ComPtr<IDWriteFontFamily> found;
+        ComPtr<IDWriteFont> font;
+        UINT32 index = 0;
+        BOOL exists = FALSE;
+        return m_fonts[family] = SUCCEEDED(m_dwrite->GetSystemFontCollection(&fonts)) && SUCCEEDED(fonts->FindFamilyName(family.c_str(), &index, &exists)) && exists &&
+                                 SUCCEEDED(fonts->GetFontFamily(index, &found)) &&
+                                 SUCCEEDED(found->GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, &font)) &&
+                                 !font->IsSymbolFont();
     }
 
     float D2DPainter::TextWidth(const std::wstring& text, const Font& font)
@@ -312,6 +447,12 @@ namespace sd
         Transform(D2D1::Matrix3x2F::Scale(x, y, centre));
     }
 
+    Painter::Matrix D2DPainter::Turned(float degrees, D2D1_POINT_2F centre) const
+    {
+        const auto m = D2D1::Matrix3x2F::Rotation(degrees, centre);
+        return { m._11, m._12, m._21, m._22, m._31, m._32 };
+    }
+
     std::optional<Painter::PixelGrid> D2DPainter::Grid() const
     {
         // The target's pixels per unit, and whether its transform only moves (no zoom or turn): only then
@@ -328,15 +469,27 @@ namespace sd
         return PixelGrid{ m._31, m._32, dx / 96.f, dy / 96.f, D2D1::RectF(-m._31, -m._32, size.width - m._31, size.height - m._32) };
     }
 
+    bool D2DPainter::PushClip(ID2D1Geometry* inside, float alpha)
+    {
+        // No layer of our own: Direct2D reuses its, which matters with many clips on a large picture.
+        m_clips.emplace_back().layer = inside != nullptr;
+        if (inside)
+            m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), inside, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), nullptr);
+        return inside != nullptr;
+    }
+
     bool D2DPainter::Clip(const D2D1_RECT_F& box, float corner, float alpha)
     {
         ComPtr<ID2D1RoundedRectangleGeometry> inside;
-        auto& layer = m_clips.emplace_back().layer;
-        if (SUCCEEDED(m_d2d->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, corner, corner), &inside)) && SUCCEEDED(m_rt->CreateLayer(&layer)))
-            m_rt->PushLayer(D2D1::LayerParameters(D2D1::InfiniteRect(), inside.Get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), alpha), layer.Get());
-        else
-            layer.Reset();
-        return layer != nullptr;
+        Factory()->CreateRoundedRectangleGeometry(D2D1::RoundedRect(box, corner, corner), &inside);
+        return PushClip(inside.Get(), alpha);
+    }
+
+    bool D2DPainter::ClipEllipse(D2D1_POINT_2F centre, float across, float down)
+    {
+        ComPtr<ID2D1EllipseGeometry> inside;
+        Factory()->CreateEllipseGeometry(D2D1::Ellipse(centre, across, down), &inside);
+        return PushClip(inside.Get(), 1.f);
     }
 
     void D2DPainter::Clip(const D2D1_RECT_F& box)
