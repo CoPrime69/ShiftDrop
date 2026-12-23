@@ -246,25 +246,4 @@ namespace sd::theme
     {
         return HasFamily(dwrite, L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
     }
-
-    float EaseOutCubic(float t)
-    {
-        t = 1.f - std::clamp(t, 0.f, 1.f);
-        return 1.f - t * t * t;
-    }
-
-    float EaseInOutCubic(float t)
-    {
-        t = std::clamp(t, 0.f, 1.f);
-        return t < 0.5f ? 4.f * t * t * t : 1.f - std::pow(-2.f * t + 2.f, 3.f) / 2.f;
-    }
-
-    float Spring(float t)
-    {
-        t = std::clamp(t, 0.f, 1.f);
-        if (t >= 1.f)
-            return 1.f;
-        // Damped oscillation, normalised so it starts at 0 and has settled by t = 1.
-        return 1.f - std::exp(-6.f * t) * std::cos(7.5f * t);
-    }
 }

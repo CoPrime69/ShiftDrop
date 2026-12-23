@@ -7,7 +7,7 @@
 #include <vector>
 
 // How each slice's label fits its tile, and where the centre's text goes when the drag picture is
-// over it (pure math, kept free of Direct2D so it can be unit-tested; Overlay.cpp draws with it).
+// over it (pure math, kept free of Direct2D so it can be unit-tested; WheelDrawing.cpp draws with it).
 // Lengths are DIPs, times the wheel's scale (the monitor's DPI and the Size setting) when drawn.
 //
 // Every tile's label has one style (Brand Guidelines › Wheel type rules): Segoe UI Variable Text,
