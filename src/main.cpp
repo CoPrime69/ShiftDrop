@@ -215,12 +215,7 @@ namespace sd
             m_features = LoadFeatures();
             std::vector<WheelRing> rings = BuildRings();
             m_appearance = LoadAppearance();
-            {
-                wchar_t tag[64]{};
-                GetPrivateProfileStringW(L"Ocr", L"Language", L"", tag, ARRAYSIZE(tag), SettingsPath().c_str());
-                if (tag[0] && !EqualsNoCase(tag, L"auto"))
-                    ocr::SetLanguage(tag);
-            }
+            ocr::LoadLanguageChoice();
             m_island = std::make_unique<Island>(m_instance, rings, [this] { RevealInExplorer(m_lastOutputs); });
             if (!m_island->Create())
                 return false;
@@ -578,14 +573,7 @@ namespace sd
             }
             default:
                 if (id >= IDM_OCR_BASE && id <= IDM_OCR_LAST)
-                {
-                    // 0 = Automatic, else the language at that place in the list the menu showed.
-                    const size_t i = id - IDM_OCR_BASE;
-                    const std::wstring tag = i == 0 || i > m_ocrLanguages.size() ? L"" : m_ocrLanguages[i - 1].tag;
-                    ocr::SetLanguage(tag);
-                    WritePrivateProfileStringW(L"Ocr", L"Language", tag.empty() ? L"auto" : tag.c_str(), SettingsPath().c_str());
-                    log::Info(L"ocr: language {}", tag.empty() ? L"automatic" : tag);
-                }
+                    ocr::ChooseLanguage(m_ocrLanguages, id - IDM_OCR_BASE);   // from the list the menu showed
                 break;
             }
         }
@@ -803,58 +791,6 @@ namespace sd
                 m_island->SetPanelSize(m_preferences.panelSize);
         }
 
-        // Every slice, by section and by the kind of file it is for, for the Settings window.
-        SettingsTree BuildSettingsTree() const
-        {
-            SettingsTree tree;
-            struct Kind
-            {
-                const wchar_t* title;
-                const wchar_t* sample;   // a name its slices apply to (by extension; the file need not exist)
-            };
-            static constexpr Kind kKinds[] = {
-                { L"Photos", L"x.jpg" },          { L"Video", L"x.mp4" },          { L"Audio", L"x.mp3" },
-                { L"PDF", L"x.pdf" },             { L"Documents", L"x.docx" },     { L"Spreadsheets", L"x.xlsx" },
-                { L"Subtitles", L"x.srt" },       { L"Archives", L"x.zip" },
-            };
-            for (int i = 0; i < kRingCount; ++i)
-            {
-                const auto ring = static_cast<Ring>(i);
-                SettingsTree::Section section{ ring, RingTitle(ring), {} };
-                std::vector<SettingsTree::Group> groups;
-                const auto groupFor = [&](const std::wstring& title) -> SettingsTree::Group& {
-                    for (auto& g : groups)
-                        if (g.title == title)
-                            return g;
-                    return groups.emplace_back(SettingsTree::Group{ title, {} });
-                };
-                for (const auto& recipe : m_recipes.All())
-                {
-                    if (recipe.ring != RingId(ring))
-                        continue;
-                    std::vector<bool> applies;
-                    for (const auto& k : kKinds)
-                        applies.push_back(m_runner->Applies(recipe, k.sample));
-                    std::wstring title = L"Other";
-                    if (recipe.IsFileAction() || std::all_of(applies.begin(), applies.begin() + 4, [](bool b) { return b; }))
-                        title = L"Any file";
-                    else if (applies[1] && applies[2])
-                        title = L"Video and audio";
-                    else
-                        for (size_t k = 0; k < applies.size(); ++k)
-                            if (applies[k])
-                            {
-                                title = kKinds[k].title;
-                                break;
-                            }
-                    groupFor(title).slices.push_back(SettingsTree::Slice{ recipe.id, recipe.label, recipe.description, SliceLook(recipe).icon });
-                }
-                section.groups = std::move(groups);
-                tree.sections.push_back(std::move(section));
-            }
-            return tree;
-        }
-
         // What the Settings window opens on: the slices, the preferences and what the tray menu offers.
         SettingsState SettingsSnapshot()
         {
@@ -867,14 +803,9 @@ namespace sd
             state.shelfOn = m_shelf && m_shelf->IsOn();
             state.browserDrops = VirtualOutputChoice();
             // The same list, in the same order, as the tray menu's: Settings sends its command ids.
-            m_ocrLanguages = ocr::Languages();
-            const auto current = ocr::LanguageChoice();
-            for (size_t i = 0; i < m_ocrLanguages.size() && IDM_OCR_BASE + i + 1 <= IDM_OCR_LAST; ++i)
-            {
-                state.ocrLanguages.push_back(m_ocrLanguages[i].name.empty() ? m_ocrLanguages[i].tag : m_ocrLanguages[i].name);
-                if (EqualsNoCase(m_ocrLanguages[i].tag, current))
-                    state.ocrChoice = static_cast<int>(i) + 1;
-            }
+            m_ocrLanguages = ocr::ListLanguages(IDM_OCR_LAST - IDM_OCR_BASE);
+            state.ocrLanguages = m_ocrLanguages.names;
+            state.ocrChoice = m_ocrLanguages.chosen;
             state.shellMenuAvailable = m_keyboard != nullptr;
             state.shellMenuOn = m_keyboard && KeyboardController::ShellMenuOn();
             if (m_updates)
@@ -1011,17 +942,11 @@ namespace sd
                 extras.shelf = m_shelf != nullptr;
                 extras.shelfOn = m_shelf && m_shelf->IsOn();
                 // A text-recognition language choice, only when there is more than one to pick from.
-                m_ocrLanguages = ocr::Languages();
-                if (m_ocrLanguages.size() > 1)
+                m_ocrLanguages = ocr::ListLanguages(IDM_OCR_LAST - IDM_OCR_BASE);
+                if (m_ocrLanguages.names.size() > 1)
                 {
-                    TrayChoice choice{ L"Text recognition language", IDM_OCR_BASE, { L"Automatic" }, 0 };
-                    const auto current = ocr::LanguageChoice();
-                    for (size_t i = 0; i < m_ocrLanguages.size() && IDM_OCR_BASE + i + 1 <= IDM_OCR_LAST; ++i)
-                    {
-                        choice.items.push_back(m_ocrLanguages[i].name.empty() ? m_ocrLanguages[i].tag : m_ocrLanguages[i].name);
-                        if (EqualsNoCase(m_ocrLanguages[i].tag, current))
-                            choice.checked = static_cast<int>(i) + 1;
-                    }
+                    TrayChoice choice{ L"Text recognition language", IDM_OCR_BASE, { L"Automatic" }, m_ocrLanguages.chosen };
+                    choice.items.insert(choice.items.end(), m_ocrLanguages.names.begin(), m_ocrLanguages.names.end());
                     extras.choices.push_back(std::move(choice));
                 }
                 // Where files dragged out of a browser or a mail app are saved (VirtualDrop.h).
@@ -1056,7 +981,7 @@ namespace sd
         std::unique_ptr<Overlay> m_overlay;
         std::unique_ptr<SettingsWindow> m_settingsWindow;
         std::unique_ptr<RenameWindow> m_renameWindow;
-        std::vector<ocr::Language> m_ocrLanguages;   // as the tray menu last listed them
+        ocr::LanguageList m_ocrLanguages;   // as the tray menu last listed them
         std::unique_ptr<Shelf> m_shelf;      // after the island: results hand it their outputs
         std::unique_ptr<HistoryWindow> m_historyWindow;
         std::unique_ptr<PreviewCard> m_preview;            // after the overlay, which reports highlights to it

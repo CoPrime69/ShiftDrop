@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The app's AppStream entry: what software centres show for it. -->
+<component type="desktop-application">
+  <id>io.github.CoPrime69.ShiftDrop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>ShiftDrop</name>
+  <summary>Convert and shrink files without opening an app</summary>
+  <developer id="io.github.coprime69">
+    <name>CoPrime69</name>
+  </developer>
+  <description>
+    <p>
+      ShiftDrop converts and shrinks files from a wheel of actions: a photo becomes a WebP, a video
+      gets smaller, a document becomes a PDF, a spreadsheet a CSV, and PDFs are merged or compressed. The result lands next to the original, which is never touched, and
+      every run can be undone from History.
+    </p>
+    <p>
+      It works offline and waits in the background, with a tray icon where the desktop has one.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.CoPrime69.ShiftDrop.desktop</launchable>
+  <url type="homepage">https://github.com/CoPrime69/ShiftDrop</url>
+  <url type="bugtracker">https://github.com/CoPrime69/ShiftDrop/issues</url>
+  <content_rating type="oars-1.1"/>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+</component>

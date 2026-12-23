@@ -1,8 +1,7 @@
 #pragma once
 #include "JobQueue.h"
 
-#include <windows.h>
-#include <objbase.h>
+#include "platform/Threads.h"
 
 #include <algorithm>
 #include <atomic>
@@ -28,10 +27,8 @@ namespace sd::pdf
         const size_t threads = std::min<size_t>(JobQueue::PoolThreads(), count);
         for (size_t t = 1; t < threads; ++t)
             helpers.emplace_back([&] {
-                const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+                const platform::ComApartmentForThread mta(false);
                 run();
-                if (SUCCEEDED(hr))
-                    CoUninitialize();
             });
         run();
     }   // the helpers join here

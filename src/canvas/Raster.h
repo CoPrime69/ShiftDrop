@@ -1,8 +1,7 @@
 #pragma once
 #include "Action.h"
 
-#include <windows.h>
-#include <objidl.h>
+#include "platform/WinTypes.h"   // UINT, HRESULT
 
 #include <cstdint>
 #include <string>
@@ -41,7 +40,6 @@ namespace sd::canvas
 
     // Encodes into a brand-new container that holds only the pixels, the resolution and the colour
     // profile: no EXIF, GPS, XMP, IPTC, thumbnail or text. JPEG and BMP are flattened on white.
-    HRESULT SaveRaster(const Raster& image, const ImageFormatInfo& format, int quality, IStream* out, std::wstring& error);
     HRESULT SaveRasterToFile(const Raster& image, const ImageFormatInfo& format, int quality, const std::wstring& path, std::wstring& error);
     // The same, into memory (for a container edit before the bytes go to disk).
     HRESULT EncodeRaster(const Raster& image, const ImageFormatInfo& format, int quality, std::vector<uint8_t>& bytes, std::wstring& error);

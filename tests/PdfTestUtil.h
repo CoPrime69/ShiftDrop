@@ -6,10 +6,9 @@
 #include "pdf/PdfDoc.h"
 #include "pdf/PdfWriter.h"
 #include "pdf/TextLayout.h"
+#include "platform/Threads.h"
 
 #include <qpdf/QPDFPageDocumentHelper.hh>
-
-#include <objbase.h>
 
 #include <format>
 #include <functional>
@@ -26,10 +25,8 @@ namespace sd::test
     inline void RunMta(const std::function<void()>& fn)
     {
         std::thread([&] {
-            const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            const platform::ComApartmentForThread mta(false);
             fn();
-            if (SUCCEEDED(hr))
-                CoUninitialize();
         }).join();
     }
 

@@ -1,6 +1,5 @@
 #include "crop/CropTool.h"
 
-#include <windows.h>
 
 #include <cmath>
 #include <format>

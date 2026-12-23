@@ -70,6 +70,7 @@ inline constexpr HRESULT E_UNEXPECTED = static_cast<HRESULT>(0x8000FFFFu);
 inline constexpr HRESULT E_OUTOFMEMORY = static_cast<HRESULT>(0x8007000Eu);
 inline constexpr HRESULT E_INVALIDARG = static_cast<HRESULT>(0x80070057u);
 inline constexpr HRESULT WINCODEC_ERR_BADIMAGE = static_cast<HRESULT>(0x88982F60u);   // a picture that can't be read
+inline constexpr HRESULT WINCODEC_ERR_BADHEADER = static_cast<HRESULT>(0x88982F61u);   // its header can't be read
 
 constexpr bool SUCCEEDED(HRESULT hr) { return hr >= 0; }
 constexpr bool FAILED(HRESULT hr) { return hr < 0; }
@@ -80,6 +81,7 @@ inline constexpr unsigned long ERROR_FILE_EXISTS = 80;
 inline constexpr unsigned long ERROR_ALREADY_EXISTS = 183;
 inline constexpr unsigned long ERROR_FILE_TOO_LARGE = 223;
 inline constexpr unsigned long ERROR_DIRECTORY = 267;
+inline constexpr unsigned long ERROR_ARITHMETIC_OVERFLOW = 534;
 inline constexpr unsigned long ERROR_CANCELLED = 1223;
 
 // A Win32 error code as an HRESULT (facility 7, FACILITY_WIN32), as winerror.h defines it.

@@ -291,13 +291,19 @@ namespace sd
 
     HRESULT EncodePicture(const formats::Image& picture, const ImageFormatInfo& format, int quality, std::vector<uint8_t>& out, std::wstring& error)
     {
+        return EncodePicture(picture, format, quality, 0, 0, out, error);
+    }
+
+    HRESULT EncodePicture(const formats::Image& picture, const ImageFormatInfo& format, int quality, double dpiX, double dpiY, std::vector<uint8_t>& out,
+                          std::wstring& error)
+    {
         if (std::wstring why; !CanWrite(format, &why))
         {
             error = why;
             return E_NOTIMPL;
         }
         std::wstring why;
-        if (const HRESULT hr = Encode(picture, format, quality, 0, 0, out, why); FAILED(hr))
+        if (const HRESULT hr = Encode(picture, format, quality, dpiX, dpiY, out, why); FAILED(hr))
         {
             error = why.empty() ? std::format(L"encode: {}", HResultText(hr)) : L"encode: " + why;
             return hr;

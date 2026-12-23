@@ -1,5 +1,6 @@
 #include "archive/EntryPipe.h"
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -8,28 +9,13 @@ namespace sd::archive
 {
     namespace
     {
-        bool WriteAll(HANDLE h, const void* data, size_t size)
-        {
-            const auto* p = static_cast<const char*>(data);
-            while (size > 0)
-            {
-                DWORD written = 0;
-                const DWORD chunk = static_cast<DWORD>(std::min<size_t>(size, 1u << 20));
-                if (!WriteFile(h, p, chunk, &written, nullptr) || written == 0)
-                    return false;
-                p += written;
-                size -= written;
-            }
-            return true;
-        }
-
-        bool ReadAll(HANDLE h, void* data, size_t size)
+        bool ReadAll(platform::File& file, void* data, size_t size)
         {
             auto* p = static_cast<char*>(data);
             while (size > 0)
             {
-                DWORD read = 0;
-                if (!ReadFile(h, p, static_cast<DWORD>(std::min<size_t>(size, 1u << 20)), &read, nullptr) || read == 0)
+                size_t read = 0;
+                if (!file.Read(p, size, read) || read == 0)
                     return false;
                 p += read;
                 size -= read;
@@ -91,7 +77,7 @@ namespace sd::archive
         }
 
         // The answer to a 'K' frame, built in one buffer that is wiped as soon as it is written.
-        bool SendPassword(HANDLE pipe, const Secret& password)
+        bool SendPassword(platform::File& pipe, const Secret& password)
         {
             const auto count = static_cast<uint32_t>(password.size());
             const auto length = static_cast<uint32_t>(sizeof(count) + count * sizeof(wchar_t));
@@ -102,7 +88,7 @@ namespace sd::archive
             std::memcpy(p + 5, &count, sizeof(count));
             std::memcpy(p + 9, password.c_str(), count * sizeof(wchar_t));
             frame.SetSize(5 + length);
-            return WriteAll(pipe, frame.c_str(), frame.size());
+            return pipe.Write(frame.c_str(), frame.size());
         }
     }
 
@@ -112,7 +98,7 @@ namespace sd::archive
         header[0] = type;
         const auto length = static_cast<uint32_t>(size);
         std::memcpy(header + 1, &length, sizeof(length));
-        return WriteAll(m_pipe, header, sizeof(header)) && (size == 0 || WriteAll(m_pipe, payload, size));
+        return m_pipe.Write(header, sizeof(header)) && (size == 0 || m_pipe.Write(payload, size));
     }
 
     Result PipeWriter::Begin(const Entry& entry)
@@ -122,6 +108,7 @@ namespace sd::archive
         Put(p, entry.size);
         Put(p, entry.mtime);
         Put(p, entry.atime);
+        Put(p, static_cast<uint8_t>(entry.runnable ? 1 : 0));
         PutText(p, entry.name);
         PutText(p, entry.link);
         return Frame('E', p.data(), p.size()) ? Result{} : Fail(Status::Io, L"pipe closed");
@@ -183,7 +170,7 @@ namespace sd::archive
         return count > 0;
     }
 
-    Result PumpPipe(HANDLE pipe, IEntrySink& sink, const std::function<void(uint64_t)>& progress, const PasswordFn& password)
+    Result PumpPipe(platform::File& pipe, IEntrySink& sink, const std::function<void(uint64_t)>& progress, const PasswordFn& password)
     {
         std::vector<char> payload;
         bool inEntry = false, fileEntry = false;
@@ -207,11 +194,12 @@ namespace sd::archive
                 if (inEntry)
                     return Malformed();
                 Entry e;
-                uint8_t type = 0;
+                uint8_t type = 0, runnable = 0;
                 if (!in.Get(type) || type > static_cast<uint8_t>(EntryType::Other) || !in.Get(e.size) || !in.Get(e.mtime) || !in.Get(e.atime) ||
-                    !in.GetText(e.name) || !in.GetText(e.link) || !in.AtEnd())
+                    !in.Get(runnable) || runnable > 1 || !in.GetText(e.name) || !in.GetText(e.link) || !in.AtEnd())
                     return Malformed();
                 e.type = static_cast<EntryType>(type);
+                e.runnable = runnable != 0;
                 inEntry = true;
                 fileEntry = e.type == EntryType::File;
                 if (auto r = sink.Begin(e); !r.ok())

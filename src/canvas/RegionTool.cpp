@@ -1,7 +1,7 @@
 #include "canvas/RegionTool.h"
 #include "Utf.h"
 
-#include <windows.h>
+#include "platform/WinTypes.h"   // the keys
 
 namespace sd::canvas
 {

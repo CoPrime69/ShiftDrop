@@ -97,6 +97,8 @@ namespace sd
         // until then their names alone decide; the job checks the rest once they are saved.
         const bool unsaved = !files.empty() && platform::OnlyANameYet(files.front());
         const auto accepts = [&](const Recipe& recipe, const std::wstring& f, std::wstring* why) {
+            if (const auto* engine = m_runner->EngineFor(recipe); engine && engine->NeedsEditor(recipe) && !engine->EditorAvailable(recipe, why))
+                return false;
             if (!unsaved)
                 return m_runner->Accepts(recipe, f, why);
             if (recipe.IsMedia() && !m_media->Available())
@@ -655,5 +657,56 @@ namespace sd
         if (savedTo.empty())
             return subfolder ? std::format(L"in a \u201c{}\u201d folder next to the originals", kOutputSubfolder) : L"next to the originals";
         return subfolder ? std::format(L"to {}\\{}", FolderName(savedTo), kOutputSubfolder) : std::format(L"to {}", FolderName(savedTo));
+    }
+
+    SettingsTree AppCore::BuildSettingsTree() const
+    {
+        SettingsTree tree;
+        struct Kind
+        {
+            const wchar_t* title;
+            const wchar_t* sample;   // a name its slices apply to (by extension; the file need not exist)
+        };
+        static constexpr Kind kKinds[] = {
+            { L"Photos", L"x.jpg" },          { L"Video", L"x.mp4" },          { L"Audio", L"x.mp3" },
+            { L"PDF", L"x.pdf" },             { L"Documents", L"x.docx" },     { L"Spreadsheets", L"x.xlsx" },
+            { L"Subtitles", L"x.srt" },       { L"Archives", L"x.zip" },
+        };
+        for (int i = 0; i < kRingCount; ++i)
+        {
+            const auto ring = static_cast<Ring>(i);
+            SettingsTree::Section section{ ring, RingTitle(ring), {} };
+            std::vector<SettingsTree::Group> groups;
+            const auto groupFor = [&](const std::wstring& title) -> SettingsTree::Group& {
+                for (auto& g : groups)
+                    if (g.title == title)
+                        return g;
+                return groups.emplace_back(SettingsTree::Group{ title, {} });
+            };
+            for (const auto& recipe : m_recipes.All())
+            {
+                if (recipe.ring != RingId(ring))
+                    continue;
+                std::vector<bool> applies;
+                for (const auto& k : kKinds)
+                    applies.push_back(m_runner->Applies(recipe, k.sample));
+                std::wstring title = L"Other";
+                if (recipe.IsFileAction() || std::all_of(applies.begin(), applies.begin() + 4, [](bool b) { return b; }))
+                    title = L"Any file";
+                else if (applies[1] && applies[2])
+                    title = L"Video and audio";
+                else
+                    for (size_t k = 0; k < applies.size(); ++k)
+                        if (applies[k])
+                        {
+                            title = kKinds[k].title;
+                            break;
+                        }
+                groupFor(title).slices.push_back(SettingsTree::Slice{ recipe.id, recipe.label, recipe.description, SliceLook(recipe).icon });
+            }
+            section.groups = std::move(groups);
+            tree.sections.push_back(std::move(section));
+        }
+        return tree;
     }
 }

@@ -5,10 +5,10 @@
 #include <string_view>
 #include <vector>
 
-// Text recognition through Windows' built-in OCR, Windows.Media.Ocr. It is
-// part of Windows: nothing is bundled or downloaded, and it uses the OCR languages the user has
-// installed. The WinRT code lives in WinOcr.cpp (built only by MSVC); everything here is plain C++ so
-// the logic around it is unit-tested anywhere.
+// Text recognition through what the system has: Windows' built-in OCR, Windows.Media.Ocr, or Tesseract
+// where the user has installed it on Linux. Nothing is bundled or downloaded, and it uses the OCR
+// languages the user has installed. The WinRT code lives in WinOcr.cpp (built only by MSVC), Tesseract's in
+// platform/linux/Tesseract.cpp; everything here is plain C++ so the logic around it is unit-tested anywhere.
 namespace sd::ocr
 {
     struct Word
@@ -19,7 +19,7 @@ namespace sd::ocr
 
     struct Line
     {
-        std::wstring text;          // the line as Windows joined it (spaces where the language uses them)
+        std::wstring text;          // the line as the recogniser joined it (spaces where the language uses them)
         std::vector<Word> words;
     };
 
@@ -30,24 +30,29 @@ namespace sd::ocr
         std::wstring language;            // BCP-47 tag of the recogniser that ran, "en-US"
     };
 
-    // An OCR language Windows has installed.
+    // An OCR language that is installed.
     struct Language
     {
         std::wstring tag;    // BCP-47, "en-US"
-        std::wstring name;   // as Windows names it, "English (United States)"
+        std::wstring name;   // as the system names it, "English (United States)"
     };
 
-    // Installed by WinOcr.cpp at startup; all null where Windows OCR is not compiled in (MinGW tests).
+    // Installed at startup by WinOcr.cpp or Tesseract.cpp; all null where neither is compiled in (MinGW tests).
     struct Hooks
     {
         // Is OCR usable on this PC? `why` explains a "no" (no OCR language installed...). Cheap, may be
         // called on the UI thread.
         bool (*available)(std::wstring* why) = nullptr;
-        // Recognises text in `image` (any size; scaled down internally if Windows' limit is smaller,
+        // Recognises text in `image` (any size; scaled internally to what the recogniser takes,
         // boxes are given back in `image`'s pixels). Blocks: call it on a worker thread (MTA).
         bool (*recognize)(const pdf::Bitmap& image, Result& out, std::wstring& error) = nullptr;
-        // The installed OCR languages, in Windows' order. Cheap, may be called on the UI thread.
+        // The installed OCR languages, in the system's order. Cheap, may be called on the UI thread.
         std::vector<Language> (*languages)() = nullptr;
+        // Are the slices that read text on the wheel at all? Null: always, dimmed with `available`'s reason
+        // when they can't be used, as Windows has OCR and only its languages can be missing.
+        bool (*offered)() = nullptr;
+        // What the messages call it when it isn't compiled in.
+        const wchar_t* name = L"Windows OCR";
     };
     Hooks& Platform();
 
@@ -59,6 +64,19 @@ namespace sd::ocr
     // languages first). Set from the tray menu; read on worker threads.
     void SetLanguage(const std::wstring& tag);
     std::wstring LanguageChoice();
+
+    // The languages to choose from, for the tray menu and Settings: "Automatic", which is choice 0, then these.
+    struct LanguageList
+    {
+        std::vector<Language> languages;
+        std::vector<std::wstring> names;   // as they are shown
+        int chosen = 0;
+    };
+    LanguageList ListLanguages(size_t most);
+    // Sets choice `i` of that list and keeps it in settings.ini ([Ocr] Language).
+    void ChooseLanguage(const LanguageList& list, size_t i);
+    // Sets the one kept there, at startup.
+    void LoadLanguageChoice();
     bool Recognize(const pdf::Bitmap& image, Result& out, std::wstring& error);
 
     // Words in a piece of text: runs of non-space characters that hold a letter or a digit.

@@ -194,6 +194,9 @@ namespace sd::test
         std::vector<std::string> Menu(const std::function<void()>& open, std::vector<std::vector<UINT>> keys)
         {
             s_menu = { {}, std::move(keys) };
+            // Out of the way: a menu that opens under the PC's own mouse has that item picked, and the arrow keys go
+            // on from there.
+            SetCursorPos(GetSystemMetrics(SM_CXSCREEN) - 1, GetSystemMetrics(SM_CYSCREEN) - 1);
             const auto late = SetTimer(nullptr, 0, 10000, [](HWND, UINT, UINT_PTR, DWORD) {
                 ADD_FAILURE() << "the menu stayed up";
                 EndMenu();

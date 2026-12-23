@@ -4,9 +4,7 @@
 #include "Strings.h"
 #include "docs/Formats.h"
 #include "Utf.h"
-
-#include <windows.h>
-#include <shlwapi.h>
+#include "platform/FileNames.h"
 
 #include <algorithm>
 #include <cctype>
@@ -108,11 +106,8 @@ namespace sd::docs
         std::wstring path;
         if (lower.starts_with("file:"))
         {
-            wchar_t buffer[2048]{};
-            DWORD n = ARRAYSIZE(buffer);
-            if (FAILED(PathCreateFromUrlW(Widen(src).c_str(), buffer, &n, 0)))
+            if (!platform::PathFromFileUrl(Widen(src), path))
                 return -1;
-            path = buffer;
         }
         else
         {
@@ -126,7 +121,7 @@ namespace sd::docs
                 return -1;
             auto rel = std::string(src.substr(0, src.find_first_of("?#")));
             path = Widen(PercentDecode(rel));
-            std::replace(path.begin(), path.end(), L'/', L'\\');
+            path = std::filesystem::path(path).make_preferred().wstring();   // "images/a.png" is "images\\a.png" on Windows
             const std::filesystem::path p(path);
             if (p.is_relative())
             {

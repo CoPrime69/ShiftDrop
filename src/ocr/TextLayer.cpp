@@ -13,11 +13,19 @@ namespace sd::ocr
         // Every glyph of the font is 500/1000 em wide (its /DW); Tz stretches a word to its box.
         constexpr double kGlyphEm = 0.5;
 
+        // The font has a code for each character of the Basic Multilingual Plane. One beyond it is two surrogates in
+        // Windows' wchar_t, and one unit of its own elsewhere: left out in both.
+        bool HasCode(wchar_t c)
+        {
+            const auto unit = static_cast<uint32_t>(c);
+            return unit < 0xD800 || (unit > 0xDFFF && unit <= 0xFFFF);
+        }
+
         size_t CodeCount(std::wstring_view text)
         {
             size_t n = 0;
             for (const wchar_t c : text)
-                if (c < 0xD800 || c > 0xDFFF)
+                if (HasCode(c))
                     ++n;
             return n;
         }
@@ -52,7 +60,7 @@ namespace sd::ocr
     {
         std::string hex = "<";
         for (const wchar_t c : text)
-            if (c < 0xD800 || c > 0xDFFF)
+            if (HasCode(c))
                 hex += std::format("{:04X}", static_cast<unsigned>(c));
         if (spaceAfter)
             hex += "0020";

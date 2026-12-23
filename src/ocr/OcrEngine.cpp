@@ -41,7 +41,10 @@ namespace sd::ocr
 
             bool Handles(const Recipe& recipe) const override { return recipe.steps.size() == 1 && ActionOf(recipe).starts_with("ocr."); }
 
-            bool Applies(const Recipe&, const std::wstring& path) const override { return HasPdfExtension(path) || IsReadableImage(path); }
+            bool Applies(const Recipe&, const std::wstring& path) const override
+            {
+                return (!Platform().offered || Platform().offered()) && (HasPdfExtension(path) || IsReadableImage(path));
+            }
 
             bool Accepts(const Recipe& recipe, const std::wstring& path, std::wstring* why) const override
             {
@@ -62,7 +65,7 @@ namespace sd::ocr
                 if (isPdf && !RenderingAvailable())
                 {
                     if (why)
-                        *why = L"Windows' PDF renderer is not available";
+                        *why = std::format(L"{} is not available", Renderer().name);
                     return false;
                 }
                 return true;

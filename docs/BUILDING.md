@@ -454,22 +454,32 @@ Fixed, Removed); each release gets its own `## [X.Y.Z] - <date>` section.
 
 ## Linux
 
-The Linux port ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)) builds the core library and its
-unit tests so far; there is no Linux app yet. It uses the distro's own libraries, not vcpkg, with GCC 13
-or Clang 17 or later. On Fedora:
+The Linux port ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)) builds the core library, its
+unit tests and the app: `shiftdrop`, with the wheel, the top panel, Settings, History, the Float shelf,
+the tray, start at sign-in and the editors. It uses the distro's own libraries, not vcpkg, with GCC 13 or
+Clang 17 or later, and GTK 4.12 or later. On Fedora:
 
 ```bash
 sudo dnf install gcc-c++ clang cmake ninja-build git \
   sqlite-devel json-devel qpdf-devel zlib-ng-compat-devel miniz-devel pugixml-devel md4c-devel gtest-devel gmock-devel \
   turbojpeg-devel libpng-devel libtiff-devel giflib-devel libwebp-devel libavif-devel lunasvg-devel fontconfig-devel \
-  glib2-devel dbus-daemon
+  glib2-devel libarchive-devel libgsf-devel pango-devel cairo-devel gtk4-devel harfbuzz-devel pipewire-devel default-fonts-core-mono dbus-daemon
 cmake --preset linux-gcc      # or linux-clang
 cmake --build --preset linux-gcc
 ctest --preset linux-gcc
 ```
 
-The tray, shortcut and desktop-settings tests start a D-Bus of their own with `dbus-daemon`, and skip
-without it. One test makes a PDF with LibreOffice, and skips when it isn't installed
+Documents and spreadsheets become PDFs through Pango and cairo, where Windows prints them to
+"Microsoft Print to PDF". The video and audio editor plays its sound through PipeWire; built without its
+headers it has no sound, and CMake says so. RTF documents and slices that need PDF pages as pictures are dimmed for now, with
+the reason.
+
+`build/linux-gcc/shiftdrop` runs the app from the build folder. The desktop shows its notifications
+and icon only once its desktop entry is installed: `sudo cmake --install build/linux-gcc` puts the
+program, the entry, its AppStream entry and the icon under `/usr/local`. The tray, shortcut and
+desktop-settings tests start a D-Bus of their own with `dbus-daemon`, and skip without it. One test reads a picture with
+Tesseract, and skips when it or its language data isn't installed (`sudo dnf install tesseract
+tesseract-langpack-eng`). One test makes a PDF with LibreOffice, and skips when it isn't installed
 (`sudo dnf install libreoffice-writer`).
 
 The Linux presets show only on Linux; `linux-ci` is CI's (Release, every compile through sccache).

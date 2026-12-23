@@ -45,6 +45,25 @@ Build and test only, not shipped:
 |---|---|---|
 | [GoogleTest](https://github.com/google/googletest) | The unit tests | BSD-3-Clause |
 
+## Linux
+
+The Linux build links the distribution's own libraries, dynamically: the ones in the table above
+(except WIL and the Windows components), and these, which only Linux uses.
+
+| Library | Used for | Licence |
+|---|---|---|
+| [GTK 4](https://gtk.org) | The windows, Settings and History | LGPL-2.1-or-later |
+| [GLib and GIO](https://gitlab.gnome.org/GNOME/glib) | D-Bus, the Trash, desktop entries | LGPL-2.1-or-later |
+| [Pango](https://pango.org) | Measuring and setting text in the PDFs of documents and spreadsheets | LGPL-2.1-or-later |
+| [cairo](https://cairographics.org) | Writing those PDFs; drawing the wheel, the panels and the editors | LGPL-2.1 or MPL-1.1 |
+| [libgsf](https://gitlab.gnome.org/GNOME/libgsf) | The compound files of old .xls workbooks | LGPL-2.1 |
+| [HarfBuzz](https://harfbuzz.github.io) | The fonts of text put on a PDF page | MIT-style |
+| [PipeWire](https://pipewire.org) | Sound in the video and audio editor | MIT |
+| [libpng](http://www.libpng.org/pub/png/libpng.html) | PNG in and out | libpng licence |
+| [LibTIFF](https://libtiff.gitlab.io/libtiff/) | TIFF in and out | libtiff licence (BSD-style) |
+| [GIFLIB](https://giflib.sourceforge.net) | GIF in | MIT |
+| [Fontconfig](https://www.freedesktop.org/wiki/Software/fontconfig/) | Fonts for SVG text | MIT-style |
+
 ## FFmpeg (`engines\ffmpeg.exe`)
 
 Video and audio go through FFmpeg, which ShiftDrop starts as a separate program. It is not linked

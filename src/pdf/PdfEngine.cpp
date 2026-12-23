@@ -4,7 +4,9 @@
 #include "ErrorText.h"
 #include "FileIo.h"
 #include "FormatText.h"
-#include "ImagePipeline.h"
+#include "ImageRecipe.h"
+#include "ScopeExit.h"
+#include "platform/Editors.h"
 #include "Log.h"
 #include "PathUtil.h"
 #include "StagedOutput.h"
@@ -14,7 +16,7 @@
 #include "formats/Frames.h"
 #include "pdf/DocumentPages.h"
 #include "pdf/ImagePdf.h"
-#include "pdf/PageEdits.h"
+#include "pdf/EditFolders.h"
 #include "pdf/PageRenderer.h"
 #include "pdf/PdfCompress.h"
 #include "pdf/PdfDoc.h"
@@ -30,7 +32,6 @@
 #include <mutex>
 #include <set>
 
-#include <wil/resource.h>
 
 namespace sd::pdf
 {
@@ -104,7 +105,7 @@ namespace sd::pdf
                 if (action == "pdf.to_images" && !RenderingAvailable())
                 {
                     if (why)
-                        *why = L"Windows' PDF renderer is not available";
+                        *why = std::format(L"{} is not available", Renderer().name);
                     return false;
                 }
                 return true;
@@ -120,6 +121,18 @@ namespace sd::pdf
             {
                 const auto& a = ActionOf(recipe);
                 return a == "pdf.from_images" || a == "pdf.merge" || a == "pdf.organize" || a == "pdf.edit";
+            }
+
+            // Pages and Edit are their windows; without them they would save the pages unchanged. Merge
+            // without its window keeps the order the files came in.
+            bool EditorAvailable(const Recipe& recipe, std::wstring* why) const override
+            {
+                const auto& a = ActionOf(recipe);
+                if ((a != "pdf.organize" && a != "pdf.edit") || platform::HasPageEditor())
+                    return true;
+                if (why)
+                    *why = L"the page editor is not available in this build";
+                return false;
             }
 
             bool NeedsEditor(const Recipe& recipe) const override
@@ -389,7 +402,7 @@ namespace sd::pdf
                             return fail(why);
                     }
                     const std::wstring path =
-                        count == 1 ? out.Path() : std::format(L"{}\\{} page {:0{}}{}", out.Path(), stem, i + 1, digits, ext);
+                        count == 1 ? out.Path() : (std::filesystem::path(out.Path()) / std::format(L"{} page {:0{}}{}", stem, i + 1, digits, ext)).wstring();
                     if (const HRESULT hr = EncodeImageFile(page, path, jpeg, quality, dpi); FAILED(hr))
                         return fail(HResultText(hr));
                     if (progress)
@@ -555,7 +568,7 @@ namespace sd::pdf
                             pdf = Widen(it->get<std::string>());
                             laidOutFolders.insert(std::filesystem::path(pdf).parent_path().wstring());
                         }
-                const auto removeLaidOut = wil::scope_exit([&] {
+                const auto removeLaidOut = AtScopeExit([&] {
                     for (const auto& folder : laidOutFolders)
                         RemoveEditFolder(folder);   // only ever a folder the page view's code made
                 });
@@ -578,7 +591,7 @@ namespace sd::pdf
                 }
                 // The page view's edited pages are read once, here; their folder goes afterwards,
                 // whatever happens (RemoveEditFolder only touches folders the page view made).
-                const auto removeEdits = wil::scope_exit([&] {
+                const auto removeEdits = AtScopeExit([&] {
                     std::set<std::wstring> folders;
                     for (const auto& r : plan)
                         if (!r.edited.empty())

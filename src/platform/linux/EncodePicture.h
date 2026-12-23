@@ -14,4 +14,7 @@
 namespace sd
 {
     HRESULT EncodePicture(const formats::Image& picture, const ImageFormatInfo& format, int quality, std::vector<uint8_t>& out, std::wstring& error);
+    // The same with its resolution, in dots per inch (0: none), as an edited picture keeps it (canvas::Raster).
+    HRESULT EncodePicture(const formats::Image& picture, const ImageFormatInfo& format, int quality, double dpiX, double dpiY, std::vector<uint8_t>& out,
+                          std::wstring& error);
 }

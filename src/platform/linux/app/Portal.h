@@ -37,6 +37,7 @@ namespace sd::linuxapp
         PortalClient& operator=(const PortalClient&) = delete;
 
         GDBusConnection* Bus() const { return m_bus; }
+        GCancellable* Cancellable() const { return m_cancel; }   // cancelled when this goes
         // A new handle_token, unique in this process.
         static std::string Token();
 

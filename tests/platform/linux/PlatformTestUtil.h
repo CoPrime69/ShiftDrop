@@ -1,13 +1,19 @@
 #pragma once
 // The test helpers that need the platform, Linux's side: pictures written and read through the Linux
 // image pipeline's codecs (src/platform/linux/ImageCodecs.h), where Windows uses WIC
-// (tests/platform/win/PlatformTestUtil.h), and the UI thread's loop for questions (Ask.h). The sandbox
-// worker isn't on Linux yet. Only TestUtil.h includes this, at its end, after the helpers these use
+// (tests/platform/win/PlatformTestUtil.h), the UI thread's loop for questions (Ask.h), and the archive
+// worker. Only TestUtil.h includes this, at its end, after the helpers these use
 // (TempDir, ReadAll).
 #include "FileIo.h"
+#include "PathUtil.h"
+#include "Utf.h"
 #include "formats/Pixels.h"
+#include "pdf/Bitmap.h"
+#include "platform/WinTypes.h"
 #include "platform/linux/ImageCodecs.h"
+#include "sandbox/SandboxSettings.h"
 
+#include <cairo.h>
 #include <gtest/gtest.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -31,6 +37,12 @@ namespace sd::test
     {
         static int window = 0;
         return reinterpret_cast<HWND>(&window);
+    }
+
+    // Archives are read by the sandboxed worker; in the tests the worker is this program (LinuxTestMain.cpp).
+    inline void UseTestWorker()
+    {
+        sandbox::SetWorkerPath(ThisExe());
     }
 
     // Turns the UI thread's GLib main context (the default one, which GTK runs) until `done` (or `ms`
@@ -220,4 +232,73 @@ namespace sd::test
         std::filesystem::remove(std::filesystem::path(path));
         return bytes;
     }
+
+    // A JPEG with an EXIF block that says `orientation`, put in right after the start marker.
+    inline std::vector<uint8_t> WithOrientation(std::vector<uint8_t> jpeg, uint8_t orientation)
+    {
+        const std::vector<uint8_t> tiff = { 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0 };
+        std::vector<uint8_t> app1 = { 0xFF, 0xE1, 0, 0, 'E', 'x', 'i', 'f', 0, 0 };
+        app1.insert(app1.end(), tiff.begin(), tiff.end());
+        const size_t length = app1.size() - 2;
+        app1[2] = static_cast<uint8_t>(length >> 8);
+        app1[3] = static_cast<uint8_t>(length);
+        jpeg.insert(jpeg.begin() + 2, app1.begin(), app1.end());
+        return jpeg;
+    }
+
+    // googletest has EXPECT_HRESULT_SUCCEEDED and its kin on Windows only: the same checks for the
+    // shared tests, with the code in hex when one fails.
+    inline ::testing::AssertionResult HResultSucceeded(const char* expression, HRESULT hr)
+    {
+        if (SUCCEEDED(hr))
+            return ::testing::AssertionSuccess();
+        return ::testing::AssertionFailure() << "Expected: " << expression << " succeeds.\n  Actual: 0x" << std::hex << static_cast<uint32_t>(hr);
+    }
+    inline ::testing::AssertionResult HResultFailed(const char* expression, HRESULT hr)
+    {
+        if (FAILED(hr))
+            return ::testing::AssertionSuccess();
+        return ::testing::AssertionFailure() << "Expected: " << expression << " fails.\n  Actual: 0x" << std::hex << static_cast<uint32_t>(hr);
+    }
+
+    // The text shared code last put on the clipboard. The tests have no display, so it goes here (LinuxTestMain.cpp
+    // installs this), with Windows' line ends, as the shared tests read it.
+    inline std::string& TestClipboard()
+    {
+        static std::string text;
+        return text;
+    }
+    inline std::wstring ReadClipboard()
+    {
+        std::wstring out;
+        for (const wchar_t c : Widen(TestClipboard()))
+            out += c == L'\n' ? std::wstring(L"\r\n") : std::wstring(1, c);
+        return out;
+    }
+
+    // A white bitmap with black text, for the real recogniser.
+    inline pdf::Bitmap TextBitmap(const wchar_t* text, int width, int height, int fontPx)
+    {
+        pdf::Bitmap b;
+        b.width = static_cast<uint32_t>(width);
+        b.height = static_cast<uint32_t>(height);
+        b.bgra.assign(static_cast<size_t>(width) * height * 4, 255);
+        cairo_surface_t* surface = cairo_image_surface_create_for_data(b.bgra.data(), CAIRO_FORMAT_RGB24, width, height, width * 4);
+        cairo_t* cr = cairo_create(surface);
+        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+        cairo_set_font_size(cr, fontPx);
+        cairo_move_to(cr, fontPx, 2 * fontPx);
+        cairo_show_text(cr, Narrow(text).c_str());
+        cairo_destroy(cr);
+        cairo_surface_finish(surface);
+        cairo_surface_destroy(surface);
+        for (size_t i = 3; i < b.bgra.size(); i += 4)
+            b.bgra[i] = 255;
+        return b;
+    }
 }
+
+#define EXPECT_HRESULT_SUCCEEDED(expression) EXPECT_PRED_FORMAT1(::sd::test::HResultSucceeded, (expression))
+#define ASSERT_HRESULT_SUCCEEDED(expression) ASSERT_PRED_FORMAT1(::sd::test::HResultSucceeded, (expression))
+#define EXPECT_HRESULT_FAILED(expression) EXPECT_PRED_FORMAT1(::sd::test::HResultFailed, (expression))
+#define ASSERT_HRESULT_FAILED(expression) ASSERT_PRED_FORMAT1(::sd::test::HResultFailed, (expression))

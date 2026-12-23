@@ -1,4 +1,6 @@
 #pragma once
+#include "sandbox/SandboxSettings.h"
+
 #include <windows.h>
 #include <wil/resource.h>
 
@@ -30,14 +32,6 @@ namespace sd::sandbox
     // A process can only start in an AppContainer from an image the container may read. With
     // `inherit` the grant also applies to everything in the folder. Idempotent; false on failure.
     bool GrantRead(const std::wstring& path, bool inherit = false);
-
-    struct Limits
-    {
-        uint64_t memoryBytes = 0;   // committed memory per process; 0 = no limit
-        uint64_t cpuSeconds = 0;    // user-mode CPU time per process; 0 = no limit
-        bool noChildren = true;     // the child cannot start processes of its own
-        bool noUi = true;           // no clipboard, desktop switching, global atoms or other processes' windows
-    };
 
     struct LaunchSpec
     {
@@ -74,19 +68,4 @@ namespace sd::sandbox
 
     // The STARTUPINFO.lpReserved2 block that hands `fds` to a child's C runtime (exposed for tests).
     std::vector<unsigned char> CrtFdBlock(const std::vector<HANDLE>& fds);
-
-    // The archive worker: <exe folder>\engines\ShiftDropWorker.exe, or %SHIFTDROP_WORKER% if set.
-    // Tests point it at their own exe with SetWorkerPath. Empty when there is none.
-    std::wstring WorkerPath();
-    void SetWorkerPath(std::wstring path);
-
-    // Settings ([Sandbox] in settings.ini). Archives=1 (default): archive parsing in the AppContainer
-    // worker. Media=0 (default): ffmpeg runs outside it. Media=1 puts it inside, which works with the
-    // CPU encoders (the tests prove it), but GPU encoders (NVENC, Quick Sync, AMF) and -hwaccel need
-    // driver access a container with no capabilities may not get, and CI has no GPU to check them
-    // on, so it stays off by default (docs/ARCHITECTURE.md, "Sandbox").
-    bool ArchiveSandboxEnabled();
-    bool MediaSandboxEnabled();
-    void SetMediaSandbox(bool on);      // tests, and a future settings window
-    void SetArchiveSandbox(bool on);
 }

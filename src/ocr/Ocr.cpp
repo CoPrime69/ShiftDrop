@@ -1,6 +1,8 @@
 #include "ocr/Ocr.h"
-
-#include <windows.h>
+#include "Log.h"
+#include "Settings.h"
+#include "Strings.h"
+#include "platform/Ini.h"
 
 #include <cwctype>
 #include <format>
@@ -10,7 +12,7 @@ namespace sd::ocr
 {
     Hooks& Platform()
     {
-        static Hooks hooks;   // filled in by WinOcr.cpp's static initialiser, before main()
+        static Hooks hooks;   // filled in by WinOcr.cpp's static initialiser, before main(), or by InstallTesseract
         return hooks;
     }
 
@@ -37,12 +39,43 @@ namespace sd::ocr
         return Platform().languages ? Platform().languages() : std::vector<Language>{};
     }
 
+    LanguageList ListLanguages(size_t most)
+    {
+        LanguageList list;
+        list.languages = Languages();
+        if (list.languages.size() > most)
+            list.languages.resize(most);
+        const auto current = LanguageChoice();
+        for (const auto& l : list.languages)
+        {
+            list.names.push_back(l.name.empty() ? l.tag : l.name);
+            if (EqualsNoCase(l.tag, current))
+                list.chosen = static_cast<int>(list.names.size());
+        }
+        return list;
+    }
+
+    void ChooseLanguage(const LanguageList& list, size_t i)
+    {
+        const std::wstring tag = i == 0 || i > list.languages.size() ? L"" : list.languages[i - 1].tag;
+        SetLanguage(tag);
+        platform::WriteIniValue(SettingsPath(), L"Ocr", L"Language", tag.empty() ? L"auto" : tag.c_str());
+        log::Info(L"ocr: language {}", tag.empty() ? L"automatic" : tag);
+    }
+
+    void LoadLanguageChoice()
+    {
+        const auto tag = platform::ReadIniString(SettingsPath(), L"Ocr", L"Language", L"", 64);
+        if (!tag.empty() && !EqualsNoCase(tag, L"auto"))
+            SetLanguage(tag);
+    }
+
     bool Available(std::wstring* why)
     {
         if (!Platform().available)
         {
             if (why)
-                *why = L"Windows OCR is not available in this build";
+                *why = std::format(L"{} is not available in this build", Platform().name);
             return false;
         }
         return Platform().available(why);
@@ -52,7 +85,7 @@ namespace sd::ocr
     {
         if (!Platform().recognize)
         {
-            error = L"Windows OCR is not available in this build";
+            error = std::format(L"{} is not available in this build", Platform().name);
             return false;
         }
         if (image.Empty())
@@ -75,7 +108,7 @@ namespace sd::ocr
                 continue;
             }
             // IsCharAlphaNumericW knows every script's letters, unlike iswalnum in the "C" locale.
-            if (!counted && IsCharAlphaNumericW(c))
+            if (!counted && IsLetterOrDigit(c))
             {
                 ++words;
                 counted = true;

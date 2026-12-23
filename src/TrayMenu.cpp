@@ -38,10 +38,10 @@ namespace sd
         }
     }
 
-    std::vector<TrayMenuItem> BuildTrayMenu(bool startWithWindows, const Appearance& appearance, const TrayExtras& extras)
+    std::vector<TrayMenuItem> BuildTrayMenu(bool startWithWindows, const Appearance& appearance, const TrayExtras& extras, const TrayWords& words)
     {
         std::vector<TrayMenuItem> menu;
-        auto hint = Command(0, L"" SD_NAME L": drag a file, press Shift, scroll for sections");
+        auto hint = Command(0, words.hint);
         hint.enabled = false;
         menu.push_back(std::move(hint));
         menu.push_back(Separator());
@@ -70,7 +70,7 @@ namespace sd
         menu.push_back(Separator());
         for (const auto& t : extras.toggles)
             menu.push_back(Command(t.id, t.text, t.checked));
-        menu.push_back(Command(IDM_START_WITH_WINDOWS, L"Start with Windows", startWithWindows));
+        menu.push_back(Command(IDM_START_WITH_WINDOWS, words.startup, startWithWindows));
         menu.push_back(Command(IDM_QUIT, L"Quit"));
         return menu;
     }

@@ -12,4 +12,7 @@ namespace sd::platform
     // Renaming `from` to `to` would find `from` itself there: the same name, or only another case of it
     // where the drive ignores case.
     bool SameItem(const std::wstring& from, const std::wstring& to);
+    // The path a file: URL names ("file:///C:/pics/a%20b.png" is "C:\pics\a b.png" on Windows,
+    // "file:///home/me/a%20b.png" is "/home/me/a b.png" on Linux); false for any other URL.
+    bool PathFromFileUrl(const std::wstring& url, std::wstring& path);
 }
