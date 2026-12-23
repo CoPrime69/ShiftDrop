@@ -1,6 +1,7 @@
 #include "Ffmpeg.h"
 #include "JobQueue.h"
 #include "Media.h"
+#include "CancelTestUtil.h"
 #include "MediaTestUtil.h"
 #include "PathUtil.h"
 #include "PipelineRunner.h"

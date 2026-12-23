@@ -99,6 +99,9 @@ add_library(shiftdrop_core STATIC
   src/Theme.cpp         # Windows' colours, fonts and bitmaps for what draws with Direct2D
   src/TempPath.cpp
   # The Win32 side of shared code, behind small seams (src/platform/*.h)
+  src/platform/win/AudioOutput.cpp
+  src/platform/win/PreviewPicture.cpp
+  src/platform/win/SaveFrame.cpp
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
   src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
@@ -188,6 +191,8 @@ add_library(shiftdrop_core STATIC
   src/canvas/Editor.cpp
   src/canvas/EditorView.cpp      # the picture editor itself; its window is the platform's
   src/canvas/SignatureView.cpp   # the signature pad, the same way
+  src/pdf/MergeView.cpp          # Merge PDFs' list
+  src/pdf/PageView.cpp           # and every page of the PDFs
   src/canvas/Geometry.cpp
   src/canvas/PictureEngine.cpp   # what Crop, Redact and the photo tools share: the files they take, edited copies
   src/canvas/Raster.cpp
@@ -259,6 +264,11 @@ add_library(shiftdrop_core STATIC
   # Video and audio tools: engines and the editor's pure maths; the editor window is in the app
   src/mediaeditor/EditorApi.cpp
   src/mediaeditor/EditorLayout.cpp
+  src/mediaeditor/EditorTools.cpp
+  src/mediaeditor/EditorUi.cpp
+  src/mediaeditor/MediaLoader.cpp
+  src/mediaeditor/MediaView.cpp   # the video and audio editor itself; its window is the platform's
+  src/mediaeditor/Playback.cpp
   src/mediaeditor/MediaProbe.cpp
   src/mediaeditor/MediaTools.cpp
   src/mediaeditor/MediaToolsModule.cpp
@@ -301,6 +311,7 @@ add_library(shiftdrop_core STATIC
   src/photo/Filters.cpp
   src/photo/Gpu.cpp
   src/photo/Layout.cpp
+  src/photo/MarksToPdf.cpp
   src/photo/PhotoEngine.cpp
   src/photo/PhotoModule.cpp
   src/photo/Signatures.cpp
@@ -345,8 +356,8 @@ target_link_libraries(shiftdrop_winrt PUBLIC shiftdrop_core windowsapp)
 
 # The PDF editor windows (Merge, Organize): app-only UI on the editors' frame (src/EditorFrame.cpp).
 add_library(shiftdrop_pdf_ui OBJECT
-  src/pdf/MergeWindow.cpp
-  src/pdf/OrganizeWindow.cpp
+  src/pdf/PageEditors.cpp
+  src/pdf/PageWindows.cpp
 )
 target_compile_options(shiftdrop_pdf_ui PRIVATE ${SHIFTDROP_OPTIONS})
 target_link_libraries(shiftdrop_pdf_ui PUBLIC shiftdrop_core d2d1 dwrite dwmapi)
@@ -371,12 +382,8 @@ add_executable(ShiftDrop WIN32
   src/preview/PreviewCard.cpp
   src/inspect/InspectorWindow.cpp
   src/shelf/ShelfWindow.cpp
-  # The video and audio tools' timeline editor (registers itself with mediaeditor/EditorApi)
-  src/mediaeditor/EditorUi.cpp
-  src/mediaeditor/EditorWindow.cpp
-  src/mediaeditor/EditorTools.cpp
-  src/mediaeditor/MediaLoader.cpp
-  src/mediaeditor/Playback.cpp
+  # The video and audio tools' timeline editor, its window
+  src/mediaeditor/MediaWindow.cpp
   src/canvas/EditorWindow.cpp
   src/canvas/SignaturePad.cpp   # draw or pick a signature, over the picture editor
   src/updates/UpdateController.cpp   # when to start the updater, the update window, the tray item
@@ -455,6 +462,8 @@ if(SHIFTDROP_TESTS)
     tests/CropTests.cpp
     tests/RedactTests.cpp
     tests/SignatureViewTests.cpp
+    tests/PageViewTests.cpp
+    tests/MediaViewTests.cpp
     tests/ShareSafeTests.cpp
     tests/ArchiveTests.cpp
     tests/SandboxTests.cpp
@@ -489,8 +498,10 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinHelperTests.cpp
     tests/platform/win/WinHistoryTests.cpp
     tests/platform/win/WinKitDrawingTests.cpp
+    tests/platform/win/WinMediaDrawingTests.cpp
     tests/platform/win/WinOfficeTests.cpp
     tests/platform/win/WinOutputPathTests.cpp
+    tests/platform/win/WinPagesDrawingTests.cpp
     tests/platform/win/WinPanelDrawingTests.cpp
     tests/platform/win/WinPhotoDrawingTests.cpp
     tests/platform/win/WinRecipeTests.cpp
@@ -499,7 +510,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinShelfTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
-    # The wheel, the top panel, the Float shelf, the picture editor and the windows' controls themselves,
+    # The wheel, the top panel, the Float shelf, the picture, PDF and media editors and the windows' controls themselves,
     # which are the app's: how they look is compared with recorded pictures.
     src/Accessibility.cpp
     src/Canvas.cpp
@@ -510,6 +521,9 @@ if(SHIFTDROP_TESTS)
     src/PanelWindow.cpp
     src/canvas/EditorWindow.cpp
     src/canvas/SignaturePad.cpp
+    src/mediaeditor/MediaWindow.cpp
+    src/pdf/PageEditors.cpp
+    src/pdf/PageWindows.cpp
     src/shelf/ShelfWindow.cpp
   )
   target_compile_options(shiftdrop_tests PRIVATE ${SHIFTDROP_OPTIONS})

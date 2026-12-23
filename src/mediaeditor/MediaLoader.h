@@ -4,10 +4,9 @@
 #include "mediaeditor/MediaTools.h"
 #include "mediaeditor/Timeline.h"
 
-#include <windows.h>
-
 #include <condition_variable>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -17,10 +16,20 @@
 
 // The editor's background work, so the window never waits on ffmpeg: one thread for what the user is
 // looking at right now (probes, then the newest preview frame) and one for the rest (waveforms, then
-// filmstrip thumbnails). Results come back through a posted message; the window takes them on its own
+// filmstrip thumbnails). The window is told when there are results, and takes them on its own
 // thread. Destroying the loader stops both threads (and the ffmpeg they run) and waits for them.
 namespace sd::mediatools
 {
+    // How the editor reads a file: with ffmpeg, unless a test puts something else here.
+    struct MediaReader
+    {
+        ProbeInfo (*probe)(const FfmpegEngine& engine, const std::wstring& path, std::stop_token stop) = &Probe;
+        decltype(&ExtractFrame) frame = &ExtractFrame;
+        decltype(&ExtractMonoPcm) waveform = &ExtractMonoPcm;
+        decltype(&DecodePlaybackPcm) sound = &DecodePlaybackPcm;
+    };
+    MediaReader& Reader();
+
     struct LoadResult
     {
         enum class Kind { Probe, Thumb, Preview, Waveform, WaveformProgress } kind = Kind::Probe;
@@ -43,7 +52,8 @@ namespace sd::mediatools
             bool fast = true;   // nearest keyframe
         };
 
-        MediaLoader(std::shared_ptr<const FfmpegEngine> ffmpeg, const TempFolder* temp, HWND notify, UINT message);
+        // `notify`: there is something to Take(); on a thread of the loader's.
+        MediaLoader(std::shared_ptr<const FfmpegEngine> ffmpeg, const TempFolder* temp, std::function<void()> notify);
         ~MediaLoader();
         MediaLoader(const MediaLoader&) = delete;
         MediaLoader& operator=(const MediaLoader&) = delete;
@@ -74,8 +84,7 @@ namespace sd::mediatools
 
         std::shared_ptr<const FfmpegEngine> m_ffmpeg;
         const TempFolder* m_temp;
-        HWND m_notify;
-        UINT m_message;
+        std::function<void()> m_notify;
 
         std::mutex m_lock;
         std::condition_variable_any m_wake;

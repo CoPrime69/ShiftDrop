@@ -81,7 +81,7 @@ namespace sd
         virtual void OutlineRounded(const D2D1_RECT_F& box, float corner, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes = {}) = 0;
         virtual void FillBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float alpha = 1.f) = 0;
         virtual void OutlineBox(const D2D1_RECT_F& box, const D2D1_COLOR_F& colour, float width, std::span<const float> dashes = {}) = 0;
-        virtual void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width) = 0;
+        virtual void Line(D2D1_POINT_2F from, D2D1_POINT_2F to, const D2D1_COLOR_F& colour, float alpha, float width, std::span<const float> dashes = {}) = 0;
 
         // The platform's own form of an image, kept and drawn again as a Shape is.
         class Picture
@@ -104,6 +104,8 @@ namespace sd
         virtual bool CanDraw(const Picture& picture) = 0;
         // The part `from` of it, in its own pixels, stretched over `to` as smoothly as the platform can.
         virtual void DrawPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to) = 0;
+        // The same as quickly as it can, as DrawPicture stretches a whole one.
+        virtual void StretchPart(const Picture& picture, const D2D1_RECT_F& from, const D2D1_RECT_F& to) = 0;
         // With its top left at `at`, `scale` times its size, its corners rounded. False: it can't be drawn.
         virtual bool DrawPicture(const Picture& picture, D2D1_POINT_2F at, float scale, float corner, float alpha) = 0;
         // Stretched over `box`.
@@ -150,6 +152,7 @@ namespace sd
             bool left = false;
             bool right = false;
             bool ellipsis = false;    // ends in "…" when it does not fit, else runs on to the box's edge
+            bool tabular = false;     // every digit as wide as the others, for numbers that change where they stand
             bool inUnits = false;     // its size is in what is being drawn in, not times the window's scale
             const wchar_t* family = nullptr;   // another font than the interface's
         };
@@ -181,6 +184,7 @@ namespace sd
         // False when it can't be: then it shows as if there were no Clip.
         virtual bool Clip(const D2D1_RECT_F& box, float corner, float alpha = 1.f) = 0;
         virtual void Clip(const D2D1_RECT_F& box) = 0;   // square corners, to whole pixels
+        virtual void ClipTo(const D2D1_RECT_F& box) = 0;   // square corners, where they are
         virtual bool ClipEllipse(D2D1_POINT_2F centre, float across, float down) = 0;
         virtual void Unclip() = 0;
 

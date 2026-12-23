@@ -35,6 +35,7 @@ namespace sd
 
         // The target to draw on (null while there is none); brushes are made again for another one.
         void SetTarget(ID2D1RenderTarget* target);
+        ID2D1RenderTarget* PaintTarget() const { return m_target; }
         void SetPalette(const theme::EditorPalette& colors) { m_colors = colors; }
         const theme::EditorPalette& Theme() const { return m_colors; }
         IDWriteFactory* DWrite() const { return m_dwrite.Get(); }
@@ -184,7 +185,7 @@ namespace sd
 // (canvas) and the video and audio timeline editor. An ordinary resizable top-level window drawn
 // with Direct2D in DIPs at the monitor's DPI, in the editor palette (theme::EditorColors, light or
 // dark like the rest of the app, title bar included), with the control kit above (its brushes, text
-// formats and controls), and push buttons drawn and hit-tested here. Modeless: each window owns itself
+// formats and controls). What is in it is a view's (canvas/ViewWindow.h). Modeless: each window owns itself
 // and deletes itself when it is destroyed. UI thread only.
 namespace sd
 {
@@ -219,8 +220,6 @@ namespace sd
         // closing instead.
         virtual void RequestClose() { Close(); }
 
-        using Button = kit::Button;
-
         // ---- For subclasses ----------------------------------------------------------------------
         // Between BeginDraw and EndDraw, after the window is cleared to Theme().window.
         virtual void Paint(ID2D1RenderTarget* rt, D2D1_SIZE_F size) = 0;
@@ -240,14 +239,9 @@ namespace sd
         void Invalidate() const;
 
         ID2D1Factory* Factory() const { return m_d2d.Get(); }
-        ID2D1RenderTarget* Target() const { return m_rt.Get(); }
+        ID2D1RenderTarget* Target() const { return PaintTarget(); }   // what is being painted on
         // Device-dependent resources (brushes, bitmaps) must be rebuilt when this changes.
         unsigned DeviceGeneration() const { return m_generation; }
-
-        std::vector<Button> m_buttons;
-        void DrawButtons();
-        // The button under a point, or -1.
-        int ButtonAt(D2D1_POINT_2F p) const;
 
         static bool Ctrl() { return GetKeyState(VK_CONTROL) < 0; }
         static bool Shift() { return GetKeyState(VK_SHIFT) < 0; }
@@ -268,6 +262,5 @@ namespace sd
         Microsoft::WRL::ComPtr<ID2D1Factory> m_d2d;
         Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> m_rt;
         unsigned m_generation = 0;
-        kit::ButtonRow m_row;   // what the mouse does to the buttons
     };
 }

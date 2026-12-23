@@ -30,7 +30,7 @@ namespace sd::test
         void FillRounded(const D2D1_RECT_F&, float, const D2D1_COLOR_F&, float) override {}
         void OutlineRounded(const D2D1_RECT_F&, float, const D2D1_COLOR_F&, float, float, std::span<const float>) override {}
         void FillBox(const D2D1_RECT_F&, const D2D1_COLOR_F&, float) override {}
-        void Line(D2D1_POINT_2F, D2D1_POINT_2F, const D2D1_COLOR_F&, float, float) override {}
+        void Line(D2D1_POINT_2F, D2D1_POINT_2F, const D2D1_COLOR_F&, float, float, std::span<const float>) override {}
         struct Image final : Picture
         {
             theme::Pixels pixels;
@@ -48,6 +48,7 @@ namespace sd::test
         }
         bool CanDraw(const Picture&) override { return true; }
         void DrawPart(const Picture&, const D2D1_RECT_F&, const D2D1_RECT_F&) override { ++pictures; }
+        void StretchPart(const Picture&, const D2D1_RECT_F&, const D2D1_RECT_F&) override { ++pictures; }
         bool DrawPicture(const Picture&, D2D1_POINT_2F, float, float, float) override
         {
             ++pictures;
@@ -74,6 +75,7 @@ namespace sd::test
             return true;
         }
         void Clip(const D2D1_RECT_F&) override { ++depth; }
+        void ClipTo(const D2D1_RECT_F&) override { ++depth; }
         bool ClipEllipse(D2D1_POINT_2F, float, float) override
         {
             ++depth;

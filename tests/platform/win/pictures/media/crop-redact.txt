@@ -1,0 +1,4 @@
+params {"aspect":"9:16","perFile":{"C:\\Clips\\clip.mp4":{"box":[438,0,404,720],"height":0,"width":0}},"tool":"video.crop"}
+file C:\Clips\clip.mp4
+params {"perFile":{"C:\\Clips\\clip.mp4":{"boxes":[{"end":20.0,"h":150,"start":1.0,"style":"blur","w":264,"x":374,"y":210}]}},"style":"blur","tool":"video.redact"}
+file C:\Clips\clip.mp4

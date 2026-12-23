@@ -90,6 +90,13 @@ namespace sd::photo
         }, out, error, device);
     }
 
+    unsigned LargestEdge()
+    {
+        const auto gpu = gpu::Device::Get();
+        const auto dc = gpu ? gpu->NewContext() : nullptr;
+        return dc ? gpu::MaxEdge(dc.Get()) : 0;
+    }
+
     std::optional<HRESULT> AdjustOnGpu(const Raster& in, const Adjustments& a, const HazeModel* haze, Raster& out, std::wstring& error, std::wstring& device,
                                        std::wstring& note)
     {

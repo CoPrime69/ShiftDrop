@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <string>
 
 namespace sd::photo
 {
@@ -109,6 +110,118 @@ namespace sd::photo
             return info;
         }
 
+        bool ReadFace(IDWriteFontFace* face, FontFile& out)
+        {
+            UINT32 count = 0;
+            if (FAILED(face->GetFiles(&count, nullptr)) || count != 1)
+                return false;
+            ComPtr<IDWriteFontFile> file;
+            ComPtr<IDWriteFontFileLoader> loader;
+            ComPtr<IDWriteFontFileStream> stream;
+            const void* key = nullptr;
+            UINT32 keySize = 0;
+            UINT64 size = 0;
+            if (FAILED(face->GetFiles(&count, &file)) || FAILED(file->GetReferenceKey(&key, &keySize)) || FAILED(file->GetLoader(&loader)) ||
+                FAILED(loader->CreateStreamFromKey(key, keySize, &stream)) || FAILED(stream->GetFileSize(&size)) || size == 0 || size > (256u << 20))
+                return false;
+            const void* data = nullptr;
+            void* context = nullptr;
+            if (FAILED(stream->ReadFileFragment(&data, 0, size, &context)))
+                return false;
+            out.bytes.assign(static_cast<const char*>(data), static_cast<size_t>(size));
+            stream->ReleaseFileFragment(context);
+            out.index = face->GetIndex();
+            out.key = std::string(static_cast<const char*>(key), keySize) + "#" + std::to_string(out.index);
+            return true;
+        }
+
+        // Collects what a DirectWrite layout draws (its glyph runs and underlines) instead of drawing
+        // it, so a PDF can show the same glyphs at the same places as real text.
+        class GlyphCapture final : public IDWriteTextRenderer
+        {
+        public:
+            TextGlyphs out;
+
+            IFACEMETHODIMP QueryInterface(REFIID riid, void** object) override
+            {
+                if (riid == __uuidof(IUnknown) || riid == __uuidof(IDWritePixelSnapping) || riid == __uuidof(IDWriteTextRenderer))
+                {
+                    *object = static_cast<IDWriteTextRenderer*>(this);
+                    return S_OK;
+                }
+                *object = nullptr;
+                return E_NOINTERFACE;
+            }
+            IFACEMETHODIMP_(ULONG) AddRef() override { return 2; }    // on the stack: never freed through COM
+            IFACEMETHODIMP_(ULONG) Release() override { return 1; }
+            IFACEMETHODIMP IsPixelSnappingDisabled(void*, BOOL* disabled) override
+            {
+                *disabled = TRUE;
+                return S_OK;
+            }
+            IFACEMETHODIMP GetCurrentTransform(void*, DWRITE_MATRIX* m) override
+            {
+                *m = { 1, 0, 0, 1, 0, 0 };
+                return S_OK;
+            }
+            IFACEMETHODIMP GetPixelsPerDip(void*, FLOAT* ppd) override
+            {
+                *ppd = 1;
+                return S_OK;
+            }
+            IFACEMETHODIMP DrawGlyphRun(void*, FLOAT x, FLOAT y, DWRITE_MEASURING_MODE, const DWRITE_GLYPH_RUN* run, const DWRITE_GLYPH_RUN_DESCRIPTION* desc,
+                                        IUnknown*) override
+            {
+                if (!run || !run->fontFace || run->glyphCount == 0)
+                    return S_OK;
+                TextGlyphs::Run r;
+                run->fontFace->AddRef();
+                r.face = { run->fontFace, [](void* face) { static_cast<IDWriteFontFace*>(face)->Release(); } };
+                r.read = [](void* face, FontFile& file) { return ReadFace(static_cast<IDWriteFontFace*>(face), file); };
+                auto& g = r.glyphs;
+                g.size = run->fontEmSize;
+                g.origin = { x, y };
+                g.rtl = (run->bidiLevel & 1) != 0;
+                const auto sim = run->fontFace->GetSimulations();
+                g.bold = (sim & DWRITE_FONT_SIMULATIONS_BOLD) != 0;
+                g.oblique = (sim & DWRITE_FONT_SIMULATIONS_OBLIQUE) != 0;
+                g.glyphs.assign(run->glyphIndices, run->glyphIndices + run->glyphCount);
+                for (UINT32 i = 0; i < run->glyphCount; ++i)
+                {
+                    g.advances.push_back(run->glyphAdvances ? run->glyphAdvances[i] : 0.0);
+                    if (run->glyphOffsets)
+                        g.offsets.push_back({ run->glyphOffsets[i].advanceOffset, run->glyphOffsets[i].ascenderOffset });
+                }
+                // Each cluster's characters go with its first glyph (for copying and searching the text).
+                g.text.assign(run->glyphCount, {});
+                if (desc && desc->string && desc->clusterMap)
+                    for (UINT32 c = 0; c < desc->stringLength; ++c)
+                        if (desc->clusterMap[c] < run->glyphCount)
+                            g.text[desc->clusterMap[c]].push_back(desc->string[c]);
+                out.runs.push_back(std::move(r));
+                return S_OK;
+            }
+            IFACEMETHODIMP DrawUnderline(void*, FLOAT x, FLOAT y, const DWRITE_UNDERLINE* u, IUnknown*) override
+            {
+                if (u)
+                    Line(x, y, u->width, u->thickness, u->offset, u->readingDirection == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+                return S_OK;
+            }
+            IFACEMETHODIMP DrawStrikethrough(void*, FLOAT x, FLOAT y, const DWRITE_STRIKETHROUGH* s, IUnknown*) override
+            {
+                if (s)
+                    Line(x, y, s->width, s->thickness, s->offset, s->readingDirection == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT);
+                return S_OK;
+            }
+            IFACEMETHODIMP DrawInlineObject(void*, FLOAT, FLOAT, IDWriteInlineObject*, BOOL, BOOL, IUnknown*) override { return S_OK; }
+
+        private:
+            void Line(double x, double y, double width, double thickness, double offset, bool rtl)
+            {
+                out.lines.push_back({ rtl ? x - width : x, y + offset, width, std::max(0.1, thickness) });
+            }
+        };
+
         struct DirectWriteText final : LaidOutText
         {
             std::wstring text;
@@ -131,6 +244,13 @@ namespace sd::photo
                     target->DrawTextLayout(D2D1::Point2F(float(at.x), float(at.y)), layout.Get(), brush.Get(),
                                            clipped ? D2D1_DRAW_TEXT_OPTIONS_CLIP : D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
+            TextGlyphs Glyphs(PointD at) const override
+            {
+                GlyphCapture capture;
+                if (FAILED(layout->Draw(nullptr, &capture, float(at.x), float(at.y))))
+                    capture.out.runs.clear();
+                return std::move(capture.out);
+            }
         };
     }
 
@@ -148,8 +268,6 @@ namespace sd::photo
 
     // DirectWrite's own fallback goes unnamed.
     std::wstring FontInUse(const std::wstring& family) { return family; }
-
-    IDWriteTextLayout* LayoutOf(const LaidOutText& text) { return static_cast<const DirectWriteText&>(text).layout.Get(); }
 
     const std::vector<std::wstring>& SystemFontFamilies()
     {

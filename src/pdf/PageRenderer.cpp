@@ -1,6 +1,6 @@
 #include "pdf/PageRenderer.h"
 #include "Log.h"
-#include "UiThread.h"
+#include "Workers.h"
 
 #include <algorithm>
 #include <cmath>

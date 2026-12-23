@@ -1,6 +1,6 @@
 #pragma once
 #include "HistoryStore.h"
-#include "ImagePipeline.h"
+#include "ImageRecipe.h"
 #include "PipelineRunner.h"
 #include "TestUtil.h"
 #include "audiotools/AudioEngine.h"
@@ -9,19 +9,15 @@
 #include "videotools/VideoEngine.h"
 
 #include <algorithm>
-#include <atomic>
-#include <chrono>
+#include <filesystem>
 #include <memory>
 #include <stop_token>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
-#include <wil/resource.h>
-
 // Shared by the video, audio, media and sandbox tests: ffmpeg argument checks, a video or audio
-// tool's recipe, and a run of the tools engine with history.
+// tool's recipe, and a run of the tools engine with history. (A cancelled run: CancelTestUtil.h.)
 namespace sd::test
 {
     // Is `a` followed by `b` somewhere in the arguments?
@@ -41,6 +37,9 @@ namespace sd::test
                 return args[i + 1];
         return {};
     }
+
+    // `name` in `folder`, joined as this platform does.
+    inline std::wstring In(const std::wstring& folder, const std::wstring& name) { return (std::filesystem::path(folder) / name).wstring(); }
 
     // Runs the test ffmpeg with `args` (quietly, overwriting) to make an input file.
     inline bool Make(const std::vector<std::wstring>& args)
@@ -101,31 +100,4 @@ namespace sd::test
             return out;
         }
     };
-
-    // Starts a long to-webm conversion (in the media sandbox when `sandboxed`), stops it once ffmpeg
-    // reports progress, and checks that nothing is left: no output and no staging file.
-    inline void ExpectCancelLeavesNothing(const std::shared_ptr<const FfmpegEngine>& engine, const TempDir& dir, bool sandboxed = false)
-    {
-        Recipes recipes(dir);
-        // Long enough that it is still running when the stop comes.
-        const auto source = dir / L"long.avi";
-        std::stop_source never;
-        ASSERT_TRUE(engine->Run({ L"-hide_banner", L"-nostdin", L"-f", L"lavfi", L"-i", L"testsrc=s=640x360:r=30:d=60", L"-c:v", L"mpeg4",
-                                  L"-q:v", L"31", L"-y", L"-f", L"avi", source }, nullptr, never.get_token()).ok);
-        sandbox::SetMediaSandbox(sandboxed);
-        const auto restore = wil::scope_exit([] { sandbox::SetMediaSandbox(false); });
-        const PipelineRunner runner(std::make_shared<const ImageCodecs>(), nullptr, engine);
-        std::stop_source stop;
-        std::atomic<bool> started{ false };
-        std::jthread canceller([&](std::stop_token own) {   // `own` ends the wait if Run returns first
-            while (!started && !own.stop_requested())
-                std::this_thread::sleep_for(std::chrono::milliseconds(10));
-            stop.request_stop();
-        });
-        const auto r = runner.Run(recipes.Get("to-webm"), 0, source, stop.get_token(), [&](double) { started = true; });
-        EXPECT_FALSE(r.ok);
-        EXPECT_TRUE(r.skipped) << Narrow(r.error);
-        EXPECT_EQ(CountFiles(dir, L".sdpart"), 0u);
-        EXPECT_EQ(CountFiles(dir, L".webm"), 0u);
-    }
 }
