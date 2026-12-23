@@ -119,17 +119,6 @@ TEST(WinShelf, ClipboardPictureIsFlattenedOnWhite)
     EXPECT_TRUE(FAILED(MakeClipboardImage(dir / L"missing.png", image, error)));
 }
 
-TEST(WinShelf, FloatIsAFileActionOnTheAltWheel)
-{
-    TempDir dir;
-    Recipes recipes(dir);
-    const auto& f = recipes.Get("float");
-    EXPECT_EQ(f.ring, "files");
-    EXPECT_TRUE(f.IsFileAction());
-    EXPECT_EQ(f.icon, 0xE718);
-    EXPECT_NE(recipes.registry.Find("file.float"), nullptr);
-}
-
 TEST(WinShelf, InstantActionReachesTheShelf)
 {
     std::vector<std::wstring> got;

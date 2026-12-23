@@ -23,6 +23,12 @@ namespace sd
     // Equal ignoring case the way NTFS compares names (ordinal, no locale).
     bool EqualsNoCase(std::wstring_view a, std::wstring_view b);
 
+    // A letter of any script; a letter or a digit; a lower-case letter. As Windows' IsCharAlphaW,
+    // IsCharAlphaNumericW and IsCharLowerW tell them, with no locale.
+    bool IsLetter(wchar_t c);
+    bool IsLetterOrDigit(wchar_t c);
+    bool IsLowerCaseLetter(wchar_t c);
+
     // A search box's query as its words, lower-case (Lower), split at whitespace.
     std::vector<std::wstring> SearchWords(std::wstring_view query);
     // Does `text` (any case) hold every one of `words` (from SearchWords)? True for no words.

@@ -1,7 +1,8 @@
 #include "archive/Sinks.h"
-#include "PathUtil.h"
-#include "Strings.h"
+#include "platform/FileNames.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <random>
@@ -24,34 +25,16 @@ namespace sd::archive
             return parts;
         }
 
-        FILETIME ToFileTime(int64_t ticks)
-        {
-            FILETIME ft{};
-            ft.dwLowDateTime = static_cast<DWORD>(static_cast<uint64_t>(ticks) & 0xFFFFFFFFu);
-            ft.dwHighDateTime = static_cast<DWORD>(static_cast<uint64_t>(ticks) >> 32);
-            return ft;
-        }
-
-        bool WriteAll(HANDLE h, const void* data, size_t size)
-        {
-            const auto* p = static_cast<const char*>(data);
-            while (size > 0)
-            {
-                DWORD written = 0;
-                if (!WriteFile(h, p, static_cast<DWORD>(std::min<size_t>(size, 1u << 20)), &written, nullptr) || written == 0)
-                    return false;
-                p += written;
-                size -= written;
-            }
-            return true;
-        }
-
         Result WriteError(const std::wstring& what)
         {
-            const DWORD err = GetLastError();
-            return Fail(Status::Io, err == ERROR_DISK_FULL || err == ERROR_HANDLE_DISK_FULL ? L"the disk is full"
-                                                                                           : std::format(L"cannot write {} ({})", what, err));
+            return Fail(Status::Io, platform::DiskFull() ? L"the disk is full" : std::format(L"cannot write {} ({})", what, platform::WhyFailed()));
         }
+
+        // An entry's name as the file system compares names.
+        std::wstring KeyOf(const std::wstring& name) { return platform::NameKey(name); }
+
+        // `name` in `folder`.
+        std::wstring In(const std::wstring& folder, const std::wstring& name) { return (std::filesystem::path(folder) / name).wstring(); }
 
         // "name (2).ext" for the n-th file wanting the same name.
         std::wstring Numbered(const std::wstring& path, int n)
@@ -59,14 +42,6 @@ namespace sd::archive
             const std::filesystem::path p(path);
             return (p.parent_path() / std::format(L"{} ({}){}", p.stem().wstring(), n, p.extension().wstring())).wstring();
         }
-    }
-
-    void SetTimes(HANDLE handle, int64_t mtime, int64_t atime)
-    {
-        if (!mtime && !atime)
-            return;
-        const FILETIME m = ToFileTime(mtime), a = ToFileTime(atime ? atime : mtime);
-        SetFileTime(handle, nullptr, &a, mtime ? &m : nullptr);
     }
 
     // ---- GuardSink ------------------------------------------------------------------------------
@@ -166,15 +141,13 @@ namespace sd::archive
         std::wstring path = m_root;
         for (size_t i = 0; i < count; ++i)
         {
-            path += L"\\" + parts[i];
-            const auto longPath = LongPath(path);
-            if (CreateDirectoryW(longPath.c_str(), nullptr))
-                continue;
-            if (GetLastError() != ERROR_ALREADY_EXISTS)
-                return WriteError(parts[i]);
-            const DWORD attributes = GetFileAttributesW(longPath.c_str());
-            if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) || (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
-                return Fail(Status::Corrupt, std::format(L"it has a file and a folder both called \"{}\"", parts[i]));
+            path = In(path, parts[i]);
+            switch (platform::MakeFolder(path))
+            {
+            case platform::Folder::Made: break;
+            case platform::Folder::Failed: return WriteError(parts[i]);
+            case platform::Folder::NotAFolder: return Fail(Status::Corrupt, std::format(L"it has a file and a folder both called \"{}\"", parts[i]));
+            }
         }
         return {};
     }
@@ -184,12 +157,13 @@ namespace sd::archive
         const auto parts = Split(e.name);
         if (parts.empty())
             return {};
+        const std::wstring wanted = In(m_root, std::filesystem::path(JoinParts(parts, L'/')).make_preferred().wstring());
         if (e.type == EntryType::Directory)
         {
             if (auto r = MakeFolders(parts, parts.size()); !r.ok())
                 return r;
             if (e.mtime || e.atime)
-                m_folders.push_back({ m_root + L"\\" + JoinParts(parts, L'\\'), { e.mtime, e.atime } });
+                m_folders.push_back({ wanted, { e.mtime, e.atime } });
             return {};
         }
         if (e.type != EntryType::File && e.type != EntryType::Hardlink)
@@ -197,11 +171,10 @@ namespace sd::archive
         if (auto r = MakeFolders(parts, parts.size() - 1); !r.ok())
             return r;
 
-        const std::wstring wanted = m_root + L"\\" + JoinParts(parts, L'\\');
         std::wstring source;
         if (e.type == EntryType::Hardlink)
         {
-            const auto it = m_written.find(Lower(e.link));
+            const auto it = m_written.find(KeyOf(e.link));
             if (it == m_written.end())
                 return {};   // points at nothing we extracted: skipped
             source = it->second;
@@ -210,28 +183,27 @@ namespace sd::archive
         for (int n = 1; n < 1000; ++n)
         {
             const std::wstring path = n == 1 ? wanted : Numbered(wanted, n);
-            if (PathExists(LongPath(path)))
+            if (platform::Look(path))
                 continue;
             if (e.type == EntryType::Hardlink)
             {
                 // Copied, not linked: a hard link would tie the output to another file's future edits.
-                WIN32_FILE_ATTRIBUTE_DATA info{};
-                if (GetFileAttributesExW(LongPath(source).c_str(), GetFileExInfoStandard, &info) && m_charge)
-                    if (auto r = m_charge(FileSizeOf(info)); !r.ok())
+                if (const auto info = platform::Look(source); info && m_charge)
+                    if (auto r = m_charge(info->size); !r.ok())
                         return r;
-                if (!CopyFileW(LongPath(source).c_str(), LongPath(path).c_str(), TRUE))
+                if (!platform::CopyNew(source, path))
                     return WriteError(parts.back());
-                m_written[Lower(e.name)] = path;
+                m_written[KeyOf(e.name)] = path;
                 return {};
             }
-            m_file.reset(CreateFileW(LongPath(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+            m_file = platform::MakeFile(path, e.runnable);
             if (!m_file)
             {
-                if (GetLastError() == ERROR_FILE_EXISTS)
+                if (platform::NameTaken())
                     continue;
                 return WriteError(parts.back());
             }
-            m_written[Lower(e.name)] = path;
+            m_written[KeyOf(e.name)] = path;
             m_mtime = e.mtime;
             m_atime = e.atime;
             return {};
@@ -243,15 +215,16 @@ namespace sd::archive
     {
         if (!m_file)
             return {};
-        return WriteAll(m_file.get(), bytes, size) ? Result{} : WriteError(L"a file");
+        return m_file.Write(bytes, size) ? Result{} : WriteError(L"a file");
     }
 
     Result ExtractSink::End()
     {
         if (m_file)
         {
-            SetTimes(m_file.get(), m_mtime, m_atime);
-            m_file.reset();
+            m_file.SetTimes(m_mtime, m_atime);
+            if (!m_file.Close())
+                return WriteError(L"a file");
         }
         return {};
     }
@@ -259,57 +232,27 @@ namespace sd::archive
     void ExtractSink::Finish()
     {
         for (auto it = m_folders.rbegin(); it != m_folders.rend(); ++it)
-        {
-            // FILE_FLAG_BACKUP_SEMANTICS is what lets CreateFile open a folder.
-            wil::unique_hfile folder(CreateFileW(LongPath(it->first).c_str(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                                 nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr));
-            if (folder)
-                SetTimes(folder.get(), it->second.first, it->second.second);
-        }
+            platform::SetItemTimes(it->first, it->second.first, it->second.second);
     }
 
     bool ExtractSink::FlattenSingleFolder()
     {
-        std::wstring only;
-        WIN32_FIND_DATAW data{};
-        {
-            wil::unique_hfind find(FindFirstFileExW(LongPath(m_root + L"\\*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0));
-            if (!find)
-                return false;
-            int count = 0;
-            do
-            {
-                const std::wstring name = data.cFileName;
-                if (name == L"." || name == L"..")
-                    continue;
-                if (++count > 1 || !(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
-                    return false;
-                only = name;
-            } while (FindNextFileW(find.get(), &data));
-        }
-        if (only.empty())
+        const auto top = platform::List(m_root);
+        if (top.size() != 1 || !top.front().folder)
             return false;
+        const auto only = In(m_root, top.front().name);
         // Move it aside first: it may contain an entry with its own name ("Photos/Photos").
         thread_local std::mt19937 rng{ std::random_device{}() };
-        const std::wstring aside = m_root + std::format(L"\\~{:08x}.sdflat", static_cast<unsigned>(rng()));
-        if (!MoveFileExW(LongPath(m_root + L"\\" + only).c_str(), LongPath(aside).c_str(), 0))
+        const auto aside = In(m_root, std::format(L"~{:08x}.sdflat", static_cast<unsigned>(rng())));
+        if (!platform::Rename(only, aside))
             return false;
         bool ok = true;
-        {
-            wil::unique_hfind find(FindFirstFileExW(LongPath(aside + L"\\*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr, 0));
-            if (find)
-                do
-                {
-                    const std::wstring name = data.cFileName;
-                    if (name == L"." || name == L"..")
-                        continue;
-                    ok &= MoveFileExW(LongPath(aside + L"\\" + name).c_str(), LongPath(m_root + L"\\" + name).c_str(), 0) != FALSE;
-                } while (FindNextFileW(find.get(), &data));
-        }
+        for (const auto& item : platform::List(aside))
+            ok &= platform::Rename(In(aside, item.name), In(m_root, item.name));
         if (ok)
-            RemoveDirectoryW(LongPath(aside).c_str());
+            platform::RemoveFolder(aside);
         else   // put back what is left under its real name rather than leave a "~....sdflat" folder
-            MoveFileExW(LongPath(aside).c_str(), LongPath(m_root + L"\\" + only).c_str(), 0);
+            platform::Rename(aside, only);
         return ok;
     }
 
@@ -319,7 +262,7 @@ namespace sd::archive
     {
         if (e.type != EntryType::File || m_done)
             return {};
-        m_file.reset(CreateFileW(LongPath(m_path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+        m_file = platform::Rewrite(m_path);
         if (!m_file)
             return WriteError(L"the output");
         m_mtime = e.mtime;
@@ -331,16 +274,17 @@ namespace sd::archive
     {
         if (!m_file)
             return {};
-        return WriteAll(m_file.get(), bytes, size) ? Result{} : WriteError(L"the output");
+        return m_file.Write(bytes, size) ? Result{} : WriteError(L"the output");
     }
 
     Result FileSink::End()
     {
         if (m_file)
         {
-            SetTimes(m_file.get(), m_mtime, m_atime);
-            m_file.reset();
+            m_file.SetTimes(m_mtime, m_atime);
             m_done = true;
+            if (!m_file.Close())
+                return WriteError(L"the output");
         }
         return {};
     }
@@ -365,11 +309,8 @@ namespace sd::archive
         }
         if (e.type != EntryType::File || e.size >= 0)
             return m_writer.Add(e);
-        // Unknown size: spool. Delete-on-close, so even a crash leaves nothing behind.
-        thread_local std::mt19937 rng{ std::random_device{}() };
-        const auto path = m_spoolFolder + std::format(L"\\~spool.{:08x}.sdpart", static_cast<unsigned>(rng()));
-        m_spool.reset(CreateFileW(LongPath(path).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-                                  FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
+        // Unknown size: spool.
+        m_spool = platform::TemporaryIn(m_spoolFolder);
         return m_spool ? Result{} : WriteError(L"a temporary file");
     }
 
@@ -380,7 +321,7 @@ namespace sd::archive
         if (m_spool)
         {
             m_spooled += size;
-            return WriteAll(m_spool.get(), bytes, size) ? Result{} : WriteError(L"a temporary file");
+            return m_spool.Write(bytes, size) ? Result{} : WriteError(L"a temporary file");
         }
         return m_writer.Write(bytes, size);
     }
@@ -392,19 +333,20 @@ namespace sd::archive
         m_entry.size = static_cast<int64_t>(m_spooled);
         if (auto r = m_writer.Add(m_entry); !r.ok())
             return r;
-        LARGE_INTEGER zero{};
-        SetFilePointerEx(m_spool.get(), zero, nullptr, FILE_BEGIN);
+        int64_t start = 0;
+        if (!m_spool.Seek(0, SEEK_SET, start))
+            return WriteError(L"a temporary file");
         std::vector<char> buffer(1 << 20);
         for (uint64_t left = m_spooled; left > 0;)
         {
-            DWORD read = 0;
-            if (!ReadFile(m_spool.get(), buffer.data(), static_cast<DWORD>(std::min<uint64_t>(left, buffer.size())), &read, nullptr) || read == 0)
+            size_t read = 0;
+            if (!m_spool.Read(buffer.data(), static_cast<size_t>(std::min<uint64_t>(left, buffer.size())), read) || read == 0)
                 return WriteError(L"a temporary file");
             if (auto r = m_writer.Write(buffer.data(), read); !r.ok())
                 return r;
             left -= read;
         }
-        m_spool.reset();
+        m_spool.Close();
         return {};
     }
 }

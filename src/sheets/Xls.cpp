@@ -3,10 +3,7 @@
 #include "docs/Bytes.h"
 #include "Utf.h"
 
-#include <windows.h>
-#include <objbase.h>
-#include <wil/resource.h>
-#include <wrl/client.h>
+#include "platform/CompoundFile.h"
 
 #include <cstdint>
 #include <cstring>
@@ -381,51 +378,16 @@ namespace sd::sheets
 
     bool ReadXls(const std::string& bytes, Workbook& book, std::string& error)
     {
-        using Microsoft::WRL::ComPtr;
-        // An in-memory ILockBytes over a copy of the file, so a workbook open in Excel still reads.
-        wil::unique_hglobal memory(GlobalAlloc(GMEM_MOVEABLE, bytes.size()));
-        if (!memory)
+        std::string data;
+        switch (platform::ReadCompoundStream(bytes, { L"Workbook", L"Book" }, data))
         {
-            error = "out of memory";
-            return false;
-        }
-        if (void* p = GlobalLock(memory.get()))
-        {
-            std::memcpy(p, bytes.data(), bytes.size());
-            GlobalUnlock(memory.get());
-        }
-        ComPtr<ILockBytes> lockBytes;
-        if (FAILED(CreateILockBytesOnHGlobal(memory.get(), FALSE, &lockBytes)))
-        {
-            error = "cannot read the workbook";
-            return false;
-        }
-        ComPtr<IStorage> storage;
-        if (FAILED(StgOpenStorageOnILockBytes(lockBytes.Get(), nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, nullptr, 0, &storage)))
-        {
-            error = "not an Excel 97-2003 workbook";
-            return false;
-        }
-        ComPtr<IStream> stream;
-        if (FAILED(storage->OpenStream(L"Workbook", nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream)) &&
-            FAILED(storage->OpenStream(L"Book", nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream)))
-        {
-            error = "not an Excel workbook (no Workbook stream)";
-            return false;
-        }
-        STATSTG stat{};
-        stream->Stat(&stat, STATFLAG_NONAME);
-        if (stat.cbSize.QuadPart > (1ull << 31))
-        {
-            error = "the workbook is too large";
-            return false;
-        }
-        std::string data(static_cast<size_t>(stat.cbSize.QuadPart), '\0');
-        ULONG read = 0;
-        if (!data.empty() && (FAILED(stream->Read(data.data(), static_cast<ULONG>(data.size()), &read)) || read != data.size()))
-        {
-            error = "cannot read the workbook";
-            return false;
+        case platform::CompoundRead::Ok: break;
+        case platform::CompoundRead::OutOfMemory: error = "out of memory"; return false;
+        case platform::CompoundRead::NotCompound: error = "not an Excel 97-2003 workbook"; return false;
+        case platform::CompoundRead::NoStream: error = "not an Excel workbook (no Workbook stream)"; return false;
+        case platform::CompoundRead::TooLarge: error = "the workbook is too large"; return false;
+        case platform::CompoundRead::Unreadable:
+        default: error = "cannot read the workbook"; return false;
         }
         return ParseBiff8(data, book, error);
     }

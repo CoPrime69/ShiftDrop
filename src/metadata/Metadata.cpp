@@ -1,19 +1,16 @@
 #include "metadata/Metadata.h"
 #include "FileIo.h"
 #include "FormatText.h"
-#include "ImagePipeline.h"
+#include "ImageRecipe.h"
 #include "OutputPath.h"
 #include "Strings.h"
 #include "Utf.h"
-#include "Wic.h"
 #include "canvas/Raster.h"
 #include "metadata/Container.h"
 #include "metadata/Exif.h"
+#include "platform/Errors.h"
+#include "platform/ImageMetadata.h"
 
-#include <propvarutil.h>
-#include <wincodec.h>
-#include <wil/resource.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <cctype>
@@ -22,7 +19,6 @@
 #include <map>
 #include <string_view>
 
-using Microsoft::WRL::ComPtr;
 
 namespace sd::metadata
 {
@@ -274,61 +270,6 @@ namespace sd::metadata
             return out;
         }
 
-        std::wstring PropText(const PROPVARIANT& v)
-        {
-            if (v.vt == VT_BLOB)
-                return std::format(L"({} bytes)", v.blob.cbSize);
-            if (v.vt == VT_UNKNOWN || v.vt == VT_EMPTY)
-                return {};
-            wil::unique_cotaskmem_string text;
-            if (SUCCEEDED(PropVariantToStringAlloc(v, &text)) && text)
-            {
-                std::wstring s = text.get();
-                return s.size() > 200 ? s.substr(0, 200) + L"\u2026" : s;
-            }
-            return L"(value)";
-        }
-
-        void Walk(IWICMetadataQueryReader* reader, const std::wstring& prefix, int depth, const std::function<void(const std::wstring&, const PROPVARIANT&)>& visit)
-        {
-            ComPtr<IEnumString> names;
-            if (depth > 8 || FAILED(reader->GetEnumerator(&names)))
-                return;
-            LPOLESTR raw = nullptr;
-            while (names->Next(1, &raw, nullptr) == S_OK)
-            {
-                const std::wstring name = raw;
-                CoTaskMemFree(raw);
-                PROPVARIANT value;
-                PropVariantInit(&value);
-                if (SUCCEEDED(reader->GetMetadataByName(name.c_str(), &value)))
-                {
-                    const std::wstring full = prefix + name;
-                    visit(full, value);
-                    ComPtr<IWICMetadataQueryReader> child;
-                    if (value.vt == VT_UNKNOWN && value.punkVal && SUCCEEDED(value.punkVal->QueryInterface(IID_PPV_ARGS(&child))))
-                        Walk(child.Get(), full, depth + 1, visit);
-                }
-                PropVariantClear(&value);
-            }
-        }
-
-        bool WalkFile(const std::wstring& path, const std::function<void(const std::wstring&, const PROPVARIANT&)>& visit)
-        {
-            const auto factory = wic::Factory();
-            ComPtr<IWICBitmapDecoder> decoder;
-            if (!factory ||
-                FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, &decoder)))
-                return false;
-            ComPtr<IWICMetadataQueryReader> reader;
-            if (SUCCEEDED(decoder->GetMetadataQueryReader(&reader)))   // container-level (GIF, some TIFF)
-                Walk(reader.Get(), L"", 0, visit);
-            ComPtr<IWICBitmapFrameDecode> frame;
-            if (SUCCEEDED(decoder->GetFrame(0, &frame)) && SUCCEEDED(frame->GetMetadataQueryReader(&reader)))
-                Walk(reader.Get(), L"", 0, visit);
-            return true;
-        }
-
         std::wstring WicGroup(const std::wstring& lower)
         {
             if (lower.find(L"/gps") != std::wstring::npos) return L"Location";
@@ -460,11 +401,11 @@ namespace sd::metadata
             return ReadMetadata(Bytes(bytes));
         // HEIC, AVIF, JPEG XR...: what WIC's readers expose.
         Inventory inv;
-        WalkFile(path, [&](const std::wstring& full, const PROPVARIANT& v) {
-            if (v.vt == VT_UNKNOWN)
+        platform::VisitImageMetadata(path, [&](const std::wstring& full, bool block, const std::wstring& text) {
+            if (block)
                 return;
             const std::wstring lower = Lower(full);
-            inv.fields.push_back(Field{ "wic:" + Narrow(full), WicGroup(lower), full, PropText(v), IsPersonalWicPath(full), false });
+            inv.fields.push_back(Field{ "wic:" + Narrow(full), WicGroup(lower), full, text, IsPersonalWicPath(full), false });
         });
         return inv;
     }
@@ -505,7 +446,7 @@ namespace sd::metadata
         if (!ReadFileBytes(source, bytes))
         {
             error = L"cannot read the file";
-            return HRESULT_FROM_WIN32(GetLastError());
+            return platform::LastErrorCode();
         }
         const Container container = DetectContainer(Bytes(bytes));
         if (container == Container::Jpeg || container == Container::Png || container == Container::WebP || container == Container::Gif)
@@ -531,7 +472,7 @@ namespace sd::metadata
             if (!WriteFileBytes(target, Bytes(out), WriteMode::Any))
             {
                 error = L"cannot write the copy";
-                return HRESULT_FROM_WIN32(GetLastError());
+                return platform::LastErrorCode();
             }
             report = ReportFor(before);
             report.lossless = true;
@@ -593,7 +534,7 @@ namespace sd::metadata
     std::vector<std::wstring> WicMetadataPaths(const std::wstring& path)
     {
         std::vector<std::wstring> paths;
-        WalkFile(path, [&](const std::wstring& full, const PROPVARIANT&) { paths.push_back(full); });
+        platform::VisitImageMetadata(path, [&](const std::wstring& full, bool, const std::wstring&) { paths.push_back(full); });
         return paths;
     }
 
@@ -633,8 +574,8 @@ namespace sd::metadata
         else if (container != Container::Unknown)
             v.leftovers.push_back(L"the file's structure is damaged");
         // 2. Every path WIC's metadata readers expose.
-        v.wicChecked = WalkFile(path, [&](const std::wstring& full, const PROPVARIANT& value) {
-            if (orientationOnly && IsOrientationPath(full, value.vt == VT_UNKNOWN))
+        v.wicChecked = platform::VisitImageMetadata(path, [&](const std::wstring& full, bool block, const std::wstring&) {
+            if (orientationOnly && IsOrientationPath(full, block))
                 return;
             if (IsPersonalWicPath(full) && std::find(v.leftovers.begin(), v.leftovers.end(), full) == v.leftovers.end())
                 v.leftovers.push_back(full);
@@ -770,20 +711,20 @@ namespace sd::metadata
     {
         std::vector<uint8_t> bytes, out;
         if (!ReadFileBytes(source, bytes))
-            return HRESULT_FROM_WIN32(GetLastError());
+            return platform::LastErrorCode();
         if (!RemoveFields(Bytes(bytes), keys, out, error))
             return E_FAIL;
-        return WriteFileBytes(target, Bytes(out), WriteMode::Any) ? S_OK : HRESULT_FROM_WIN32(GetLastError());
+        return WriteFileBytes(target, Bytes(out), WriteMode::Any) ? S_OK : platform::LastErrorCode();
     }
 
     HRESULT SetField(const std::wstring& source, const std::wstring& target, const std::string& key, const std::wstring& value, std::wstring& error)
     {
         std::vector<uint8_t> bytes, out;
         if (!ReadFileBytes(source, bytes))
-            return HRESULT_FROM_WIN32(GetLastError());
+            return platform::LastErrorCode();
         if (!SetField(Bytes(bytes), key, value, out, error))
             return E_FAIL;
-        return WriteFileBytes(target, Bytes(out), WriteMode::Any) ? S_OK : HRESULT_FROM_WIN32(GetLastError());
+        return WriteFileBytes(target, Bytes(out), WriteMode::Any) ? S_OK : platform::LastErrorCode();
     }
 
     bool CarryEditedExif(std::span<const uint8_t> source, std::vector<uint8_t>& edited, int width, int height)

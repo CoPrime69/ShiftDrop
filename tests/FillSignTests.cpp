@@ -222,8 +222,9 @@ namespace
     // A TrueType font this PC has: Arial on Windows, a look-alike elsewhere (Wine).
     std::wstring InstalledFont()
     {
+        // TrueType ones: text in a PostScript font (Cantarell) goes into a PDF as a picture.
         const auto& families = photo::SystemFontFamilies();
-        for (const wchar_t* name : { L"Arial", L"Segoe UI", L"Liberation Sans", L"DejaVu Sans" })
+        for (const wchar_t* name : { L"Arial", L"Segoe UI", L"Liberation Sans", L"DejaVu Sans", L"Noto Sans" })
             if (std::find(families.begin(), families.end(), name) != families.end())
                 return name;
         return families.empty() ? L"Arial" : families.front();

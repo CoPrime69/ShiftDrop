@@ -1,4 +1,5 @@
 #include "canvas/PictureEngine.h"
+#include "platform/Editors.h"
 #include "FileIo.h"
 #include "Media.h"
 #include "OutputPath.h"
@@ -25,6 +26,15 @@ namespace sd::canvas
             return true;
         if (why)
             *why = std::format(L"no image decoder for '{}' on this PC", LowerExtension(path));
+        return false;
+    }
+
+    bool PictureEngine::EditorAvailable(const Recipe&, std::wstring* why) const
+    {
+        if (platform::HasPictureEditor())
+            return true;
+        if (why)
+            *why = L"the picture editor is not available in this build";
         return false;
     }
 

@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=ShiftDrop
+GenericName=File converter
+Comment=Convert and shrink files without opening an app
+Icon=io.github.CoPrime69.ShiftDrop
+Exec=shiftdrop --wheel %F
+TryExec=shiftdrop
+Terminal=false
+Categories=Utility;FileTools;
+Keywords=convert;compress;shrink;resize;image;photo;video;audio;png;jpeg;webp;heic;avif;mp4;mp3;zip;7z;rar;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;image/tiff;image/avif;image/heic;image/svg+xml;video/mp4;video/quicktime;video/x-matroska;video/webm;video/x-msvideo;video/mpeg;audio/mpeg;audio/mp4;audio/flac;audio/ogg;audio/x-wav;audio/x-opus+ogg;application/vnd.openxmlformats-officedocument.wordprocessingml.document;text/markdown;text/html;text/plain;application/epub+zip;application/pdf;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-excel.sheet.macroEnabled.12;application/vnd.oasis.opendocument.spreadsheet;text/csv;text/tab-separated-values;application/zip;application/x-tar;application/x-compressed-tar;application/x-bzip2-compressed-tar;application/x-xz-compressed-tar;application/x-7z-compressed;application/vnd.rar;application/gzip;application/x-bzip2;application/x-xz;application/msword;application/vnd.oasis.opendocument.text;application/rtf;application/vnd.ms-excel;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.presentation;
+StartupNotify=false
+SingleMainWindow=true
+Actions=shelf;
+
+[Desktop Action shelf]
+Name=Float shelf
+Exec=shiftdrop --shelf

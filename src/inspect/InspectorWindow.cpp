@@ -6,6 +6,7 @@
 #include "Log.h"
 #include "PathUtil.h"
 #include "inspect/InspectModule.h"
+#include "inspect/InspectorView.h"
 #include "inspect/Metadata.h"
 #include "inspect/MetadataReader.h"
 
@@ -36,22 +37,6 @@ namespace sd::inspect
         constexpr int kMargin = 20, kGap = 8, kSearchH = 32, kStatusH = 18, kTabsH = 38, kRowH = 32, kFieldW = 190;
 
         // A ListView row is one line: line breaks in a value (comments, XMP) show as a return mark.
-        std::wstring OneLine(const std::wstring& value)
-        {
-            std::wstring out;
-            out.reserve(value.size());
-            for (size_t i = 0; i < value.size(); ++i)
-            {
-                if (value[i] == L'\r')
-                    continue;
-                if (value[i] == L'\n')
-                    out += L" \u21B5 ";
-                else
-                    out += value[i];
-            }
-            return out;
-        }
-
         // What the worker and the window share. The window may close while a file is still being
         // read: the worker then stops, and anything it posts to the dead window is freed.
         struct Shared
@@ -77,8 +62,7 @@ namespace sd::inspect
             bool Show(HWND owner)
             {
                 (void)owner;   // a top-level window of its own: it outlives the wheel and shows on the taskbar
-                const std::wstring title = m_paths.size() == 1 ? std::format(L"Inspect: {}", FileName(m_paths.front()))
-                                                               : std::format(L"Inspect: {} files", m_paths.size());
+                const std::wstring title = WindowTitle(m_paths);
                 if (!Create(title.c_str()))
                     return false;
                 Fill();
@@ -178,9 +162,9 @@ namespace sd::inspect
                         SetWindowSubclass(tab, KeyProc, 1, reinterpret_cast<DWORD_PTR>(this));
                         m_tabs.push_back(tab);
                     }
-                m_search = TextField(kIdSearch, 0, L"Search fields and values (Ctrl+F)", true, Surface::Window);
-                Describe(m_search, L"Search fields and values");
-                m_note = Label(L"Read-only. To remove fields, use File actions \u203A Remove metadata.", TextRole::Hint, Surface::Window);
+                m_search = TextField(kIdSearch, 0, kSearchHint, true, Surface::Window);
+                Describe(m_search, kSearchName);
+                m_note = Label(kReadOnlyNote, TextRole::Hint, Surface::Window);
                 m_list = KitList(kIdList, LVS_NOCOLUMNHEADER | LVS_NOSORTHEADER, { L"Field", L"Value" }, kRowH);
                 ListView_SetExtendedListViewStyleEx(m_list, LVS_EX_INFOTIP, LVS_EX_INFOTIP);
                 ListView_EnableGroupView(m_list, TRUE);
@@ -312,7 +296,7 @@ namespace sd::inspect
                 const auto& file = m_files[m_tab];
                 std::wstring status;
                 if (!m_loaded[m_tab])
-                    status = L"Reading\u2026";
+                    status = kReading;
                 else if (!file.error.empty())
                     status = std::format(L"{}: {}", FileName(m_paths[m_tab]), file.error);
                 else
@@ -346,9 +330,7 @@ namespace sd::inspect
                         }
                         ++groupId;
                     }
-                    status = query.empty() ? std::format(L"{} field{}", m_rows.size(), m_rows.size() == 1 ? L"" : L"s")
-                                           : std::format(L"{} of {} fields match", m_rows.size(), file.fields.size());
-                    status += L" \u00B7 Ctrl+C copies the value";
+                    status = ListStatus(m_rows.size(), file.fields.size(), !query.empty());
                 }
                 SendMessageW(m_list, WM_SETREDRAW, TRUE, 0);
                 InvalidateRect(m_list, nullptr, TRUE);
@@ -379,27 +361,10 @@ namespace sd::inspect
                     rows = SelectedRows();
                 if (rows.empty())
                     return;
-                std::wstring text;
-                // One value alone is copied as it is; several rows (or "field and value") as lines.
-                if (command == kCmdCopyValue && rows.size() == 1)
-                    text = rows.front()->value;
-                else
-                {
-                    std::wstring group;
-                    for (const auto* r : rows)
-                    {
-                        if (command == kCmdCopyAll && r->group != group)
-                        {
-                            text += (text.empty() ? L"" : L"\r\n") + r->group + L"\r\n";
-                            group = r->group;
-                        }
-                        text += command == kCmdCopyValue ? r->value : r->name + L": " + r->value;
-                        text += L"\r\n";
-                    }
-                }
+                const auto kind = command == kCmdCopyValue ? CopyKind::Value : command == kCmdCopyField ? CopyKind::FieldAndValue : CopyKind::All;
+                const std::wstring text = CopyText(rows, kind, L"\r\n");
                 if (clipboard::SetText(m_hwnd, text))
-                    SetWindowTextW(m_status, rows.size() == 1 ? std::format(L"Copied {}", rows.front()->name).c_str()
-                                                              : std::format(L"Copied {} fields", rows.size()).c_str());
+                    SetWindowTextW(m_status, CopiedText(rows).c_str());
             }
 
             void ContextMenu(POINT pt)
@@ -414,10 +379,10 @@ namespace sd::inspect
                 }
                 wil::unique_hmenu menu(CreatePopupMenu());
                 const UINT one = SelectedRows().empty() ? MF_GRAYED : 0;
-                AppendMenuW(menu.get(), MF_STRING | one, kCmdCopyValue, L"Copy value\tCtrl+C");
-                AppendMenuW(menu.get(), MF_STRING | one, kCmdCopyField, L"Copy field and value");
+                AppendMenuW(menu.get(), MF_STRING | one, kCmdCopyValue, (std::wstring(kCopyValue) + L"\tCtrl+C").c_str());
+                AppendMenuW(menu.get(), MF_STRING | one, kCmdCopyField, kCopyField);
                 AppendMenuW(menu.get(), MF_SEPARATOR, 0, nullptr);
-                AppendMenuW(menu.get(), MF_STRING | (m_rows.empty() ? MF_GRAYED : 0), kCmdCopyAll, L"Copy all shown fields");
+                AppendMenuW(menu.get(), MF_STRING | (m_rows.empty() ? MF_GRAYED : 0), kCmdCopyAll, kCopyAll);
                 const int command = TrackPopupMenuEx(menu.get(), TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, m_hwnd, nullptr);
                 if (command)
                     Copy(command);
