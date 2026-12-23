@@ -1,8 +1,7 @@
 #pragma once
 #include "archive/ArchiveFormats.h"
 #include "archive/Entries.h"
-
-#include <windows.h>
+#include "platform/Files.h"
 
 #include <functional>
 
@@ -24,6 +23,10 @@ namespace sd::archive
     // after a wrong one) and stops with Status::Password when it says no. Without `password`, or for
     // an encryption libarchive can't undo here (7z, RAR, AES without a crypto library), encrypted
     // archives stop with Status::Password before that entry's data is read.
-    Result ReadArchive(HANDLE input, const ReadOptions& options, IEntrySink& sink, const std::function<bool(uint64_t consumed)>& tick,
+    Result ReadArchive(platform::File& input, const ReadOptions& options, IEntrySink& sink, const std::function<bool(uint64_t consumed)>& tick,
                        const PasswordFn& password = {});
+
+    // Has libarchive and what it decrypts with load what they load on first use, for a worker that can open
+    // nothing once it has sealed itself (Linux).
+    void PrepareToRead();
 }

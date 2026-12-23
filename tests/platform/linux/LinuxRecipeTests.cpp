@@ -23,10 +23,10 @@ TEST(Recipe, BuiltInsAndExampleLoadWithoutErrors)
     size_t convert = 0, tools = 0, reduce = 0, files = 0;
     for (const auto& r : recipes.store.All())
         ++(r.ring == "convert" ? convert : r.ring == "tools" ? tools : r.ring == "reduce" ? reduce : files);
-    EXPECT_EQ(convert, 26u);   // PNG, JPG, WebP, AVIF, HEIC, TIFF, BMP + Web + 15 video/audio formats + 3 for the Office bridge
+    EXPECT_EQ(convert, 33u);   // PNG, JPG, WebP, AVIF, HEIC, TIFF, BMP + Web + 15 video/audio formats + 3 for the Office bridge + 7 for archives and folders
     EXPECT_EQ(tools, 12u);     // 6 quick edits + 2 image and 4 media compress presets
     EXPECT_EQ(reduce, 16u);    // 90% to 20% smaller, for pictures, and for video and audio
-    EXPECT_EQ(files, 6u);      // Copy, Move to folder, Copy path, Terminal, Duplicate, Rename
+    EXPECT_EQ(files, 7u);      // Copy, Move to folder, Copy path, Terminal, Duplicate, Rename + Zip
     EXPECT_TRUE(recipes.Get("move").IsFileAction());
 }
 
