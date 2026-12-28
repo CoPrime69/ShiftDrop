@@ -1,6 +1,5 @@
 #include "ocr/Ocr.h"
-
-#include <windows.h>
+#include "Strings.h"
 
 #include <cwctype>
 #include <format>
@@ -75,7 +74,7 @@ namespace sd::ocr
                 continue;
             }
             // IsCharAlphaNumericW knows every script's letters, unlike iswalnum in the "C" locale.
-            if (!counted && IsCharAlphaNumericW(c))
+            if (!counted && IsLetterOrDigit(c))
             {
                 ++words;
                 counted = true;

@@ -68,4 +68,28 @@ namespace sd::formats
         error = std::format(L"no image decoder for '{}' on this PC", ext);
         return E_NOTIMPL;
     }
+
+    HRESULT DecodeBytes(std::span<const uint8_t> b, Decoded& out, std::wstring& error)
+    {
+        const auto starts = [&](size_t at, std::string_view magic) {
+            return b.size() >= at + magic.size() && std::equal(magic.begin(), magic.end(), b.begin() + static_cast<ptrdiff_t>(at),
+                                                               [](char m, uint8_t c) { return static_cast<uint8_t>(m) == c; });
+        };
+        if (starts(0, "\xFF\xD8\xFF"))
+            return DecodeJpeg(b, 0, 0, out, error);
+        if (starts(0, "\x89PNG\r\n\x1A\n"))
+            return DecodePng(b, out, error);
+        if (starts(0, "RIFF") && starts(8, "WEBP"))
+            return DecodeWebP(b, out, error);
+        if (starts(4, "ftypavif") || starts(4, "ftypavis"))
+            return DecodeAvif(b.data(), b.size(), out.image, error);
+        if (starts(0, std::string_view("II*\0", 4)) || starts(0, std::string_view("MM\0*", 4)))
+            return DecodeTiff(b, out, error);
+        if (starts(0, "GIF8"))
+            return DecodeGif(b, out, error);
+        if (starts(0, "BM"))
+            return DecodeBmp(b, out, error);
+        error = L"no image decoder for this picture on this PC";
+        return E_NOTIMPL;
+    }
 }

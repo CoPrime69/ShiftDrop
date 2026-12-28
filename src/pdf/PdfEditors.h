@@ -1,7 +1,7 @@
 #pragma once
 #include "pdf/PagePlan.h"
 
-#include <windows.h>
+#include "platform/WinTypes.h"   // HWND
 
 #include <functional>
 #include <string>

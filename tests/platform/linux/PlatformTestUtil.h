@@ -7,6 +7,7 @@
 #include "FileIo.h"
 #include "PathUtil.h"
 #include "formats/Pixels.h"
+#include "platform/WinTypes.h"
 #include "platform/linux/ImageCodecs.h"
 #include "sandbox/SandboxSettings.h"
 
@@ -228,4 +229,37 @@ namespace sd::test
         std::filesystem::remove(std::filesystem::path(path));
         return bytes;
     }
+
+    // A JPEG with an EXIF block that says `orientation`, put in right after the start marker.
+    inline std::vector<uint8_t> WithOrientation(std::vector<uint8_t> jpeg, uint8_t orientation)
+    {
+        const std::vector<uint8_t> tiff = { 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, orientation, 0, 0, 0, 0, 0, 0, 0 };
+        std::vector<uint8_t> app1 = { 0xFF, 0xE1, 0, 0, 'E', 'x', 'i', 'f', 0, 0 };
+        app1.insert(app1.end(), tiff.begin(), tiff.end());
+        const size_t length = app1.size() - 2;
+        app1[2] = static_cast<uint8_t>(length >> 8);
+        app1[3] = static_cast<uint8_t>(length);
+        jpeg.insert(jpeg.begin() + 2, app1.begin(), app1.end());
+        return jpeg;
+    }
+
+    // googletest has EXPECT_HRESULT_SUCCEEDED and its kin on Windows only: the same checks for the
+    // shared tests, with the code in hex when one fails.
+    inline ::testing::AssertionResult HResultSucceeded(const char* expression, HRESULT hr)
+    {
+        if (SUCCEEDED(hr))
+            return ::testing::AssertionSuccess();
+        return ::testing::AssertionFailure() << "Expected: " << expression << " succeeds.\n  Actual: 0x" << std::hex << static_cast<uint32_t>(hr);
+    }
+    inline ::testing::AssertionResult HResultFailed(const char* expression, HRESULT hr)
+    {
+        if (FAILED(hr))
+            return ::testing::AssertionSuccess();
+        return ::testing::AssertionFailure() << "Expected: " << expression << " fails.\n  Actual: 0x" << std::hex << static_cast<uint32_t>(hr);
+    }
 }
+
+#define EXPECT_HRESULT_SUCCEEDED(expression) EXPECT_PRED_FORMAT1(::sd::test::HResultSucceeded, (expression))
+#define ASSERT_HRESULT_SUCCEEDED(expression) ASSERT_PRED_FORMAT1(::sd::test::HResultSucceeded, (expression))
+#define EXPECT_HRESULT_FAILED(expression) EXPECT_PRED_FORMAT1(::sd::test::HResultFailed, (expression))
+#define ASSERT_HRESULT_FAILED(expression) ASSERT_PRED_FORMAT1(::sd::test::HResultFailed, (expression))

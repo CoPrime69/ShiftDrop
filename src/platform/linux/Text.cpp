@@ -9,6 +9,8 @@
 #include "Strings.h"
 #include "Utf.h"
 
+#include <glib.h>
+
 #include <clocale>
 #include <cwctype>
 #include <locale.h>
@@ -116,5 +118,20 @@ namespace sd
             if (a[i] != b[i] && Upper(a[i]) != Upper(b[i]))
                 return false;
         return true;
+    }
+
+    bool IsLetter(wchar_t c)
+    {
+        return g_unichar_isalpha(static_cast<gunichar>(c)) != FALSE;
+    }
+
+    bool IsLetterOrDigit(wchar_t c)
+    {
+        return g_unichar_isalnum(static_cast<gunichar>(c)) != FALSE;
+    }
+
+    bool IsLowerCaseLetter(wchar_t c)
+    {
+        return g_unichar_islower(static_cast<gunichar>(c)) != FALSE;
     }
 }

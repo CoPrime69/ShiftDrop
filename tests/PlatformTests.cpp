@@ -11,9 +11,13 @@
 #include "platform/Errors.h"
 #include "platform/Ini.h"
 #include "platform/Process.h"
+#include "platform/CodePages.h"
 #include "platform/Staging.h"
 #include "platform/StdioFile.h"
 
+#include <cctype>
+#include <chrono>
+#include <tuple>
 #include <cstdio>
 #include <filesystem>
 #include <string>
@@ -226,5 +230,47 @@ TEST(Platform, ClockAndProcess)
     EXPECT_GE(now.day, 1);
     EXPECT_LE(now.day, 31);
     EXPECT_LE(now.hour, 23);
+    // UTC, not the local time: the same date and hour as the standard library's clock (taken on both
+    // sides, in case an hour turns in between).
+    const auto utcHour = [] {
+        const auto now = std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now());
+        const auto day = std::chrono::floor<std::chrono::days>(now);
+        const std::chrono::year_month_day date(day);
+        return std::tuple(static_cast<int>(date.year()), static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()),
+                          static_cast<int>(std::chrono::duration_cast<std::chrono::hours>(now - day).count()));
+    };
+    const auto before = utcHour();
+    const auto utc = platform::UtcTimeNow();
+    const auto after = utcHour();
+    const auto got = std::tuple(static_cast<int>(utc.year), static_cast<unsigned>(utc.month), static_cast<unsigned>(utc.day), static_cast<int>(utc.hour));
+    EXPECT_TRUE(got == before || got == after);
     EXPECT_NE(platform::CurrentProcessId(), 0u);
+
+    // A GUID as text: 8-4-4-4-12 lower-case hex digits, new each time.
+    const auto guid = platform::NewGuidText();
+    ASSERT_EQ(guid.size(), 36u) << guid;
+    for (size_t i = 0; i < guid.size(); ++i)
+        EXPECT_TRUE(i == 8 || i == 13 || i == 18 || i == 23 ? guid[i] == '-' : std::isxdigit(static_cast<unsigned char>(guid[i])) && !std::isupper(static_cast<unsigned char>(guid[i])))
+            << guid;
+    EXPECT_NE(guid, platform::NewGuidText());
+}
+
+TEST(Platform, TextInTheAnsiCodePage)
+{
+    // Windows-1252, the ANSI code page of Western Windows (and of GitHub's runners).
+    EXPECT_EQ(platform::FromAnsiCodePage("caf\xE9 na\xEFve"), L"café naïve");
+    EXPECT_EQ(platform::FromAnsiCodePage(""), L"");
+
+    // One byte at a time, as old PDF fonts are read: Windows-1252 and Mac Roman.
+    wchar_t c = 0;
+    EXPECT_TRUE(platform::CodePageChar(1252, 'A', c));
+    EXPECT_EQ(c, L'A');
+    EXPECT_TRUE(platform::CodePageChar(1252, '\x80', c));
+    EXPECT_EQ(c, L'\u20AC');
+    EXPECT_TRUE(platform::CodePageChar(1252, '\x81', c));   // a gap in the code page: its C1 control code, as Latin-1
+    EXPECT_EQ(c, L'\u0081');
+    EXPECT_TRUE(platform::CodePageChar(10000, '\x8E', c));
+    EXPECT_EQ(c, L'\u00E9');
+    EXPECT_TRUE(platform::CodePageChar(10000, '\xD2', c));
+    EXPECT_EQ(c, L'\u201C');
 }

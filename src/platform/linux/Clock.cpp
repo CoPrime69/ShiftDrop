@@ -38,4 +38,13 @@ namespace sd::platform
             freelocale(users);
         return Widen(std::string_view(text, length));
     }
+
+    LocalDateTime UtcTimeNow()
+    {
+        const std::time_t now = std::time(nullptr);
+        std::tm t{};
+        gmtime_r(&now, &t);
+        return { static_cast<uint16_t>(t.tm_year + 1900), static_cast<uint16_t>(t.tm_mon + 1), static_cast<uint16_t>(t.tm_mday),
+                 static_cast<uint16_t>(t.tm_hour), static_cast<uint16_t>(t.tm_min), static_cast<uint16_t>(t.tm_sec) };
+    }
 }

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
+#include <format>
 #include <deque>
 #include <map>
 #include <mutex>
@@ -25,7 +26,7 @@ namespace sd::pdf
     {
         if (!Renderer().open)
         {
-            error = L"Windows' PDF renderer is not available in this build";
+            error = std::format(L"{} is not available in this build", Renderer().name);
             return nullptr;
         }
         return Renderer().open(path, error);
