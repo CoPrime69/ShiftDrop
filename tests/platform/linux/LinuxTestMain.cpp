@@ -1,4 +1,5 @@
 // What TestMain.cpp needs on Linux, and a home of the test program's own.
+#include "platform/linux/Pdfium.h"
 #include "sandbox/Worker.h"
 
 #include <unistd.h>
@@ -17,6 +18,7 @@ namespace sd::test
     {
         if (const auto args = sandbox::WorkerArgs(); !args.empty())
             return args[0] == L"probe" ? Probe(args) : sandbox::WorkerMain(args);
+        sd::pdf::InstallPdfium();   // as the app does
         return -1;
     }
 }

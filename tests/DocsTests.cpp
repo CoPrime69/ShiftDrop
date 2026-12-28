@@ -4,11 +4,11 @@
 #include "Utf.h"
 #include "docs/Bytes.h"
 #include "docs/DocsModule.h"
+#include "DocsTestUtil.h"
 #include "docs/Formats.h"
 #include "docs/PageLayout.h"
 #include "docs/Paper.h"
 #include "docs/PdfPrint.h"
-#include "docs/Rtf.h"
 #include "docs/Xml.h"
 #include "docs/Zip.h"
 
@@ -23,64 +23,6 @@ using namespace sd::test;
 
 namespace
 {
-    // A compact, comparable picture of a document: one line per block.
-    std::string Inline(const Document& doc, const std::vector<Span>& spans)
-    {
-        std::string out;
-        for (const auto& s : spans)
-        {
-            if (s.lineBreak)
-            {
-                out += "\\n";
-                continue;
-            }
-            std::string t = s.image >= 0 ? std::format("![{}]({}x{})", s.text, doc.images[static_cast<size_t>(s.image)].width,
-                                                       doc.images[static_cast<size_t>(s.image)].height)
-                                         : s.text;
-            if (s.code)
-                t = "`" + t + "`";
-            if (s.strike)
-                t = "~~" + t + "~~";
-            if (s.italic)
-                t = "_" + t + "_";
-            if (s.bold)
-                t = "**" + t + "**";
-            if (!s.link.empty())
-                t = "[" + t + "](" + s.link + ")";
-            out += t;
-        }
-        return out;
-    }
-
-    std::string Describe(const Document& doc)
-    {
-        std::string out;
-        for (const auto& b : doc.blocks)
-        {
-            switch (b.kind)
-            {
-            case BlockKind::Heading: out += std::format("H{} ", b.level); break;
-            case BlockKind::Paragraph: out += "P "; break;
-            case BlockKind::ListItem: out += std::format("L{}{} ", b.level, b.ordered ? std::format("#{}", b.start) : std::string("*")); break;
-            case BlockKind::Quote: out += "Q "; break;
-            case BlockKind::Code: out += "C "; break;
-            case BlockKind::Rule: out += "R"; break;
-            case BlockKind::Table:
-                out += b.headerRow ? "T+ " : "T ";
-                for (const auto& row : b.rows)
-                {
-                    for (const auto& cell : row)
-                        out += Inline(doc, cell.spans) + "|";
-                    out += "/";
-                }
-                break;
-            }
-            out += b.kind == BlockKind::Code ? b.spans.empty() ? "" : b.spans[0].text : Inline(doc, b.spans);
-            out += "\n";
-        }
-        return out;
-    }
-
     // Everything the model holds, built by hand.
     Document Sample(const std::string& png)
     {
@@ -255,7 +197,7 @@ TEST(Docs, MarkdownToHtmlAndBack)
 
     // HTML -> model: the picture comes back from the images folder next to the page.
     std::filesystem::create_directories(dir.path() / L"images");
-    WriteText(dir / L"images\\image1.png", doc.images[0].data);
+    WriteText((dir.path() / L"images" / L"image1.png").wstring(), doc.images[0].data);
     Document back;
     ReadHtml(html, dir.path().wstring(), back);
     EXPECT_EQ(Describe(back), Describe(doc));
@@ -446,84 +388,6 @@ TEST(Docs, PlainTextBothWays)
     EXPECT_EQ(Describe(doc), "P First line\\nstill first\nP Second\n");
 }
 
-TEST(Docs, RtfPrepareSwapsPicturesAndLinks)
-{
-    TempDir dir;
-    const auto png = PngBytes(dir, 4, 3);
-    std::string hex;
-    for (const unsigned char c : png)
-        hex += std::format("{:02x}", c);
-    const std::string rtf = "{\\rtf1 Hello {\\field{\\*\\fldinst{HYPERLINK \"https://x.example/\"}}{\\fldrslt{there}}} "
-                            "{\\pict\\pngblip\\picwgoal1500\\pichgoal750 " + hex + "} {\\*\\shppict{\\pict\\pngblip " + hex + "}}{\\nonshppict{\\pict\\wmetafile8 00}}}";
-    auto prepared = RtfPrepare(rtf, {});
-    ASSERT_EQ(prepared.links.size(), 1u);
-    EXPECT_EQ(prepared.links[0], "https://x.example/");
-    ASSERT_EQ(prepared.images.size(), 2u);   // the \nonshppict fallback is dropped
-    EXPECT_EQ(prepared.images[0], png);
-    EXPECT_EQ(prepared.imageWidths[0], 100);   // 1500 twips = 100 px at 96 dpi
-    EXPECT_EQ(prepared.imageHeights[0], 50);
-    EXPECT_NE(prepared.rtf.find("@@SDLNK0@@"), std::string::npos);
-    EXPECT_NE(prepared.rtf.find("@@SDIMG0@@"), std::string::npos);
-    EXPECT_EQ(prepared.rtf.find("pngblip"), std::string::npos);
-}
-
-TEST(Docs, RtfHeuristics)
-{
-    const auto run = [](const wchar_t* text, float size, bool bold = false, bool mono = false) {
-        RtfRun r;
-        r.text = text;
-        r.sizePt = size;
-        r.bold = bold;
-        r.mono = mono;
-        return r;
-    };
-    std::vector<RtfParagraph> ps(9);
-    ps[0].runs = { run(L"Big title", 20, true) };
-    ps[1].runs = { run(L"Some body text that is long enough to set the body size. ", 12), run(L"@@SDLNK0@@here@@SDEND@@", 12) };
-    ps[2].runs = { run(L"Section", 16, true) };
-    ps[3].runs = { run(L"item one", 12) };
-    ps[3].numbering = 1;
-    ps[3].indentTwips = 720;
-    ps[4].runs = { run(L"deeper", 12) };
-    ps[4].numbering = 1;
-    ps[4].indentTwips = 1080;
-    ps[5].runs = { run(L"first", 12) };
-    ps[5].numbering = 2;
-    ps[5].numberStart = 1;
-    ps[5].indentTwips = 720;
-    ps[6].runs = { run(L"second", 12) };
-    ps[6].numbering = 2;
-    ps[6].indentTwips = 720;
-    ps[7].runs = { run(L"int x;", 10, false, true) };
-    ps[8].runs = { run(L"return x;", 10, false, true) };
-    RtfPrepared prepared;
-    prepared.links = { "https://x.example/" };
-    Document doc;
-    RtfBuildDocument(ps, prepared, doc);
-    EXPECT_EQ(Describe(doc),
-              "H1 Big title\n"
-              "P Some body text that is long enough to set the body size. [here](https://x.example/)\n"
-              "H2 Section\n"
-              "L0* item one\nL1* deeper\n"
-              "L0#1 first\nL0#2 second\n"
-              "C int x;\nreturn x;\n");
-}
-
-TEST(Docs, RtfThroughRichEdit)
-{
-    const std::string rtf =
-        "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Calibri;}{\\f1 Consolas;}}\\fs24 "
-        // As WordPad writes it: switches on and off rather than groups.
-        "\\b\\fs40 Heading\\b0\\fs24\\par "
-        "Plain \\b bold\\b0  \\i italic\\i0  \\strike gone\\strike0  caf\\'e9 text, long enough to be the body.\\par "
-        "{\\f1 mono line\\par}"
-        "}";
-    Document doc;
-    std::wstring error;
-    ASSERT_TRUE(ReadRtf(rtf, {}, doc, error)) << Narrow(error);
-    EXPECT_EQ(Describe(doc), "H1 Heading\nP Plain **bold** _italic_ ~~gone~~ café text, long enough to be the body.\nC mono line\n");
-}
-
 TEST(Docs, LineBreaking)
 {
     FakeMeasure m;
@@ -627,7 +491,9 @@ TEST(Docs, PaginationNumbersAndRepeatedHeaders)
     // The body text sits inside the margins.
     for (const auto& item : pages[0].items)
         if (item.kind == ItemKind::Text && item.text.starts_with(L"Paragraph"))
+        {
             EXPECT_GE(item.x, o.page.margin - 0.01f);
+        }
 }
 
 TEST(Docs, HeadingIsKeptWithTheNextParagraph)

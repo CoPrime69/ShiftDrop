@@ -30,6 +30,8 @@ namespace sd::pdf
     {
         // Opens a PDF for rendering; null with `error` set on failure. Blocks; worker thread only.
         std::unique_ptr<IRenderedPdf> (*open)(const std::wstring& path, std::wstring& error) = nullptr;
+        // What the messages call it when it is missing.
+        const wchar_t* name = L"Windows' PDF renderer";
     };
     RenderHooks& Renderer();
 

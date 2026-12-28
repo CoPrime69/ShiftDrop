@@ -1,6 +1,5 @@
 #include "pdf/PdfContent.h"
-
-#include <windows.h>
+#include "platform/CodePages.h"
 
 #include <qpdf/QPDFObjectHandle.hh>
 
@@ -123,14 +122,13 @@ namespace sd::pdf
             bool wordSpace = false;  // single-byte code 32: Tw applies
         };
 
-        std::array<wchar_t, 256> CodePageTable(UINT codePage)
+        std::array<wchar_t, 256> CodePageTable(unsigned codePage)
         {
             std::array<wchar_t, 256> table{};
             for (int c = 0x20; c < 256; ++c)
             {
-                const char byte = static_cast<char>(c);
                 wchar_t w = 0;
-                if (MultiByteToWideChar(codePage, MB_ERR_INVALID_CHARS, &byte, 1, &w, 1) == 1)
+                if (platform::CodePageChar(codePage, static_cast<char>(c), w))
                     table[c] = w;
             }
             return table;

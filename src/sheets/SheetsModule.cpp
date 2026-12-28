@@ -8,9 +8,7 @@
 #include "docs/PdfPrint.h"
 #include "OutputPath.h"
 #include "Utf.h"
-
-#include <windows.h>
-#include <wil/resource.h>
+#include "platform/CompoundFile.h"
 
 #include <filesystem>
 #include <format>
@@ -92,6 +90,8 @@ namespace sd::sheets
                         *why = L"file not found";
                     return false;
                 }
+                if (InputOf(path) == SheetInput::Xls && !platform::CanReadCompoundFiles(why))
+                    return false;
                 if (target == "pdf" && !docs::FindPdfPrinter(nullptr, why))
                     return false;
                 return true;

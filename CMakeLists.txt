@@ -106,10 +106,12 @@ add_library(shiftdrop_core STATIC
   src/platform/win/AccentColour.cpp
   src/platform/win/Clock.cpp
   src/platform/win/CodePages.cpp
+  src/platform/win/CompoundFile.cpp
   src/platform/win/D2DPainter.cpp   # Painter.h with Direct2D and DirectWrite
   src/platform/win/MarkText.cpp     # text on pictures, laid out by DirectWrite
   src/platform/win/PhotoRender.cpp  # the photo tools' results on the GPU
   src/platform/win/DraggedFiles.cpp
+  src/platform/win/Editors.cpp
   src/platform/win/EntryNames.cpp
   src/platform/win/Errors.cpp
   src/platform/win/FileNames.cpp
@@ -122,6 +124,8 @@ add_library(shiftdrop_core STATIC
   src/platform/win/ProgramRun.cpp
   src/platform/win/QuestionUi.cpp
   src/platform/win/RecycleBin.cpp
+  src/platform/win/Region.cpp
+  src/platform/win/RichText.cpp
   src/platform/win/SecureWipe.cpp
   src/platform/win/SettingsPath.cpp
   src/platform/win/Staging.cpp
@@ -217,6 +221,7 @@ add_library(shiftdrop_core STATIC
   src/redact/Vision.cpp
   src/sharesafe/ShareSafeEngine.cpp
   # PDF module: plain C++ and QPDF; the WinRT and UI parts are in the libraries below
+  src/pdf/EditFolders.cpp
   src/pdf/FontSubset.cpp
   src/pdf/ImagePdf.cpp
   src/pdf/PageEdits.cpp
@@ -242,6 +247,7 @@ add_library(shiftdrop_core STATIC
   src/docs/Bytes.cpp
   src/docs/DocModel.cpp
   src/docs/DocsModule.cpp
+  src/docs/DocumentPdf.cpp
   src/docs/Docx.cpp
   src/docs/Epub.cpp
   src/docs/Html.cpp
@@ -499,6 +505,7 @@ if(SHIFTDROP_TESTS)
     # has its own in tests/platform/linux
     tests/platform/win/WinArchiveTests.cpp
     tests/platform/win/WinAskTests.cpp
+    tests/platform/win/WinDocsTests.cpp
     tests/platform/win/WinEditorDrawingTests.cpp
     tests/platform/win/WinFormatsTests.cpp
     tests/platform/win/WinFramesTests.cpp
@@ -515,6 +522,7 @@ if(SHIFTDROP_TESTS)
     tests/platform/win/WinRenameTests.cpp
     tests/platform/win/WinShelfDrawingTests.cpp
     tests/platform/win/WinShelfTests.cpp
+    tests/platform/win/WinSheetsTests.cpp
     tests/platform/win/WinTrayMenuTests.cpp
     tests/platform/win/WinWheelDrawingTests.cpp
     # The wheel, the top panel, the Float shelf, the picture, PDF and media editors and the windows' controls themselves,

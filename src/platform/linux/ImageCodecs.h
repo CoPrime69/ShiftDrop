@@ -40,6 +40,10 @@ namespace sd::formats
     // how to turn it upright; AVIF and SVG come upright already).
     HRESULT DecodeFile(const std::wstring& path, Decoded& out, std::wstring& error, const DecodeSize& shrink = {});
 
+    // A picture in memory, by what its first bytes say it is (JPEG, PNG, WebP, AVIF, TIFF, GIF or BMP):
+    // the first frame or page, as it is stored. A document's pictures, which come without a file name.
+    HRESULT DecodeBytes(std::span<const uint8_t> bytes, Decoded& out, std::wstring& error);
+
     // The stored size and EXIF orientation from a JPEG's header, without decoding it.
     bool ReadJpegSize(std::span<const uint8_t> bytes, uint32_t& width, uint32_t& height, int& orientation);
     // JPEG (libjpeg-turbo). When `minWidth` and `minHeight` are given, the picture may be decoded

@@ -31,4 +31,11 @@ namespace sd::platform
         }
         return text;
     }
+
+    LocalDateTime UtcTimeNow()
+    {
+        SYSTEMTIME t{};
+        GetSystemTime(&t);
+        return { t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond };
+    }
 }

@@ -6,9 +6,10 @@
 #include "ocr/TextLayer.h"
 #include "pdf/Wic.h"
 
-#include <windows.h>
+#include "platform/Clock.h"
 
 #include <algorithm>
+#include <cstring>
 #include <cstdlib>
 #include <format>
 
@@ -30,9 +31,8 @@ namespace sd::pdf
 
         std::string PdfDate()
         {
-            SYSTEMTIME t{};
-            GetSystemTime(&t);
-            return std::format("(D:{:04}{:02}{:02}{:02}{:02}{:02}Z)", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+            const auto t = platform::UtcTimeNow();
+            return std::format("(D:{:04}{:02}{:02}{:02}{:02}{:02}Z)", t.year, t.month, t.day, t.hour, t.minute, t.second);
         }
     }
 

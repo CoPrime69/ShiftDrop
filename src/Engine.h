@@ -77,6 +77,9 @@ namespace sd
         // on the UI thread. `done` gets the recipe with the user's choices in its params, or is never
         // called if they cancel. The window is the engine's own; `owner` is the app's hidden window.
         virtual bool NeedsEditor(const Recipe&) const { return false; }
+        // Whether that window can open on this system; the wheel dims the slice with `why` when it
+        // can't. A recipe whose choices are already made (a test, a recipe file) runs regardless.
+        virtual bool EditorAvailable(const Recipe&, std::wstring* /*why*/) const { return true; }
         virtual void OpenEditor(HWND owner, const Recipe& recipe, const std::vector<std::wstring>& files,
                                 std::function<void(Recipe adjusted, std::vector<std::wstring> files)> done) const
         {

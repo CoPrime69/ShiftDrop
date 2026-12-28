@@ -37,4 +37,19 @@ namespace sd
     {
         return CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(), static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
     }
+
+    bool IsLetter(wchar_t c)
+    {
+        return IsCharAlphaW(c) != FALSE;
+    }
+
+    bool IsLetterOrDigit(wchar_t c)
+    {
+        return IsCharAlphaNumericW(c) != FALSE;
+    }
+
+    bool IsLowerCaseLetter(wchar_t c)
+    {
+        return IsCharLowerW(c) != FALSE;
+    }
 }
