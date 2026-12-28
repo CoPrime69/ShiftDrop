@@ -5,7 +5,7 @@
 
 #include <sys/types.h>
 
-// How our own child processes start (ffmpeg, LibreOffice).
+// How our own child processes start (ffmpeg, LibreOffice, the archive worker).
 namespace sd::platform
 {
     // Starts `exe` with `argv` (its last element null): `files` become its descriptors 0, 1, 2 and on, and it

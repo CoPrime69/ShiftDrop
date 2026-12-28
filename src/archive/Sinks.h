@@ -1,9 +1,7 @@
 #pragma once
 #include "archive/ArchiveWriter.h"
 #include "archive/Entries.h"
-
-#include <windows.h>
-#include <wil/resource.h>
+#include "platform/Files.h"
 
 #include <functional>
 #include <map>
@@ -45,8 +43,8 @@ namespace sd::archive
     };
 
     // Writes entries into a folder (the StagedOutput staging folder). Names are already safe
-    // (GuardSink); files are created new only, so two names that differ only in case become
-    // "readme" and "readme (2)" instead of one overwriting the other.
+    // (GuardSink); files are created new only, so two names that are one to the file system (on Windows, ones
+    // that differ only in case) become "readme" and "readme (2)" instead of one overwriting the other.
     class ExtractSink : public IEntrySink
     {
     public:
@@ -58,17 +56,17 @@ namespace sd::archive
 
         // Folder times last (writing their files changed them), deepest first.
         void Finish();
-        // "Photos.zip" holding just "Photos/..." gives "Photos (extracted)\..." rather than
-        // "Photos (extracted)\Photos\...". True when it moved something.
+        // "Photos.zip" holding just "Photos/..." gives "Photos (extracted)/..." rather than
+        // "Photos (extracted)/Photos/...". True when it moved something.
         bool FlattenSingleFolder();
 
     private:
         Result MakeFolders(const std::vector<std::wstring>& parts, size_t count);
         std::wstring m_root;
         std::function<Result(uint64_t)> m_charge;
-        wil::unique_hfile m_file;
+        platform::File m_file;
         int64_t m_mtime = 0, m_atime = 0;
-        std::map<std::wstring, std::wstring> m_written;   // lower-case entry name -> file on disk (hard links)
+        std::map<std::wstring, std::wstring> m_written;   // entry name (NameKey) -> file on disk (hard links)
         std::vector<std::pair<std::wstring, std::pair<int64_t, int64_t>>> m_folders;   // path, mtime, atime
     };
 
@@ -83,7 +81,7 @@ namespace sd::archive
 
     private:
         std::wstring m_path;
-        wil::unique_hfile m_file;
+        platform::File m_file;
         int64_t m_mtime = 0, m_atime = 0;
         bool m_done = false;
     };
@@ -105,10 +103,7 @@ namespace sd::archive
         std::wstring m_spoolFolder;
         Entry m_entry;
         bool m_skip = false;
-        wil::unique_hfile m_spool;
+        platform::File m_spool;
         uint64_t m_spooled = 0;
     };
-
-    // Sets a file's or folder's times from FILETIME ticks (0 = leave as is).
-    void SetTimes(HANDLE handle, int64_t mtime, int64_t atime);
 }

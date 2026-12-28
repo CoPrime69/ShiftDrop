@@ -5,6 +5,8 @@
 
 namespace sd::platform
 {
+    const std::wstring_view kProgramExtension = L".exe";
+
     uint32_t CurrentProcessId()
     {
         return GetCurrentProcessId();

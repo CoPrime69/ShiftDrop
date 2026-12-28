@@ -1,11 +1,12 @@
 #include "archive/ArchiveWriter.h"
 #include "PathUtil.h"
 #include "Strings.h"
+#include "platform/EntryNames.h"
+#include "platform/FileNames.h"
+#include "platform/Files.h"
 
-#include <windows.h>
 #include <archive.h>
 #include <archive_entry.h>
-#include <wil/resource.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -24,11 +25,6 @@ namespace sd::archive
                 for (const char* p = text; *p; ++p)
                     detail += static_cast<wchar_t>(static_cast<unsigned char>(*p));
             return detail.empty() ? std::wstring(what) : std::format(L"{}: {}", what, detail);
-        }
-
-        int64_t Ticks(const FILETIME& ft)
-        {
-            return static_cast<int64_t>((static_cast<uint64_t>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime);
         }
     }
 
@@ -57,6 +53,7 @@ namespace sd::archive
 
     Result ArchiveWriter::Open(const std::wstring& path, WriteFormat format)
     {
+        const platform::ArchiveText text;
         m_format = format;
         m_a = archive_write_new();
         if (!m_a)
@@ -86,13 +83,14 @@ namespace sd::archive
             return Fail(Status::Io, Message(m_a, L"cannot set up the archive format"));
         if (format != WriteFormat::TarGz)
             archive_write_set_bytes_in_last_block(m_a, 1);   // no padding: only tar wants 10 KiB blocks
-        if (archive_write_open_filename_w(m_a, path.c_str()) != ARCHIVE_OK)
+        if (platform::OpenArchiveFile(m_a, path) != ARCHIVE_OK)
             return Fail(Status::Io, Message(m_a, L"cannot write the archive"));
         return {};
     }
 
     Result ArchiveWriter::Add(const Entry& entry)
     {
+        const platform::ArchiveText text;
         std::unique_ptr<struct archive_entry, decltype(&archive_entry_free)> e(archive_entry_new(), &archive_entry_free);
         archive_entry_copy_pathname_w(e.get(), entry.name.c_str());
         switch (entry.type)
@@ -110,7 +108,7 @@ namespace sd::archive
             break;
         default:
             archive_entry_set_filetype(e.get(), AE_IFREG);
-            archive_entry_set_perm(e.get(), 0644);
+            archive_entry_set_perm(e.get(), entry.runnable ? 0755 : 0644);
             archive_entry_set_size(e.get(), entry.size < 0 ? 0 : entry.size);
             // A ZIP stores what is compressed already as it is: the same files come out, much sooner.
             if (m_format == WriteFormat::Zip)
@@ -157,6 +155,7 @@ namespace sd::archive
 
     Result ArchiveWriter::Close()
     {
+        const platform::ArchiveText text;
         const int r = archive_write_close(m_a);
         Result result = r == ARCHIVE_OK ? Result{} : Fail(Status::Io, Message(m_a, L"cannot finish the archive"));
         archive_write_free(m_a);
@@ -171,37 +170,43 @@ namespace sd::archive
             std::wstring path;   // on disk
             std::wstring name;   // in the archive
             bool directory = false;
+            bool runnable = false;
             uint64_t size = 0;
             int64_t mtime = 0;
             int64_t atime = 0;
         };
 
-        void Walk(const std::wstring& folder, const std::wstring& prefix, std::vector<Item>& out)
+        void Put(Item& item, const platform::Item& found)
         {
-            WIN32_FIND_DATAW data{};
-            wil::unique_hfind find(FindFirstFileExW(LongPath(folder + L"\\*").c_str(), FindExInfoBasic, &data, FindExSearchNameMatch,
-                                                    nullptr, FIND_FIRST_EX_LARGE_FETCH));
-            if (!find)
-                return;
-            do
+            item.directory = found.folder;
+            item.runnable = found.runnable;
+            item.size = found.size;
+            item.mtime = found.modified;
+            item.atime = found.accessed;
+        }
+
+        // False, with the one it can't read, when a name isn't one this system's text can hold.
+        bool Walk(const std::wstring& folder, const std::wstring& prefix, std::vector<Item>& out, std::wstring& unreadable)
+        {
+            for (const auto& found : platform::List(folder))
             {
-                const std::wstring name = data.cFileName;
-                if (name == L"." || name == L"..")
-                    continue;
                 // Symlinks and junctions are not followed: they can point anywhere, even at a parent.
-                if (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+                if (found.other)
                     continue;
+                if (found.lostName)
+                {
+                    unreadable = prefix + L"/" + found.name;
+                    return false;
+                }
                 Item item;
-                item.path = folder + L"\\" + name;
-                item.name = prefix + L"/" + name;
-                item.directory = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-                item.size = item.directory ? 0 : FileSizeOf(data);
-                item.mtime = Ticks(data.ftLastWriteTime);
-                item.atime = Ticks(data.ftLastAccessTime);
+                item.path = (std::filesystem::path(folder) / found.name).wstring();
+                item.name = prefix + L"/" + found.name;
+                Put(item, found);
                 out.push_back(item);
-                if (item.directory)
-                    Walk(item.path, item.name, out);
-            } while (FindNextFileW(find.get(), &data));
+                if (item.directory && !Walk(item.path, item.name, out, unreadable))
+                    return false;
+            }
+            return true;
         }
     }
 
@@ -212,27 +217,24 @@ namespace sd::archive
         std::set<std::wstring> topNames;
         for (const auto& source : items)
         {
-            WIN32_FILE_ATTRIBUTE_DATA info{};
-            if (!GetFileAttributesExW(LongPath(source).c_str(), GetFileExInfoStandard, &info))
+            const auto found = platform::Look(source);
+            if (!found)
                 return Fail(Status::Io, std::format(L"cannot read {}", FileName(source)));
             // Items from different folders can share a name: "a.txt", then "a (2).txt".
             const std::filesystem::path p(source);
             std::wstring name = p.filename().wstring();
             if (name.empty())
                 name = L"Drive";
-            for (int n = 2; !topNames.insert(Lower(name)).second; ++n)
-                name = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? std::format(L"{} ({})", p.filename().wstring(), n)
-                                                                          : std::format(L"{} ({}){}", p.stem().wstring(), n, p.extension().wstring());
+            for (int n = 2; !topNames.insert(platform::NameKey(name)).second; ++n)
+                name = found->folder ? std::format(L"{} ({})", p.filename().wstring(), n)
+                                     : std::format(L"{} ({}){}", p.stem().wstring(), n, p.extension().wstring());
             Item top;
             top.path = source;
             top.name = name;
-            top.directory = (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-            top.size = top.directory ? 0 : FileSizeOf(info);
-            top.mtime = Ticks(info.ftLastWriteTime);
-            top.atime = Ticks(info.ftLastAccessTime);
+            Put(top, *found);
             all.push_back(top);
-            if (top.directory)
-                Walk(source, name, all);
+            if (std::wstring unreadable; top.directory && !Walk(source, name, all, unreadable))
+                return Fail(Status::Io, std::format(L"cannot read {}: its name isn't in this system's text", unreadable));
         }
         uint64_t total = 0;
         for (const auto& i : all)
@@ -253,20 +255,18 @@ namespace sd::archive
             e.size = static_cast<int64_t>(item.size);
             e.mtime = item.mtime;
             e.atime = item.atime;
+            e.runnable = item.runnable;
             if (item.directory)
             {
                 if (auto r = writer.Add(e); !r.ok())
                     return r;
                 continue;
             }
-            wil::unique_hfile file(CreateFileW(LongPath(item.path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                               nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+            auto file = platform::OpenToRead(item.path);
             if (!file)
-                return Fail(Status::Io, std::format(L"cannot read {} ({})", item.name, GetLastError()));
+                return Fail(Status::Io, std::format(L"cannot read {} ({})", item.name, platform::WhyFailed()));
             // The size now, not at enumeration: the header must match the bytes that follow.
-            LARGE_INTEGER size{};
-            GetFileSizeEx(file.get(), &size);
-            e.size = size.QuadPart;
+            e.size = static_cast<int64_t>(file.Size());
             if (auto r = writer.Add(e); !r.ok())
                 return r;
             int64_t left = e.size;
@@ -274,13 +274,12 @@ namespace sd::archive
             {
                 if (stop.stop_requested())
                     return Fail(Status::Cancelled, L"cancelled");
-                DWORD read = 0;
-                const DWORD want = static_cast<DWORD>(std::min<int64_t>(left, static_cast<int64_t>(buffer.size())));
-                if (!ReadFile(file.get(), buffer.data(), want, &read, nullptr) || read == 0)
-                    return Fail(Status::Io, std::format(L"cannot read {} ({})", item.name, GetLastError()));
+                size_t read = 0;
+                if (!file.Read(buffer.data(), static_cast<size_t>(std::min<int64_t>(left, static_cast<int64_t>(buffer.size()))), read) || read == 0)
+                    return Fail(Status::Io, std::format(L"cannot read {} ({})", item.name, platform::WhyFailed()));
                 if (auto r = writer.Write(buffer.data(), read); !r.ok())
                     return r;
-                left -= read;
+                left -= static_cast<int64_t>(read);
                 done += read;
                 if (progress && total > 0)
                     progress(std::min(1.0, static_cast<double>(done) / static_cast<double>(total)));

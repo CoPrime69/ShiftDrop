@@ -10,8 +10,8 @@ namespace sd::archive
 {
     enum class ReadMode
     {
-        Sandboxed,    // the worker, in the AppContainer
-        Worker,       // the worker as a plain child process (AppContainer unavailable or turned off)
+        Sandboxed,    // the worker, sealed (the AppContainer on Windows)
+        Worker,       // the worker as a plain child process (no sandbox here, or turned off)
         InProcess,    // no worker exe found: libarchive in our own process
     };
 

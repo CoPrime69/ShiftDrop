@@ -1,9 +1,11 @@
 #include "archive/ArchiveReader.h"
 #include "Strings.h"
+#include "platform/EntryNames.h"
 
 #include <archive.h>
 #include <archive_entry.h>
 
+#include <cstdio>
 #include <format>
 #include <memory>
 #include <vector>
@@ -14,17 +16,17 @@ namespace sd::archive
     {
         struct Client
         {
-            HANDLE file;
+            platform::File& file;
             std::vector<char> buffer = std::vector<char>(1 << 20);
         };
 
         la_ssize_t ReadCallback(struct archive* a, void* data, const void** out)
         {
             auto* c = static_cast<Client*>(data);
-            DWORD read = 0;
-            if (!ReadFile(c->file, c->buffer.data(), static_cast<DWORD>(c->buffer.size()), &read, nullptr))
+            size_t read = 0;
+            if (!c->file.Read(c->buffer.data(), c->buffer.size(), read))
             {
-                archive_set_error(a, static_cast<int>(GetLastError()), "cannot read the archive");
+                archive_set_error(a, platform::ErrorNumber(), "cannot read the archive");
                 return -1;
             }
             *out = c->buffer.data();
@@ -34,12 +36,8 @@ namespace sd::archive
         la_int64_t SeekCallback(struct archive*, void* data, la_int64_t offset, int whence)
         {
             auto* c = static_cast<Client*>(data);
-            LARGE_INTEGER to{}, now{};
-            to.QuadPart = offset;
-            const DWORD method = whence == SEEK_SET ? FILE_BEGIN : whence == SEEK_CUR ? FILE_CURRENT : FILE_END;
-            if (!SetFilePointerEx(c->file, to, &now, method))
-                return ARCHIVE_FATAL;
-            return now.QuadPart;
+            int64_t now = 0;
+            return c->file.Seek(offset, whence, now) ? now : ARCHIVE_FATAL;
         }
 
         la_int64_t SkipCallback(struct archive* a, void* data, la_int64_t request)
@@ -131,20 +129,15 @@ namespace sd::archive
                 return m_forms.empty() ? Next() : m_forms[m_next++].c_str();
             }
 
-            // ZIP stores no charset for its password: WinZip AES and 7-Zip use UTF-8, older tools the
-            // ANSI or OEM code page. Each distinct form is tried; for a plain ASCII password that is one.
+            // ZIP stores no charset for its password, so each distinct form it may have been written in is
+            // tried; for a plain ASCII password that is one.
             void Encode(std::wstring_view password)
             {
-                for (const UINT codePage : { static_cast<UINT>(CP_UTF8), static_cast<UINT>(CP_ACP), static_cast<UINT>(CP_OEMCP) })
+                for (const auto text : { platform::PasswordText::Utf8, platform::PasswordText::Ansi, platform::PasswordText::Oem })
                 {
                     SecretBytes form;
-                    BOOL lossy = FALSE;
-                    const int n = WideCharToMultiByte(codePage, codePage == CP_UTF8 ? WC_ERR_INVALID_CHARS : WC_NO_BEST_FIT_CHARS, password.data(),
-                                                      static_cast<int>(password.size()), form.Buffer(), static_cast<int>(SecretBytes::kCapacity),
-                                                      nullptr, codePage == CP_UTF8 ? nullptr : &lossy);
-                    if (n <= 0 || lossy)
+                    if (!platform::EncodePassword(text, password, form))
                         continue;
-                    form.SetSize(static_cast<size_t>(n));
                     bool seen = false;
                     for (const auto& f : m_forms)
                         seen = seen || f.View() == form.View();
@@ -193,7 +186,7 @@ namespace sd::archive
                 return wide;
             // libarchive could not convert the stored bytes (no charset flag, odd code page): decode
             // them ourselves, UTF-8 first, then the OEM code page.
-            return narrow ? DecodeName(narrow, GetOEMCP()) : std::wstring();
+            return narrow ? DecodeName(narrow, platform::OemCodePage()) : std::wstring();
         }
 
         int64_t Ticks(bool set, la_int64_t seconds, long nanoseconds)
@@ -202,9 +195,16 @@ namespace sd::archive
         }
     }
 
-    Result ReadArchive(HANDLE input, const ReadOptions& options, IEntrySink& sink, const std::function<bool(uint64_t)>& tick,
+    void PrepareToRead()
+    {
+        const platform::ArchiveText text;
+        CanDecryptAes();
+    }
+
+    Result ReadArchive(platform::File& input, const ReadOptions& options, IEntrySink& sink, const std::function<bool(uint64_t)>& tick,
                        const PasswordFn& password)
     {
+        const platform::ArchiveText text;   // before the archive, which uses it until it is freed
         std::unique_ptr<struct archive, decltype(&archive_read_free)> owner(archive_read_new(), &archive_read_free);
         struct archive* a = owner.get();
         if (!a)
@@ -224,10 +224,8 @@ namespace sd::archive
         archive_read_support_filter_xz(a);
         archive_read_support_filter_lzma(a);
         archive_read_support_filter_zstd(a);
-        // ZIP names without the UTF-8 flag were written in the OEM code page (CP437 in the US, CP850 in
-        // Western Europe...). Entries that have the flag are read as UTF-8 whatever this says.
-        const auto charset = std::format("CP{}", GetOEMCP());
-        archive_read_set_format_option(a, "zip", "hdrcharset", charset.c_str());
+        if (const auto charset = platform::UnflaggedNames(); !charset.empty())
+            archive_read_set_format_option(a, "zip", "hdrcharset", charset.c_str());
 
         // Before the archive is opened: libarchive asks for a password only when an entry needs one.
         Passwords passwords(password);
@@ -282,6 +280,7 @@ namespace sd::archive
             entry.size = archive_entry_size_is_set(e) ? archive_entry_size(e) : -1;
             entry.mtime = Ticks(archive_entry_mtime_is_set(e), archive_entry_mtime(e), archive_entry_mtime_nsec(e));
             entry.atime = Ticks(archive_entry_atime_is_set(e), archive_entry_atime(e), archive_entry_atime_nsec(e));
+            entry.runnable = entry.type == EntryType::File && (archive_entry_perm(e) & 0100) && platform::FilesSayRunnable();
             if (entry.type != EntryType::File)
                 entry.size = entry.type == EntryType::Directory ? 0 : -1;
 

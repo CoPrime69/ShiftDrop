@@ -122,7 +122,7 @@ shared helpers. Cases that hold only on one platform are in `tests/platform/win/
 ShiftDrop is being ported to Linux ([#96](https://github.com/CoPrime69/ShiftDrop/issues/96)). Shared code
 makes no Win32 calls of its own: where it needs one, it calls a small function named for what it does,
 declared in `src/platform/` (`Ini.h`, `Staging.h`, `Clock.h`, `Errors.h`, `Process.h`, `ProgramRun.h`, `StdioFile.h`,
-`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `MoveItems.h`, `FileNames.h`, `QuestionUi.h`, `FrameFiles.h`, `DraggedFiles.h`, `OwnFiles.h`).
+`SecureWipe.h`, `Threads.h`, `SvgFonts.h`, `RecycleBin.h`, `MoveItems.h`, `FileNames.h`, `QuestionUi.h`, `FrameFiles.h`, `DraggedFiles.h`, `OwnFiles.h`, `Files.h`, `EntryNames.h`, `CodePages.h`).
 
 - **Windows** has the bodies in `src/platform/win/`: the Win32 calls, moved there unchanged.
 - **Linux** has them in `src/platform/linux/`, with Linux versions of the few files that are nothing but
@@ -482,6 +482,14 @@ its own process ([sandbox/Sandbox.h](../src/sandbox/Sandbox.h)).
 When AppContainer is unavailable (an old or locked-down Windows, or Wine), the worker runs as a
 plain child in the same job and the log says so. `[Sandbox] Archives=0` in settings.ini turns the
 AppContainer off.
+
+**On Linux** the same worker (`engines/ShiftDropWorker`) seals itself before it reads a byte of the
+archive ([platform/linux/Seal.cpp](../src/platform/linux/Seal.cpp)): a list of the few system calls that
+reading and writing open files takes (seccomp), no files by name (Landlock) and an empty network
+namespace. It starts with an empty environment and no open files but the archive and the pipe, and tells
+the app which layers hold. The first is the one that makes it sealed; the other two are extra, for
+systems that have them. Without it the worker runs as a plain child process, and the log says so; `[Sandbox] Archives=0`
+turns the sealing off. Its standard files are `/dev/null`.
 
 **ffmpeg in the sandbox** is optional and off by default (`[Sandbox] Media=1` turns it on). An
 AppContainer process can't open files by name, so the run is rewritten to use handles: the input

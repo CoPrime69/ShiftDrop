@@ -6,8 +6,6 @@
 #include "Ask.h"
 #include "Log.h"
 
-#include <windows.h>
-
 #include <filesystem>
 #include <format>
 #include <optional>
@@ -54,7 +52,7 @@ namespace sd::archive
             switch (mode)
             {
             case ReadMode::Sandboxed: return L"sandboxed worker";
-            case ReadMode::Worker: return L"worker without AppContainer";
+            case ReadMode::Worker: return L"worker without a sandbox";
             case ReadMode::InProcess: return L"in process";
             }
             return L"";
@@ -97,8 +95,7 @@ namespace sd::archive
 
             bool Accepts(const Recipe& recipe, const std::wstring& path, std::wstring* why) const override
             {
-                const DWORD a = GetFileAttributesW(path.c_str());
-                if (a == INVALID_FILE_ATTRIBUTES)
+                if (!PathExists(path))
                 {
                     if (why)
                         *why = L"file not found";
@@ -106,7 +103,7 @@ namespace sd::archive
                 }
                 if (recipe.steps[0].action == "archive.compress")
                     return true;
-                if ((a & FILE_ATTRIBUTE_DIRECTORY) || !IsArchive(path))
+                if (IsFolder(path) || !IsArchive(path))
                 {
                     if (why)
                         *why = L"not an archive";
