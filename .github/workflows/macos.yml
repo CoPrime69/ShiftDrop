@@ -39,7 +39,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: engines
         with:
           path: src/platform/mac/vendor
@@ -49,6 +49,11 @@ jobs:
         run: |
           brew install cmake ninja meson pkgconf
           scripts/build-engines-macos.sh
+      - uses: actions/cache/save@v6   # right away, so a failure further down doesn't lose the build
+        if: steps.engines.outputs.cache-hit != 'true'
+        with:
+          path: src/platform/mac/vendor
+          key: ${{ steps.engines.outputs.cache-primary-key }}
       - name: Tests, with the real ffmpeg
         working-directory: src/platform/mac
         run: SHIFTDROP_FFMPEG="$PWD/vendor/ffmpeg/ffmpeg" swift test
@@ -67,6 +72,11 @@ jobs:
           "$app" --snapshot-window "$out/photo.png" edit-photos "$out/wheel.png"
           for w in pdf-organize pdf-edit; do "$app" --snapshot-window "$out/$w.png" "$w" "$out/page (converted).pdf"; done
           "$app" & pid=$!; sleep 6; kill -0 $pid; kill $pid
+      - name: TEMPORARY window pictures in the log
+        if: always()
+        run: |
+          cd $RUNNER_TEMP/windows
+          for f in *.png; do sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null; echo "PIC ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
       - run: ditto -c -k --keepParent src/platform/mac/build/ShiftDrop.app ShiftDrop-mac.zip
       - uses: actions/upload-artifact@v7
         with:
