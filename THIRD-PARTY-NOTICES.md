@@ -9,6 +9,8 @@ licence texts ship with every install:
   installs.
 - `engines\FFMPEG-LICENSE.txt` and `engines\FFMPEG-SOURCE.txt` hold FFmpeg's licences, the exact
   versions and where the source is.
+- The Mac app carries the same for its own engines in `ShiftDrop.app/Contents/Resources/licenses/`
+  ([below](#macos-app)).
 
 Nothing here is under the GPL or the AGPL.
 
@@ -92,6 +94,42 @@ When no custom build is at hand, [scripts/get-ffmpeg.ps1](scripts/get-ffmpeg.ps1
 pinned, unmodified `win64-lgpl` build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds).
 That build is FFmpeg under the LGPL version 3 with no GPL parts. The script writes its licence and
 a pointer to its exact source next to the exe.
+
+## macOS app
+
+The Mac app ([docs/macos.md](docs/macos.md)) is Swift on the Mac's own frameworks, and ships two
+third-party engines. [scripts/build-engines-macos.sh](scripts/build-engines-macos.sh) builds both
+from pinned, unmodified sources (a git tag and the commit it must resolve to, or a tarball and its
+SHA-256), for arm64 and macOS 13.4 or later. `ShiftDrop.app/Contents/Resources/licenses/` holds their
+licence texts, the exact versions and configure line, and FFmpeg's complete corresponding source.
+
+Linked statically into the app, by [scripts/build-libwebp-macos.sh](scripts/build-libwebp-macos.sh)
+(ImageIO can't write WebP):
+
+| Library | Version | Used for | Licence |
+|---|---|---|---|
+| [libwebp](https://chromium.googlesource.com/webm/libwebp) (with its libsharpyuv) | 1.6.0 | WebP out | BSD-3-Clause |
+
+`Contents/Resources/engines/ffmpeg`, started as a separate program and not linked into the app, is
+built by [scripts/build-ffmpeg-macos.sh](scripts/build-ffmpeg-macos.sh) with the Windows build's
+component list ([scripts/ffmpeg-components.txt](scripts/ffmpeg-components.txt)) minus the
+Windows-only GPU encoders, plus the Mac's VideoToolbox H.264 and HEVC encoders. It is configured
+without `--enable-gpl` or `--enable-nonfree`, the script stops if the result is not LGPL-only, and it
+links only macOS's own libraries: the libraries below are linked into it statically.
+
+| Component | Version | Licence |
+|---|---|---|
+| [FFmpeg](https://ffmpeg.org) | n8.1.3 | LGPL-2.1-or-later |
+| [LAME](https://lame.sourceforge.io) (MP3 encoder) | 3.100 | LGPL-2.0-or-later |
+| [dav1d](https://code.videolan.org/videolan/dav1d) (AV1 decoder) | 1.5.4 | BSD-2-Clause |
+| [libvpx](https://chromium.googlesource.com/webm/libvpx) (VP9 for WebM) | 1.17.0 | BSD-3-Clause, plus its patent grant |
+| [Opus](https://opus-codec.org) | 1.6.1 | BSD-3-Clause |
+| [libogg](https://xiph.org/ogg/) | 1.3.6 | BSD-3-Clause |
+| [libvorbis](https://xiph.org/vorbis/) | 1.3.7 | BSD-3-Clause |
+
+The Mac app also uses parts of macOS that it does not ship: AppKit, ImageIO, PDFKit, Quartz,
+Vision (text recognition), AVFoundation, VideoToolbox, the system zlib (which ffmpeg links), and
+its command-line archive tools (`tar`, which is libarchive, `zip` and `gzip`).
 
 ## Windows components
 
