@@ -12,7 +12,7 @@ func mix(_ a: NSColor, _ b: NSColor, _ t: CGFloat) -> NSColor {
 }
 
 /// Accent colour, as on Windows (src/Accent.cpp): the system accent by default, or a preset with Tide first.
-/// Pick a preset with `defaults write dev.shiftdrop.mac accent tide|blue|purple|pink|red|orange|green|graphite|system`.
+/// Chosen in Settings › Appearance › Accent colour (Prefs.accent: a preset id, or "system").
 struct AccentVariants { var fill, dark, light: UInt32 }
 
 enum Accent {
@@ -27,9 +27,12 @@ enum Accent {
         ("graphite", AccentVariants(fill: 0x6B7280, dark: 0xB4B9C3, light: 0x4A4F5A)),
     ]
 
+    /// A preset's name in the Settings window: "Tide", "Blue"...
+    static func name(_ id: String) -> String { id.prefix(1).uppercased() + id.dropFirst() }
+
     /// The default ("system", or anything unknown) follows the macOS accent colour.
     static func current() -> AccentVariants {
-        let id = UserDefaults.standard.string(forKey: "accent")?.lowercased() ?? "system"
+        let id = Prefs.accent
         if let p = presets.first(where: { $0.id == id }) { return p.v }
         return derive(systemRGB())
     }
@@ -97,4 +100,38 @@ struct Palette {
                        disc: rgb(0xFFFFFF), discLine: rgb(0x15171E, 0.10), tile: rgb(0xEEF0F3), tileLine: rgb(0xD5D8DE),
                        centre: rgb(0xFFFFFF), centreLine: rgb(0x15171E, 0.10), dot: rgb(0x1B1D23, 0.25))
     }
+}
+
+
+extension Palette {
+    /// Glass style: the wheel's plate, tiles and centre let the blur behind them show through.
+    func glass() -> Palette {
+        var p = self
+        p.disc = disc.withAlphaComponent(dark ? 0.55 : 0.6)
+        p.tile = tile.withAlphaComponent(dark ? 0.72 : 0.7)
+        p.centre = centre.withAlphaComponent(dark ? 0.8 : 0.82)
+        return p
+    }
+
+    /// A colour of the palette that follows the view's light or dark appearance and the accent, for AppKit
+    /// controls (the Settings and History windows): resolved each time it is drawn.
+    static func dynamic(_ pick: @escaping (Palette) -> NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            pick(Palette.make(dark: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua))
+        }
+    }
+}
+
+extension NSImage {
+    /// A filled circle that stretches to any size: the mask of the Glass style's blur (NSVisualEffectView.maskImage).
+    static let circleMask: NSImage = {
+        let image = NSImage(size: NSSize(width: 64, height: 64), flipped: false) { r in
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: r).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsetsZero
+        image.resizingMode = .stretch
+        return image
+    }()
 }
