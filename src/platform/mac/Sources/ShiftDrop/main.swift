@@ -153,7 +153,19 @@ final class WheelController {
         let side = WheelMetrics.windowSide(for: 1.5)
         view = WheelView(frame: NSRect(x: 0, y: 0, width: side, height: side))
         panel = NSPanel(contentRect: view.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.contentView = view
+        // Glass style: a blur under the wheel, masked to its plate (the wheel sizes it as it opens).
+        let container = NSView(frame: view.frame)
+        let blur = NSVisualEffectView(frame: .zero)
+        blur.material = .hudWindow
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        blur.maskImage = .circleMask
+        blur.isHidden = true
+        container.addSubview(blur)
+        container.addSubview(view)
+        view.glass = blur
+        panel.contentView = container
+        panel.acceptsMouseMovedEvents = true   // click mode highlights under the pointer
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false                       // the wheel draws its own shadow
@@ -165,9 +177,11 @@ final class WheelController {
     }
 
     func show(at p: NSPoint) {
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) }) ?? NSScreen.main
+        view.scale = Prefs.wheelScale(on: screen)   // Settings › Size: Auto follows this screen
         let side = WheelMetrics.windowSide(for: view.scale)
         var origin = NSPoint(x: p.x - side / 2, y: p.y - side / 2)
-        if let screen = NSScreen.screens.first(where: { NSMouseInRect(p, $0.frame, false) }) ?? NSScreen.main {
+        if let screen {
             // Keep the tiles (not the shadow margin) inside the visible area.
             let room = (WheelMetrics.margin + 8) * view.scale
             let f = screen.visibleFrame
@@ -198,7 +212,7 @@ final class WheelController {
     }
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     let controller = WheelController()
     let island = IslandController()
     let previewCard = PreviewCardController()
@@ -206,13 +220,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let runner = JobRunner()
     let history = HistoryStore()
     var status: NSStatusItem!
-    var stateItem: NSMenuItem!
-    var diagItem: NSMenuItem!
-    var undoItem: NSMenuItem!
-    var soundItem: NSMenuItem!
-    var shelfItem: NSMenuItem!
+    var statusMenu: StatusMenu!
+    lazy var historyWindow = HistoryWindowController(history: history)
+    let finderShortcut = GlobalShortcut.finderSelection
 
-    private func currentScreen() -> NSScreen? {
+    func currentScreen() -> NSScreen? {
         let p = NSEvent.mouseLocation
         return NSScreen.screens.first { NSMouseInRect(p, $0.frame, false) } ?? NSScreen.main
     }
@@ -223,49 +235,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setvbuf(stdout, nil, _IONBF, 0)
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         status.button?.image = NSImage(systemSymbolName: "circle.hexagongrid", accessibilityDescription: "ShiftDrop")
-        let menu = NSMenu()
-        menu.delegate = self
-        stateItem = NSMenuItem(title: "Starting\u{2026}", action: nil, keyEquivalent: "")
-        diagItem = NSMenuItem(title: "events 0", action: nil, keyEquivalent: "")
-        undoItem = NSMenuItem(title: "Nothing to undo", action: #selector(undoLast), keyEquivalent: "z")
-        undoItem.target = self
-        menu.addItem(stateItem); menu.addItem(diagItem); menu.addItem(.separator()); menu.addItem(undoItem)
-        soundItem = menu.addItem(withTitle: "Sounds", action: #selector(toggleSounds), keyEquivalent: "")
-        soundItem.target = self
-        soundItem.state = Sounds.enabled ? .on : .off
-
-        shelfItem = menu.addItem(withTitle: "Float shelf", action: #selector(toggleFloatShelf), keyEquivalent: "")
-        shelfItem.target = self
-        FloatShelf.shared.onVisibilityChanged = { [weak self] shown in
-            self?.shelfItem.state = shown ? .on : .off
+        statusMenu = StatusMenu(app: self)
+        status.menu = statusMenu.menu
+        FloatShelf.shared.onVisibilityChanged = { shown in
+            if Prefs.shelfShown != shown { Prefs.shelfShown = shown }   // Show Float shelf is remembered
         }
-
-        // Wheel Size submenu
-        let sizeMenu = NSMenu()
-        let sizes: [(String, CGFloat)] = [
-            ("Small (85%)", 0.85),
-            ("Medium (100%)", 1.0),
-            ("Large (115%)", 1.15),
-            ("Extra Large (130%)", 1.30)
-        ]
-        let currentScale = UserDefaults.standard.object(forKey: "wheelScale") as? CGFloat ?? 1.15
-        controller.view.scale = currentScale
-        for (title, scaleVal) in sizes {
-            let item = NSMenuItem(title: title, action: #selector(setWheelScale(_:)), keyEquivalent: "")
-            item.representedObject = scaleVal
-            item.target = self
-            if abs(scaleVal - currentScale) < 0.01 { item.state = .on }
-            sizeMenu.addItem(item)
-        }
-        let sizeItem = NSMenuItem(title: "Wheel Size", action: nil, keyEquivalent: "")
-        sizeItem.submenu = sizeMenu
-        menu.addItem(sizeItem)
-
-        let folder = menu.addItem(withTitle: "Open recipes folder", action: #selector(openRecipes), keyEquivalent: ""); folder.target = self
-        let perm = menu.addItem(withTitle: "Input Monitoring settings\u{2026}", action: #selector(openSettings), keyEquivalent: ""); perm.target = self
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        status.menu = menu
+        if Prefs.shelfShown { FloatShelf.shared.show() }
+        Prefs.theme.apply()
+        LoginItem.turnOnOnce()   // Start at login is on by default
+        finderShortcut.onPress = { [weak self] in self?.openWheelOnFinderSelection() }
+        syncPrefs()
+        NotificationCenter.default.addObserver(forName: Prefs.didChange, object: nil, queue: .main) { [weak self] _ in self?.syncPrefs() }
 
         // The wheel: content comes from the dragged files; the top panel follows it.
         controller.view.contentProvider = { files in WheelContents.rings(for: files) }
@@ -283,6 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DispatchQueue.main.async { self?.run(slice: slice, files: files) }   // after the drag session has ended
         }
         controller.onHidden = { [weak self] in
+            self?.endClickMode()
             self?.gesture.markHidden()
             self?.island.hideSwitcher()
             self?.previewCard.hideNow()
@@ -309,12 +290,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let listen = CGPreflightListenEventAccess()
         print("Input Monitoring: \(listen)")
         if !listen { CGRequestListenEventAccess() }
-        if gesture.start() { stateItem.title = "Watching for file drags (hold Shift)" }
-        else { stateItem.title = "Needs Input Monitoring permission"; print("event tap failed") }
-        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            self.diagItem.title = "events \(self.gesture.eventCount), drags \(self.gesture.dragCount), file drag: \(self.gesture.fileDragActive)"
-        }
+        let watching = gesture.start()
+        if !watching { print("event tap failed") }
+        statusMenu.setWatching(watching)
+    }
+
+    /// Follows what the Settings window or the menu changed.
+    func syncPrefs() {
+        if Prefs.finderShortcut { finderShortcut.register() } else { finderShortcut.unregister() }
     }
 
     // MARK: Running a slice
@@ -337,6 +320,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func finish(_ result: JobResult, recipe: Recipe, screen: NSScreen?) {
         if !result.outputs.isEmpty && recipe.steps.first?.action.hasPrefix("file.move") != true { history.record(title: "\(recipe.label): \(result.title)", outputs: result.outputs) }
+        historyWindow.reloadIfShown()
         let outs = result.outputs
         var actions = IslandView.Actions()
         if !outs.isEmpty {
@@ -351,36 +335,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         print("RESULT \(result.title) \(outs.map(\.path))")
     }
 
-    // MARK: Menu
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        if let e = history.lastUndoable { undoItem.title = "Undo: \(e.title)"; undoItem.isEnabled = true }
-        else { undoItem.title = "Nothing to undo"; undoItem.isEnabled = false }
-    }
+    // MARK: Menu commands (StatusMenu)
 
     @objc func undoLast() {
         guard let e = history.lastUndoable else { return }
-        let message = history.undo(e.id)
-        island.showResult(JobResult(outcome: message.hasPrefix("Undone") ? .success : .failure, title: message, subtitle: "", outputs: []), actions: IslandView.Actions(), screen: currentScreen())
+        showMessage(history.undo(e.id))
+        historyWindow.reloadIfShown()
     }
 
-    @objc func toggleSounds() {
-        Sounds.enabled.toggle()
-        soundItem.state = Sounds.enabled ? .on : .off
-        if Sounds.enabled { Sounds.section() }   // a sample of what it sounds like
-    }
-
-    @objc func toggleFloatShelf() {
-        FloatShelf.shared.toggle()
-    }
-
-    @objc func setWheelScale(_ sender: NSMenuItem) {
-        guard let scaleVal = sender.representedObject as? CGFloat else { return }
-        controller.view.scale = scaleVal
-        UserDefaults.standard.set(scaleVal, forKey: "wheelScale")
-        if let menu = sender.menu {
-            for item in menu.items { item.state = (item == sender) ? .on : .off }
-        }
+    /// A short line in the top panel ("Undone: ...", "Not undone: ...").
+    func showMessage(_ message: String) {
+        island.showResult(JobResult(outcome: message.hasPrefix("Undone") ? .success : .failure, title: message, subtitle: "", outputs: []),
+                          actions: IslandView.Actions(), screen: currentScreen())
     }
 
     @objc func openRecipes() {
@@ -389,7 +355,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func openSettings() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!)
+        SettingsWindowController.shared.show()
+    }
+
+    @objc func openHistory() {
+        historyWindow.show()
     }
 }
 
