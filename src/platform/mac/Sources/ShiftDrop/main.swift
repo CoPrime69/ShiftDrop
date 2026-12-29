@@ -305,6 +305,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func run(slice: WheelSlice, files: [URL]) {
         guard let recipe = WheelContents.recipes.first(where: { $0.id == slice.id }), let first = recipe.steps.first else { return }
         let screen = currentScreen()
+        if let openEditor = Actions.editor(for: first.action) {   // a window first (Pages, Edit, Merge): its Save finishes the run
+            openEditor(recipe, files) { [weak self] result in self?.finish(result, recipe: recipe, screen: screen) }
+            return
+        }
         if first.action.hasPrefix("file.") {
             let result = FileActions.run(first, recipe: recipe, files: files)
             finish(result, recipe: recipe, screen: screen)

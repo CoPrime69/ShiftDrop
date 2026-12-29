@@ -15,6 +15,13 @@ enum Actions {
     static let prefixes = ["pdf.", "docs.", "subtitles.", "sheets.", "archive.", "ocr.", "file."]
 
     static func handles(_ action: String) -> Bool { prefixes.contains { action.hasPrefix($0) } }
+
+    /// Actions that open an editor window first (Pages, Edit, Merge); its Save finishes the run with `done`.
+    static func editor(for action: String) -> ((Recipe, [URL], @escaping (JobResult) -> Void) -> Void)? {
+        guard PdfEditors.actions.contains(action) else { return nil }
+        return PdfEditors.open(_:files:done:)
+    }
+
     static func isBatch(_ action: String) -> Bool { batch.contains(action) }
 
     // MARK: Staging: write somewhere hidden, then rename to the first free "name (suffix).ext"

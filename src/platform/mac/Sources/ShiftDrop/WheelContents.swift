@@ -43,6 +43,8 @@ enum WheelContents {
         case "media.compress": return mediaKind(files) != .none
         case "pdf.to_images", "pdf.to_text", "pdf.compress": return kind == .pdf
         case "pdf.merge": return kind == .pdf && files.count >= 2
+        case "pdf.organize": return kind == .pdf
+        case "pdf.edit": return !files.isEmpty && files.allSatisfy(PageSources.canOpen)   // PDFs, and documents laid out as pages
         case "pdf.from_images": return kind == .image
         case "ocr.copy_text": return kind == .image || kind == .pdf
         case "docs.convert":
