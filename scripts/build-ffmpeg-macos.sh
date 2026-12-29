@@ -151,7 +151,7 @@ build_deps() {
 
 # The shared component list (scripts/ffmpeg-components.txt) is the Windows build's. Take out its
 # Windows-only GPU/Media Foundation/OpenH264 encoders and Direct3D/NVDEC decoders, and put in the
-# Mac's VideoToolbox ones.
+# Mac's VideoToolbox ones and the one filter only the Mac's editor uses.
 make_components() {
   awk '
     /^\[/ {
@@ -159,6 +159,10 @@ make_components() {
       if (section == "[encoders]") {
         print "# macOS: the hardware H.264 and HEVC encoders (Media.swift, h264)."
         print "h264_videotoolbox hevc_videotoolbox"
+      }
+      if (section == "[filters]") {
+        print "# macOS: the video and audio editor cuts both streams in one graph (MediaEdit.swift, editGraph)."
+        print "asetpts"
       }
       next
     }
