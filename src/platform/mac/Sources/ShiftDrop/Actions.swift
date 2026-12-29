@@ -34,8 +34,8 @@ enum Actions {
         try commit(data: Data(text.utf8), source: source, suffix: suffix, ext: ext)
     }
 
-    /// `build` fills a staging file (or folder); it is then renamed into place.
-    private static func commit(source: URL, suffix: String, ext: String, build: (URL) throws -> Void) throws -> URL {
+    /// `build` fills a staging file (or folder); it is then renamed into place. (The editors save through it too.)
+    static func commit(source: URL, suffix: String, ext: String, build: (URL) throws -> Void) throws -> URL {
         let s = staging(near: source)
         defer { try? FileManager.default.removeItem(at: s) }
         try build(s)
