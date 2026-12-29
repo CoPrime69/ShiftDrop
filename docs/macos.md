@@ -166,7 +166,7 @@ To keep the permission across rebuilds, sign with your own local identity: set `
 (path to a keychain holding a "ShiftDrop Dev" code-signing certificate) and
 `SHIFTDROP_SIGN_KEYCHAIN_PASSWORD` before running it.
 
-## Prototype limits
+## Limits
 
 - **Wheel keys** (Tab, arrows, `[` `]`, `` ` ``, 1-9, Esc) are swallowed while the wheel is open only if you also
   allow ShiftDrop under **Accessibility**; without it they work in the wheel but also reach the app in front.

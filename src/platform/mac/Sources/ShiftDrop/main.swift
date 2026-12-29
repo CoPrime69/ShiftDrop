@@ -1,6 +1,6 @@
 import AppKit
 
-// ShiftDrop: the Mac gesture + wheel prototype (milestone 2).
+// ShiftDrop for macOS: the menu bar app, the drag gesture and the wheel, and the command-line modes the tests use.
 //   run:       open ShiftDrop.app   (see scripts/build-mac-app.sh)
 //   snapshot:  ShiftDrop --snapshot out.png [ring] [hotSlot] [dark|light] [files]
 

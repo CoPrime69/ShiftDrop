@@ -75,11 +75,6 @@ jobs:
           "$app" --snapshot-window "$out/sound.png" audio-trim /System/Library/Sounds/Glass.aiff
           "$app" --snapshot-window "$out/merge.png" pdf-merge "$out/page (converted).pdf" "$out/page (converted).pdf"
           "$app" & pid=$!; sleep 6; kill -0 $pid; kill $pid
-      - name: TEMPORARY window pictures in the log
-        if: always()
-        run: |
-          cd $RUNNER_TEMP/windows
-          for f in *.png; do sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out "${f%.png}.jpg" >/dev/null; echo "PIC ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
       - run: ditto -c -k --keepParent src/platform/mac/build/ShiftDrop.app ShiftDrop-mac.zip
       - uses: actions/upload-artifact@v7
         with:
