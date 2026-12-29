@@ -118,7 +118,7 @@ final class PageGeometryTests: XCTestCase {
 
 final class RedactionTests: XCTestCase {
     func testPixelRectRoundsOutwardsSoNoPartPixelSurvives() {
-        let r = Redaction.pixelRect(CGRect(x: 10.2, y: 20.7, width: 5, height: 5), scale: 2, pixels: CGSize(width: 1000, height: 1000))
+        let r = PageRedaction.pixelRect(CGRect(x: 10.2, y: 20.7, width: 5, height: 5), scale: 2, pixels: CGSize(width: 1000, height: 1000))
         XCTAssertEqual(r, CGRect(x: 20, y: 41, width: 11, height: 11))
         // Every pixel the cover touches is inside the rounded box.
         let exact = CGRect(x: 20.4, y: 41.4, width: 10, height: 10)
@@ -126,28 +126,28 @@ final class RedactionTests: XCTestCase {
     }
 
     func testPixelRectStaysInsideThePicture() {
-        let r = Redaction.pixelRect(CGRect(x: -5, y: 90, width: 20, height: 50), scale: 1, pixels: CGSize(width: 100, height: 100))
+        let r = PageRedaction.pixelRect(CGRect(x: -5, y: 90, width: 20, height: 50), scale: 1, pixels: CGSize(width: 100, height: 100))
         XCTAssertEqual(r, CGRect(x: 0, y: 90, width: 15, height: 10))
-        XCTAssertTrue(Redaction.pixelRect(CGRect(x: 200, y: 200, width: 5, height: 5), scale: 1, pixels: CGSize(width: 100, height: 100)).isNull)
+        XCTAssertTrue(PageRedaction.pixelRect(CGRect(x: 200, y: 200, width: 5, height: 5), scale: 1, pixels: CGSize(width: 100, height: 100)).isNull)
     }
 
     func testScaleIs200DpiUpTo4800Pixels() {
-        XCTAssertEqual(Redaction.scale(for: CGSize(width: 612, height: 792)), 200.0 / 72, accuracy: 0.0001)
+        XCTAssertEqual(PageRedaction.scale(for: CGSize(width: 612, height: 792)), 200.0 / 72, accuracy: 0.0001)
         let big = CGSize(width: 2000, height: 3000)
-        XCTAssertEqual(3000 * Redaction.scale(for: big), 4800, accuracy: 0.01)
+        XCTAssertEqual(3000 * PageRedaction.scale(for: big), 4800, accuracy: 0.01)
     }
 
     func testDragBoxesAndClicks() {
         let page = CGSize(width: 100, height: 100)
-        XCTAssertEqual(Redaction.box(from: CGPoint(x: 60, y: 40), to: CGPoint(x: 10, y: 10), page: page), CGRect(x: 10, y: 10, width: 50, height: 30))
-        XCTAssertEqual(Redaction.box(from: CGPoint(x: 90, y: 90), to: CGPoint(x: 150, y: 120), page: page), CGRect(x: 90, y: 90, width: 10, height: 10))
-        XCTAssertFalse(Redaction.isCover(Redaction.box(from: CGPoint(x: 5, y: 5), to: CGPoint(x: 6, y: 5), page: page)))
-        XCTAssertTrue(Redaction.isCover(CGRect(x: 0, y: 0, width: 2, height: 2)))
+        XCTAssertEqual(PageRedaction.box(from: CGPoint(x: 60, y: 40), to: CGPoint(x: 10, y: 10), page: page), CGRect(x: 10, y: 10, width: 50, height: 30))
+        XCTAssertEqual(PageRedaction.box(from: CGPoint(x: 90, y: 90), to: CGPoint(x: 150, y: 120), page: page), CGRect(x: 90, y: 90, width: 10, height: 10))
+        XCTAssertFalse(PageRedaction.isCover(PageRedaction.box(from: CGPoint(x: 5, y: 5), to: CGPoint(x: 6, y: 5), page: page)))
+        XCTAssertTrue(PageRedaction.isCover(CGRect(x: 0, y: 0, width: 2, height: 2)))
     }
 
     func testFoundTextBecomesPaddedMergedCovers() {
         let page = CGSize(width: 200, height: 200)
-        let covers = Redaction.covers(for: [CGRect(x: 10, y: 10, width: 20, height: 10), CGRect(x: 31, y: 10, width: 20, height: 10),
+        let covers = PageRedaction.covers(for: [CGRect(x: 10, y: 10, width: 20, height: 10), CGRect(x: 31, y: 10, width: 20, height: 10),
                                             CGRect(x: 100, y: 100, width: 10, height: 10), .null],
                                       pad: 1, page: page)
         XCTAssertEqual(covers.count, 2)
@@ -271,17 +271,17 @@ final class MarkupTests: XCTestCase {
     }
 
     func testHitFindsTheTopmostMark() {
-        let marks = [Mark(kind: .box, rect: CGRect(x: 0, y: 0, width: 100, height: 100)),
-                     Mark(kind: .text, rect: CGRect(x: 40, y: 40, width: 20, height: 20), text: "x")]
+        let marks = [PageMark(kind: .box, rect: CGRect(x: 0, y: 0, width: 100, height: 100)),
+                     PageMark(kind: .text, rect: CGRect(x: 40, y: 40, width: 20, height: 20), text: "x")]
         XCTAssertEqual(Markup.hit(marks, at: CGPoint(x: 50, y: 50)), 1)
         XCTAssertEqual(Markup.hit(marks, at: CGPoint(x: 10, y: 10)), 0)
         XCTAssertNil(Markup.hit(marks, at: CGPoint(x: 300, y: 300)))
-        let moved = Markup.moved(Mark(kind: .arrow, rect: .zero, points: [.zero, CGPoint(x: 1, y: 1)]), by: CGVector(dx: 2, dy: 3))
+        let moved = Markup.moved(PageMark(kind: .arrow, rect: .zero, points: [.zero, CGPoint(x: 1, y: 1)]), by: CGVector(dx: 2, dy: 3))
         XCTAssertEqual(moved.points, [CGPoint(x: 2, y: 3), CGPoint(x: 3, y: 4)])
     }
 
     func testTextBoxesStartAt32Points() {
-        XCTAssertEqual(Mark(kind: .text, rect: .zero).size, 32)
+        XCTAssertEqual(PageMark(kind: .text, rect: .zero).size, 32)
         let r = Markup.textRect("Hi", at: CGPoint(x: 10, y: 100), size: 32, measured: CGSize(width: 30.2, height: 38.4))
         XCTAssertEqual(r, CGRect(x: 10, y: 100 - 32 * 0.6, width: 35, height: 39))
     }

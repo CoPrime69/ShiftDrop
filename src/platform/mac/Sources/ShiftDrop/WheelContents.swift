@@ -41,6 +41,10 @@ enum WheelContents {
             guard k != .none, let f = Media.format(fmt), Media.accepts(f, k) else { return false }
             return !isSame(f.aliases)
         case "media.compress": return mediaKind(files) != .none
+        case "video.join": return mediaKind(files) == .video && files.count >= 2
+        case let a where a.hasPrefix("video."): return mediaKind(files) == .video
+        case let a where a.hasPrefix("audio."): return mediaKind(files) == .audio
+        case let a where PhotoTools.handles(a): return allImages(files)
         case "pdf.to_images", "pdf.to_text", "pdf.compress": return kind == .pdf
         case "pdf.merge": return kind == .pdf && files.count >= 2
         case "pdf.organize": return kind == .pdf
@@ -73,7 +77,7 @@ enum WheelContents {
                 // Converting to the format every file already has makes no sense.
                 if s.key == "convert", r.id.hasPrefix("to-"), formats.count == 1, formats.first == String(r.id.dropFirst(3)) { continue }
                 var slice = WheelSlice(id: r.id, label: r.label, detail: r.detail, icon: r.icon)
-                if r.steps.first?.action.hasPrefix("media.") == true, FfmpegEngine.shared.path == nil {
+                if let a = r.steps.first?.action, a.hasPrefix("media.") || MediaTools.handles(a), FfmpegEngine.shared.path == nil {
                     slice.enabled = false
                     slice.detail = "FFmpeg is missing from this build"   // dimmed, with the reason in the centre
                 }

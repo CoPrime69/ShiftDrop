@@ -137,23 +137,11 @@ namespace sd
             audiotools::RegisterActions(registry);
         }
 
-        const char* BuiltInRecipes()
-        {
-            // One array of both tool sets (videos and songs never see each other's slices).
-            static const std::string all = [] {
-                auto list = nlohmann::json::parse(videotools::BuiltInRecipes());
-                for (auto& r : nlohmann::json::parse(audiotools::BuiltInRecipes()))
-                    list.push_back(std::move(r));
-                return list.dump();
-            }();
-            return all.c_str();
-        }
-
         std::unique_ptr<IEngine> MakeEngine(const EngineServices& services) { return std::make_unique<MediaToolsEngine>(services); }
     }
 
     FeatureModule MediaToolsModule()
     {
-        return FeatureModule{ "mediatools", &RegisterActions, &BuiltInRecipes, &MakeEngine };
+        return FeatureModule{ "mediatools", &RegisterActions, nullptr, &MakeEngine };
     }
 }

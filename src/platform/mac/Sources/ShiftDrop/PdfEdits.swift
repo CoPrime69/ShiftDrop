@@ -163,10 +163,10 @@ extension Pdf {
         return ctx
     }
 
-    /// The page with its marks as a picture at Redaction.dpi, and the covers filled in whole pixels, rounded
+    /// The page with its marks as a picture at PageRedaction.dpi, and the covers filled in whole pixels, rounded
     /// outwards, with no smoothing: not one pixel of what was under a cover is left.
     static func rasterize(_ page: PDFPage, edits: PageEdits) -> CGImage? {
-        let size = baseSize(page), s = Redaction.scale(for: size)
+        let size = baseSize(page), s = PageRedaction.scale(for: size)
         let w = max(1, Int((size.width * s).rounded(.up))), h = max(1, Int((size.height * s).rounded(.up)))
         guard let ctx = bitmap(w, h) else { return nil }
         ctx.saveGState()
@@ -178,7 +178,7 @@ extension Pdf {
         ctx.setShouldAntialias(false)
         ctx.setFillColor(CGColor(gray: 0, alpha: 1))
         for cover in edits.covers {
-            let p = Redaction.pixelRect(cover, scale: s, pixels: CGSize(width: w, height: h))
+            let p = PageRedaction.pixelRect(cover, scale: s, pixels: CGSize(width: w, height: h))
             guard !p.isNull, !p.isEmpty else { continue }
             ctx.fill(CGRect(x: p.minX, y: CGFloat(h) - p.maxY, width: p.width, height: p.height))   // the bitmap's y goes up
         }
@@ -196,7 +196,7 @@ extension Pdf {
     }
 
     /// Marks into `ctx` (the page's top-left space). Text goes in as text, the rest as paths.
-    static func drawMarks(_ marks: [Mark], in ctx: CGContext) {
+    static func drawMarks(_ marks: [PageMark], in ctx: CGContext) {
         guard !marks.isEmpty else { return }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
@@ -204,11 +204,11 @@ extension Pdf {
         for m in marks { draw(m, in: ctx) }
     }
 
-    static func textAttributes(_ m: Mark) -> [NSAttributedString.Key: Any] {
+    static func textAttributes(_ m: PageMark) -> [NSAttributedString.Key: Any] {
         [.font: NSFont.systemFont(ofSize: m.size), .foregroundColor: nsColor(m.color)]
     }
 
-    private static func stroke(_ path: NSBezierPath, _ m: Mark, alpha: CGFloat = 1) {
+    private static func stroke(_ path: NSBezierPath, _ m: PageMark, alpha: CGFloat = 1) {
         path.lineWidth = m.width
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
@@ -225,7 +225,7 @@ extension Pdf {
         return path
     }
 
-    static func draw(_ m: Mark, in ctx: CGContext) {
+    static func draw(_ m: PageMark, in ctx: CGContext) {
         let r = m.rect
         switch m.kind {
         case .text:
@@ -247,10 +247,9 @@ extension Pdf {
             let path = NSBezierPath()
             path.move(to: a)
             path.line(to: b)
-            let angle = atan2(b.y - a.y, b.x - a.x), head = max(10, m.width * 4)
-            for side in [CGFloat.pi * 0.83, -CGFloat.pi * 0.83] {
+            for corner in Mark.arrowHead(from: a, to: b, width: m.width).dropFirst() {
                 path.move(to: b)
-                path.line(to: CGPoint(x: b.x + head * cos(angle + side), y: b.y + head * sin(angle + side)))
+                path.line(to: corner)
             }
             stroke(path, m)
         case .tick:
@@ -298,14 +297,14 @@ extension Pdf {
             boxes += lineBoxes(page.selection(for: r), on: page)
             from = r.location + r.length
         }
-        return Redaction.covers(for: boxes, page: baseSize(page))
+        return PageRedaction.covers(for: boxes, page: baseSize(page))
     }
 
     /// Email addresses, phone numbers, card numbers and IBANs in the page's text, as covers.
     static func findPersonalInfo(on page: PDFPage) -> [CGRect] {
         guard let content = page.string, !content.isEmpty else { return [] }
         let boxes = PersonalInfo.find(in: content).flatMap { lineBoxes(page.selection(for: $0.range), on: page) }
-        return Redaction.covers(for: boxes, page: baseSize(page))
+        return PageRedaction.covers(for: boxes, page: baseSize(page))
     }
 
     private static func lineBoxes(_ selection: PDFSelection?, on page: PDFPage) -> [CGRect] {

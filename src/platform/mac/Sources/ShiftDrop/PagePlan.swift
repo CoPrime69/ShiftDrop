@@ -22,7 +22,7 @@ enum Signature: Equatable, Codable {
 }
 
 /// One mark drawn over a page (Annotate, Fill and sign).
-struct Mark: Equatable {
+struct PageMark: Equatable {
     enum Kind: String, Equatable, CaseIterable {
         case text, highlighter, pen, box, circle, arrow, tick, cross, signature
     }
@@ -38,7 +38,7 @@ struct Mark: Equatable {
 
 /// What was done to one page in the editors. Empty: the page goes out as it is in its file.
 struct PageEdits: Equatable {
-    var marks: [Mark] = []
+    var marks: [PageMark] = []
     /// Redaction covers. A page with any is saved as a picture with the covers burnt in (as on Windows), so the
     /// text, drawings and pictures under them are gone from the file, not hidden.
     var covers: [CGRect] = []
@@ -181,7 +181,7 @@ enum PageGeometry {
 }
 
 /// The geometry of redaction: covers drawn by hand or found in the text, and the pixels they burn.
-enum Redaction {
+enum PageRedaction {
     /// Pages are redacted as pictures at this resolution, never above `maxSide` pixels on a side (Windows' kEditDpi
     /// and kEditMaxSide).
     static let dpi: CGFloat = 200

@@ -18,21 +18,6 @@ namespace sd
             registry.Add(ActionDescriptor{ "metadata.remove", L"Remove metadata", StepKind::Engine, {} });
         }
 
-        const char* Recipes()
-        {
-            // Icons (Segoe Fluent Icons): Crop E7A8, Hide ED1A, Shield EA18, Tag E8EC.
-            return R"([
-  { "id": "crop", "label": "Crop", "description": "Crop to a box, a shape or an exact size", "ring": "tools", "suffix": "cropped",
-    "icon": "E7A8", "steps": [ { "action": "crop.image" } ] },
-  { "id": "redact", "label": "Redact", "description": "Cover faces, text and details for good", "ring": "tools", "suffix": "redacted",
-    "icon": "ED1A", "steps": [ { "action": "redact.image" } ] },
-  { "id": "share-safe", "label": "Private", "description": "A copy without location, camera or personal details", "ring": "tools",
-    "suffix": "share-safe", "icon": "EA18", "steps": [ { "action": "sharesafe.clean" } ] },
-  { "id": "remove-metadata", "label": "Remove metadata", "description": "A copy without EXIF, GPS or tags", "ring": "files",
-    "after": "duplicate", "suffix": "no metadata", "icon": "E8EC", "steps": [ { "action": "metadata.remove" } ] }
-])";
-        }
-
         // One engine for the module: each request goes to the tool that owns its action.
         class ImageToolsEngine final : public IEngine
         {
@@ -77,6 +62,6 @@ namespace sd
 
     FeatureModule ImageToolsModule()
     {
-        return FeatureModule{ "imagetools", &RegisterActions, &Recipes, &MakeEngine };
+        return FeatureModule{ "imagetools", &RegisterActions, nullptr, &MakeEngine };
     }
 }

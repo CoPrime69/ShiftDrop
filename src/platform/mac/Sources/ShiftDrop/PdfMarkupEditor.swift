@@ -69,30 +69,30 @@ enum MarkupTool: CaseIterable {
 /// Pure helpers of the canvas, unit-tested.
 enum Markup {
     /// The mark a tool makes from a press at `a` released at `b` (a click when they are the same), or nil.
-    static func make(_ tool: MarkupTool, from a: CGPoint, to b: CGPoint, stroke: [CGPoint], color: RGB, signature: Signature?, page: CGSize) -> Mark? {
-        let box = Redaction.box(from: a, to: b, page: page)
-        let dragged = Redaction.isCover(box)
+    static func make(_ tool: MarkupTool, from a: CGPoint, to b: CGPoint, stroke: [CGPoint], color: RGB, signature: Signature?, page: CGSize) -> PageMark? {
+        let box = PageRedaction.box(from: a, to: b, page: page)
+        let dragged = PageRedaction.isCover(box)
         switch tool {
         case .pen, .highlighter:
             guard !stroke.isEmpty else { return nil }
             let hl = tool == .highlighter
-            return Mark(kind: hl ? .highlighter : .pen, rect: bounds(of: stroke), points: stroke, color: hl ? MarkupTool.highlighterColor : color, width: hl ? 14 : 3)
+            return PageMark(kind: hl ? .highlighter : .pen, rect: bounds(of: stroke), points: stroke, color: hl ? MarkupTool.highlighterColor : color, width: hl ? 14 : 3)
         case .box, .circle:
             guard dragged else { return nil }
-            return Mark(kind: tool == .box ? .box : .circle, rect: box, color: color)
+            return PageMark(kind: tool == .box ? .box : .circle, rect: box, color: color)
         case .arrow:
             guard hypot(b.x - a.x, b.y - a.y) >= 6 else { return nil }
-            return Mark(kind: .arrow, rect: bounds(of: [a, b]), points: [a, b], color: color)
+            return PageMark(kind: .arrow, rect: bounds(of: [a, b]), points: [a, b], color: color)
         case .tick, .cross:
             let side: CGFloat = 16
             let r = dragged ? box : CGRect(x: a.x - side / 2, y: a.y - side / 2, width: side, height: side)
-            return Mark(kind: tool == .tick ? .tick : .cross, rect: r, color: color, width: max(1.5, r.height / 9))
+            return PageMark(kind: tool == .tick ? .tick : .cross, rect: r, color: color, width: max(1.5, r.height / 9))
         case .signature:
             guard let signature else { return nil }
             let width = dragged ? max(40, box.width) : 160
             let size = SignatureInk.placedSize(signature, width: width)
             let origin = dragged ? box.origin : CGPoint(x: a.x - size.width / 2, y: a.y - size.height / 2)
-            return Mark(kind: .signature, rect: CGRect(origin: origin, size: size), color: color, signature: signature)
+            return PageMark(kind: .signature, rect: CGRect(origin: origin, size: size), color: color, signature: signature)
         case .select, .text, .date:
             return nil
         }
@@ -109,7 +109,7 @@ enum Markup {
     }
 
     /// The topmost mark under `p` (a little slack for thin ones).
-    static func hit(_ marks: [Mark], at p: CGPoint, slack: CGFloat = 4) -> Int? {
+    static func hit(_ marks: [PageMark], at p: CGPoint, slack: CGFloat = 4) -> Int? {
         marks.indices.reversed().first { i in
             let m = marks[i]
             let r = (m.kind == .pen || m.kind == .highlighter || m.kind == .arrow) ? bounds(of: m.points) : m.rect
@@ -117,7 +117,7 @@ enum Markup {
         }
     }
 
-    static func moved(_ m: Mark, by d: CGVector) -> Mark {
+    static func moved(_ m: PageMark, by d: CGVector) -> PageMark {
         var c = m
         c.rect = m.rect.offsetBy(dx: d.dx, dy: d.dy)
         c.points = m.points.map { CGPoint(x: $0.x + d.dx, y: $0.y + d.dy) }
@@ -205,7 +205,7 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
         if let m = preview { Pdf.drawMarks([m], in: ctx) }
         if mode == .redact, let a = start, let b = now, moving == nil {
             ctx.setFillColor(CGColor(gray: 0, alpha: 0.55))
-            ctx.fill(Redaction.box(from: a, to: b, page: pageSize))
+            ctx.fill(PageRedaction.box(from: a, to: b, page: pageSize))
         }
         ctx.restoreGState()
 
@@ -232,7 +232,7 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
     }
 
     /// The mark being drawn, shown as it will be.
-    private var preview: Mark? {
+    private var preview: PageMark? {
         guard mode != .redact, let a = start else { return nil }
         switch tool {
         case .pen, .highlighter: return Markup.make(tool, from: a, to: now ?? a, stroke: stroke, color: color, signature: signature, page: pageSize)
@@ -322,8 +322,8 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
         guard let a = start else { return }
         let b = now ?? a
         if mode == .redact {
-            let box = Redaction.box(from: a, to: b, page: pageSize)
-            if Redaction.isCover(box) {
+            let box = PageRedaction.box(from: a, to: b, page: pageSize)
+            if PageRedaction.isCover(box) {
                 var e = edits
                 e.covers.append(box)
                 selected = e.covers.count - 1
@@ -335,7 +335,7 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
         if let m = Markup.make(tool, from: a, to: b, stroke: stroke, color: color, signature: signature, page: pageSize) { add(m) }
     }
 
-    private func add(_ m: Mark) {
+    private func add(_ m: PageMark) {
         var e = edits
         e.marks.append(m)
         edits = e
@@ -343,8 +343,8 @@ final class MarkupCanvas: NSView, NSTextFieldDelegate {
         onChange?(e)
     }
 
-    private func textMark(_ text: String, at p: CGPoint) -> Mark {
-        var m = Mark(kind: .text, rect: .zero, text: text, size: textSize, color: color)
+    private func textMark(_ text: String, at p: CGPoint) -> PageMark {
+        var m = PageMark(kind: .text, rect: .zero, text: text, size: textSize, color: color)
         m.rect = Markup.textRect(text, at: p, size: textSize, measured: (text as NSString).size(withAttributes: Pdf.textAttributes(m)))
         return m
     }

@@ -1,7 +1,7 @@
 import AppKit
 
-// EditorShell: the one window every ShiftDrop editor sits in (PDF Pages and Edit, Merge, the page tools, and the
-// photo, video and audio editors as they come), so they share their chrome, keys, undo and save the same way.
+// EditorShell: the one window every ShiftDrop editor sits in (PDF Pages and Edit, Merge, the page tools, and through
+// MediaEditorChrome's tabs and side panel the photo, video and audio editors), so they share their chrome, keys, undo and save the same way.
 // Port of the idea of the Windows app's EditorFrame and EditorChrome (a tool row on top, the editor in the middle,
 // a status line with Cancel and Save at the bottom).
 //
@@ -45,10 +45,26 @@ final class UndoStack<State> {
 
     /// The state after an edit. Redo's states are dropped; the oldest go once there are more than `limit`.
     func push(_ next: State) {
-        past.append(current)
-        if past.count > limit { past.removeFirst(past.count - limit) }
+        remember(current)
         current = next
+    }
+
+    /// For an editor that holds the state itself and changes it as a drag goes on: call this with the state before
+    /// the change, then Undo and Redo with the state shown at that moment.
+    func remember(_ before: State) {
+        past.append(before)
+        if past.count > limit { past.removeFirst(past.count - limit) }
         future.removeAll()
+    }
+
+    func undo(showing state: State) -> State? {
+        current = state
+        return undo()
+    }
+
+    func redo(showing state: State) -> State? {
+        current = state
+        return redo()
     }
 
     @discardableResult
@@ -346,8 +362,10 @@ final class EditorShell: NSObject, NSWindowDelegate {
         finished = true
         onClose?()
         onClose = nil
-        Self.open.removeAll { $0 === self }
-        owner = nil   // the editor and its shell go together
+        DispatchQueue.main.async {   // after AppKit is done with the window
+            Self.open.removeAll { $0 === self }
+            self.owner = nil   // the editor and its shell go together
+        }
     }
 
     private func confirmDiscard() -> Bool {
@@ -407,6 +425,11 @@ final class EditorShell: NSObject, NSWindowDelegate {
         let appItem = NSMenuItem()
         appItem.submenu = NSMenu()
         main.addItem(appItem)
+        let fileItem = NSMenuItem()
+        let file = NSMenu(title: "File")
+        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        fileItem.submenu = file
+        main.addItem(fileItem)
         let editItem = NSMenuItem()
         let edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")

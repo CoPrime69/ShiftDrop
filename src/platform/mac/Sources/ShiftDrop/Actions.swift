@@ -41,7 +41,8 @@ enum Actions {
         try commit(data: Data(text.utf8), source: source, suffix: suffix, ext: ext)
     }
 
-    /// `build` fills a staging file (or folder); it is then renamed into place. (The editors save through it too.)
+    /// `build` fills a staging file (or folder); it is then renamed into place. The editors and the media and photo
+    /// tools write theirs this way too.
     static func commit(source: URL, suffix: String, ext: String, build: (URL) throws -> Void) throws -> URL {
         let s = staging(near: source)
         defer { try? FileManager.default.removeItem(at: s) }

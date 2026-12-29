@@ -408,8 +408,8 @@ lives in another module's folder.
   `"module": "<its name>"`, so the core adds them only when the module is in the build
   ([recipes.md](recipes.md#the-built-in-slices)). Each has an `id`, `label`, `description`, `ring`,
   `suffix`, and an optional `icon` as a Segoe Fluent Icons code point like `"E7AD"`. Ids are unique
-  across the app; prefix them with the area when in doubt. Modules the Mac app doesn't have yet
-  (video and audio tools, photo, image tools, Inspect, the Office bridge) still return theirs from
+  across the app; prefix them with the area when in doubt. Modules the Mac app doesn't have
+  (Inspect, the Office bridge) still return theirs from
   `builtInRecipes`, a JSON array in the same format, and move them to the file when they are ported.
 - `makeEngine` returns the module's `IEngine`.
 

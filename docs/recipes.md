@@ -86,5 +86,7 @@ remove them before a recipe is parsed, so they are not part of a recipe of your 
 | `mac` | Fields that replace the slice's own on the Mac, such as `"icon"` (an SF Symbol name there, where `icon` itself is a Segoe Fluent Icons code point) or a `"description"` that differs. |
 
 Windows is the reference for ids, labels, descriptions and parameters, and an id never changes, since
-your settings and your own recipes name slices by id. The slices of feature modules the Mac app
-doesn't have yet are still made in the module's own source (`builtInRecipes` in `src/<area>/`).
+your settings and your own recipes name slices by id. Every feature module's slices are in the file
+except Inspect's and the Office bridge's, which the Mac app doesn't have; they are still made in the
+module's own source (`builtInRecipes` in `src/<area>/`). A slice the Mac doesn't run yet (Redact
+Video, Private, Frame, Collage) is `["windows", "linux"]`.
