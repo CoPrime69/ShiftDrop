@@ -9,6 +9,22 @@ not a release: it is signed ad hoc, not notarized, and has no installer or updat
 - The wheel: drag files, press Shift, scroll or press Tab/arrows/1-9 to change ring, drop on a slice.
 - Images: convert (PNG, JPG, WebP, AVIF, HEIC, TIFF, BMP), rotate, flip, resize, compress, under 1 MB.
 - Video and audio (ffmpeg): convert, compress by percent or to a size target.
+- **Photo editor** (Tools: Crop, Edit, Redact, Mark up; one window with a tab each, as on Windows): crop with
+  Free, Original, 1:1, 4:5, 3:2, 16:9 and 9:16, rotate and flip; Exposure, Brightness, Contrast, Highlights,
+  Shadows, Temperature, Tint, Vibrance, Saturation, Sharpen and Vignette (Core Image); Redact boxes covered for good
+  with a blur, pixels or black; Mark up with a pen, arrows, lines, rectangles, ellipses and text (32 pt as shown),
+  in any colour and three widths. Undo and Redo (⌘Z, ⇧⌘Z). Save renders at full size into a new file next to
+  each dropped picture (the same edit for all of them); the slice of the open tab names it in History.
+- **Video and audio editor** (Tools: Trim, Crop and Speed for video; Trim and Bleep for sound): a player, a
+  timeline whose two ends set what is kept, parts selected along it and cut out (the rest joined) or bleeped (a
+  tone, silence or 20 dB quieter), Trim silence at the ends, Crop with the same shapes as pictures, Speed from
+  0.25× to 4× with the pitch kept or not, Volume from 0 to 200% or muted. The bundled ffmpeg writes the result;
+  the picture is encoded with VideoToolbox H.264, and a sound file keeps its format.
+- Video and audio tools: Join (one MP4, every clip fitted to the first one's picture), Split (equal parts or
+  every so many seconds), Frames (every Nth frame or so many a second, as PNG, JPG or WebP), Normalize (speech,
+  music or broadcast loudness, two passes of EBU R128), Channels (mono, stereo, left and right swapped), Visuals
+  (an MP4 with a moving wave or spectrum bars). Remove metadata (File actions) copies a picture without EXIF,
+  GPS, IPTC or XMP, without compressing it again where Image I/O can copy it.
 - PDF (pages to images, text, merge, compress), documents, subtitles (SRT, VTT, TXT), CSV/TSV, archives.
 - Copy text (OCR), Float shelf, copy/move/duplicate/reveal/terminal.
 - Recipes: the same JSON format as Windows, user recipes in `~/Library/Application Support/ShiftDrop/recipes`.
@@ -32,6 +48,11 @@ not a release: it is signed ad hoc, not notarized, and has no installer or updat
 
 Settings are kept in the app's defaults (`defaults read dev.shiftdrop.mac`). Keys from earlier builds still work:
 `accent`, `wheelScale` (an old saved size is kept as that percent; with nothing saved the size is Auto) and `soundsOn`.
+
+Not on the Mac yet: Redact Video, Private (Share-safe, which also finds personal details in pictures), Frame
+(a backdrop) and Collage; the photo editor's Dehaze, Clarity, Grain and Noise reduction, numbers and magnifiers;
+Join's order chooser and Frames' marked frames. Their slices are Windows and Linux only in
+src/recipes/builtin.json.
 
 Not on the Mac (Windows-only): the updater and update settings, the right-click menu entry, Save browser drops to,
 Terminal app and Command line, the logs folder, Top panel size, custom accent colours, and Find a setting.
