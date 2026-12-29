@@ -15,7 +15,7 @@ final class MediaEditorChrome {
 
     /// `owner` is the editor's controller; it lives as long as the window. Its callbacks should hold it weakly.
     init(title: String, tabs names: [String], selected: Int, content: NSView, owner: AnyObject) {
-        shell = EditorShell(title: title, size: NSSize(width: 1100, height: 720))
+        shell = EditorShell(title: title, size: NSSize(width: 1100, height: 760))
         shell.window.minSize = NSSize(width: 760, height: 480)
         shell.owner = owner
         tabs = NSSegmentedControl(labels: names, trackingMode: .selectOne, target: nil, action: nil)
@@ -29,8 +29,20 @@ final class MediaEditorChrome {
         side.spacing = 10
         side.edgeInsets = NSEdgeInsets(top: 4, left: 0, bottom: 4, right: 0)
 
+        // The panel scrolls when the window is lower than its controls.
+        let page = FlippedView()
+        let panel = NSScrollView()
+        panel.drawsBackground = false
+        panel.hasVerticalScroller = true
+        panel.autohidesScrollers = true
+        panel.scrollerStyle = .overlay
+        panel.documentView = page
+        page.translatesAutoresizingMaskIntoConstraints = false
+        side.translatesAutoresizingMaskIntoConstraints = false
+        page.addSubview(side)
+
         let middle = NSView()
-        for v in [content, side] as [NSView] {
+        for v in [content, panel] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             middle.addSubview(v)
         }
@@ -38,11 +50,18 @@ final class MediaEditorChrome {
             content.topAnchor.constraint(equalTo: middle.topAnchor, constant: 12),
             content.bottomAnchor.constraint(equalTo: middle.bottomAnchor, constant: -12),
             content.leadingAnchor.constraint(equalTo: middle.leadingAnchor, constant: 12),
-            content.trailingAnchor.constraint(equalTo: side.leadingAnchor, constant: -14),
-            side.topAnchor.constraint(equalTo: content.topAnchor),
-            side.trailingAnchor.constraint(equalTo: middle.trailingAnchor, constant: -14),
+            content.trailingAnchor.constraint(equalTo: panel.leadingAnchor, constant: -14),
+            panel.topAnchor.constraint(equalTo: content.topAnchor),
+            panel.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            panel.trailingAnchor.constraint(equalTo: middle.trailingAnchor, constant: -14),
+            panel.widthAnchor.constraint(equalToConstant: Self.sideWidth),
+            page.topAnchor.constraint(equalTo: panel.contentView.topAnchor),
+            page.leadingAnchor.constraint(equalTo: panel.contentView.leadingAnchor),
+            page.widthAnchor.constraint(equalToConstant: Self.sideWidth),
+            side.topAnchor.constraint(equalTo: page.topAnchor),
+            side.bottomAnchor.constraint(equalTo: page.bottomAnchor),
+            side.leadingAnchor.constraint(equalTo: page.leadingAnchor),
             side.widthAnchor.constraint(equalToConstant: Self.sideWidth),
-            side.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor),
         ])
         shell.content = middle
         shell.keyView = content

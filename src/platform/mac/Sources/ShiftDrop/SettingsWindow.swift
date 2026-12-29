@@ -138,7 +138,7 @@ private final class ControlAction: NSObject {
     @objc func fire(_ sender: NSControl) { run(sender) }
 }
 
-private final class FlippedView: NSView {
+final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 
@@ -421,7 +421,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let sliderRow = NSStackView(views: [low, slider, high, value])
         sliderRow.spacing = 8
         slider.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        card("Size", "How big the wheel opens: Auto fits the screen, or from \(WheelSizing.minPercent)% to \(WheelSizing.maxPercent)%",
+        card("Size", "How big the wheel opens; Auto fits the screen",
              icon: "arrow.up.left.and.arrow.down.right", control: sizes, below: [sliderRow])
 
         // Accent colour: the presets (Tide first), and the Mac's own accent colour, the default.
@@ -445,6 +445,34 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         card("Accent colour", "Used for the hovered tile, the active section and progress", icon: "paintpalette", below: [swatchRow, systemRow])
     }
 
+    /// The slices' labels, told apart by what they work on where a section has a label more than once
+    /// ("TXT (PDF)", "TXT (subtitles)").
+    static func names(of recipes: [Recipe]) -> [String] {
+        let counts = Dictionary(recipes.map { ($0.label, 1) }, uniquingKeysWith: +)
+        return recipes.map { r in
+            guard counts[r.label, default: 0] > 1, let action = r.steps.first?.action else { return r.label }
+            let source: String
+            switch action {
+            case "pdf.from_images": source = "pictures"
+            case "archive.compress": source = "files and folders"
+            default:
+                switch action.prefix(while: { $0 != "." }) {
+                case "image", "photo", "crop", "redact": source = "pictures"
+                case "media": source = "video and sound"
+                case "video": source = "video"
+                case "audio": source = "sound"
+                case "pdf": source = "PDF"
+                case "docs": source = "documents"
+                case "sheets": source = "tables"
+                case "subtitles": source = "subtitles"
+                case "archive": source = "archives"
+                default: return r.label
+                }
+            }
+            return "\(r.label) (\(source))"
+        }
+    }
+
     private func buildWheel() {
         card("Wheel contents", "Turn sections and actions on or off", icon: "circle.hexagongrid",
              control: button("Reset to default", symbol: "arrow.counterclockwise") { Prefs.features = Features() })
@@ -458,9 +486,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             }
             let sectionRecipes = recipes.filter { $0.ring == key }
             var boxes: [NSButton] = []
-            for r in sectionRecipes {
+            for (r, name) in zip(sectionRecipes, Self.names(of: sectionRecipes)) {
                 let id = r.id
-                let box = NSButton(checkboxWithTitle: r.label, target: nil, action: nil)
+                let box = NSButton(checkboxWithTitle: name, target: nil, action: nil)
                 box.toolTip = r.detail
                 bind(box) { c in
                     var f = Prefs.features

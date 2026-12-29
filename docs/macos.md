@@ -1,8 +1,8 @@
-# ShiftDrop for macOS (early prototype)
+# ShiftDrop for macOS
 
 A native Swift menu-bar app for Apple Silicon (arm64, macOS 13.4 or later) with the same idea as the
-Windows app: drag a file in Finder, press **Shift**, drop it on a slice of the wheel. It is a prototype,
-not a release: it is signed ad hoc, not notarized, and has no installer or updater yet.
+Windows app: drag a file in Finder, press **Shift**, drop it on a slice of the wheel. There is no
+release yet: it is signed ad hoc, not notarized, and has no installer or updater.
 
 ## What works
 
@@ -125,8 +125,14 @@ subtitles, CSV/TSV, output file names and naming styles, settings defaults and o
 the History window's filters and texts, reading Finder's selection, and the PDF editors' model: page plan
 operations (move, rotate, duplicate, remove, insert, revert), page and redaction geometry (turns, PDF to page
 space, covers rounded outwards to whole pixels), personal-details finding, the editor shell's undo stack, the page
-grid's layout, and the marks and signatures the page tools make. `.github/workflows/macos.yml` runs
-`swift build` and `swift test` on macOS for changes to the Mac code, its scripts or the shared recipes.
+grid's layout, and the marks and signatures the page tools make. `RealFilesTests`
+writes real files: a redacted PDF holds no text, covers land on turned and cropped pages, form fields are flattened,
+metadata is gone from a picture. Its video and sound tests need the built engine:
+`SHIFTDROP_FFMPEG="$PWD/vendor/ffmpeg/ffmpeg" swift test`.
+
+`.github/workflows/macos.yml` runs `swift build` and `swift test` for changes to the Mac code, its scripts or the shared
+recipes. Started by hand (Actions > macOS > Run workflow) it also builds the engines, runs every test with them, opens
+the app's windows and keeps the whole app as a zip.
 
 ## Share it (no Apple Developer account)
 

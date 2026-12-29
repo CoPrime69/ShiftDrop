@@ -224,3 +224,16 @@ final class FinderSelectionTests: XCTestCase {
         XCTAssertTrue(FinderSelection.parse("").isEmpty)
     }
 }
+
+final class WheelPageTests: XCTestCase {
+    /// Settings › Wheel never shows two boxes with the same name in a section.
+    func testEverySliceHasItsOwnName() {
+        for section in WheelContents.sections {
+            let recipes = RecipeStore.all.filter { $0.ring == section.key }
+            let names = SettingsWindowController.names(of: recipes)
+            XCTAssertEqual(names.count, recipes.count)
+            let twice = Dictionary(grouping: names, by: { $0 }).filter { $0.value.count > 1 }.keys.sorted()
+            XCTAssertEqual(twice, [], section.title)
+        }
+    }
+}
