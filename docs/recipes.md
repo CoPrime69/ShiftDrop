@@ -69,3 +69,24 @@ Normalize, take `"ask": false` to run straight away with the parameters in the r
 ```
 
 `icon` is optional: a Segoe Fluent Icons code point as four hex digits.
+
+## The built-in slices
+
+The built-in slices are recipes too, all written in one file,
+[src/recipes/builtin.json](../src/recipes/builtin.json), which the Windows, Linux and Mac apps share.
+Windows and Linux compile it in (CMake turns it into `BuiltinRecipes.h` at configure time, and a
+change to the file reconfigures); the Mac app reads it from its Resources folder. The file is a JSON
+array of recipes in the format above, in wheel order, plus three keys that only it has. The apps
+remove them before a recipe is parsed, so they are not part of a recipe of your own:
+
+| Key | Meaning |
+|---|---|
+| `module` | The feature module whose actions the slice runs, by its `FeatureModule` name (`pdf`, `archive`, `docs`...). Windows and Linux add the slice only when that module is in the build, as part of that module's slices. Without it the slice is the core's. |
+| `platforms` | Where the slice exists: any of `"windows"`, `"linux"`, `"mac"`. Without it, everywhere. Show in Finder is `["mac"]`; Rename and OCR PDF are `["windows", "linux"]`. |
+| `mac` | Fields that replace the slice's own on the Mac, such as `"icon"` (an SF Symbol name there, where `icon` itself is a Segoe Fluent Icons code point) or a `"description"` that differs. |
+
+Windows is the reference for ids, labels, descriptions and parameters, and an id never changes, since
+your settings and your own recipes name slices by id. Every feature module's slices are in the file
+except Inspect's and the Office bridge's, which the Mac app doesn't have; they are still made in the
+module's own source (`builtInRecipes` in `src/<area>/`). A slice the Mac doesn't run yet (Redact
+Video, Private, Frame, Collage) is `["windows", "linux"]`.

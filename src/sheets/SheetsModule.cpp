@@ -197,23 +197,6 @@ namespace sd::sheets
                                            { ParamSpec{ "format", ParamType::Enum, 0, 0, { "xlsx", "ods", "csv", "tsv", "pdf" }, "xlsx" } } });
         }
 
-        const char* Recipes()
-        {
-            // Icons (Segoe Fluent Icons): Calculator E8EF, BulletedList E8FD, PDF EA90.
-            return R"([
-  { "id": "sheets-to-xlsx", "label": "XLSX", "description": "Excel workbook", "icon": "E8EF",
-    "steps": [ { "action": "sheets.convert", "params": { "format": "xlsx" } } ] },
-  { "id": "sheets-to-ods", "label": "ODS", "description": "OpenDocument spreadsheet", "icon": "E8EF",
-    "steps": [ { "action": "sheets.convert", "params": { "format": "ods" } } ] },
-  { "id": "sheets-to-csv", "label": "CSV", "description": "Comma-separated values, one file per sheet", "icon": "E8FD",
-    "steps": [ { "action": "sheets.convert", "params": { "format": "csv" } } ] },
-  { "id": "sheets-to-tsv", "label": "TSV", "description": "Tab-separated values, one file per sheet", "icon": "E8FD",
-    "steps": [ { "action": "sheets.convert", "params": { "format": "tsv" } } ] },
-  { "id": "sheets-to-pdf", "label": "PDF", "description": "The sheets as printed tables", "icon": "EA90",
-    "steps": [ { "action": "sheets.convert", "params": { "format": "pdf" } } ] }
-])";
-        }
-
         std::unique_ptr<IEngine> MakeEngine(const EngineServices& services)
         {
             return std::make_unique<SheetsEngine>(services);
@@ -389,6 +372,6 @@ namespace sd::sheets
 
     FeatureModule Module()
     {
-        return FeatureModule{ "sheets", &RegisterActions, &Recipes, &MakeEngine };
+        return FeatureModule{ "sheets", &RegisterActions, nullptr, &MakeEngine };
     }
 }

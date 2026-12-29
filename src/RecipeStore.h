@@ -2,6 +2,7 @@
 #include "Recipe.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace sd
@@ -20,6 +21,9 @@ namespace sd
         const std::vector<std::wstring>& Errors() const { return m_errors; }   // one line per broken file
 
         static std::string BuiltInJson();    // a JSON array; exposed for tests
+        // The slices src/recipes/builtin.json (compiled in) has for this platform: those of feature module
+        // `module` (FeatureModule::name), or the core's when it is empty. Without the keys only that file has.
+        static nlohmann::json BuiltInList(std::string_view module);
         static const char* ExampleJson();
 
     private:

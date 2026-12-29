@@ -8,5 +8,5 @@ namespace sd::photo
         std::unique_ptr<IEngine> MakeEngine(const EngineServices& services) { return std::make_unique<PhotoEngine>(services); }
     }
 
-    FeatureModule Module() { return FeatureModule{ "photo", &RegisterActions, &BuiltInRecipes, &MakeEngine }; }
+    FeatureModule Module() { return FeatureModule{ "photo", &RegisterActions, nullptr, &MakeEngine }; }
 }

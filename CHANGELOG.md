@@ -5,6 +5,12 @@ until 1.0, a minor version may change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- The Mac app, built from source for now (docs/macos.md): the wheel, conversions, Settings, History, Undo for Move
+  and Duplicate, and the PDF, photo, video and audio editors. The built-in slices of every platform now come from
+  one file, src/recipes/builtin.json.
+
 ### Fixed
 
 - Gesture keys changed by hand in settings.ini (`[Gesture]`: `Convert`, `Tools`, `Files`) are kept. Since

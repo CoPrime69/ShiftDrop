@@ -8,14 +8,13 @@
 #include <string>
 #include <vector>
 
-// The video tools' actions (video.*), their built-in slices, and how each one runs. The feature
-// module (mediaeditor/MediaToolsModule.cpp) wires them into the app next to the audio tools.
+// The video tools' actions (video.*) and how each one runs (their slices: src/recipes/builtin.json).
+// The feature module (mediaeditor/MediaToolsModule.cpp) wires them into the app next to the audio tools.
 namespace sd::videotools
 {
     void RegisterActions(ActionRegistry& registry);
-    const char* BuiltInRecipes();   // JSON array of Tools-wheel slices
-    // A tool's own built-in recipe (id, label, suffix, icon, action), for one picked in the editor's
-    // tabs. Null for a tool of the other kind.
+    // A tool's own built-in recipe (id, label, suffix, icon, action; src/recipes/builtin.json), for one
+    // picked in the editor's tabs. Null for a tool of the other kind.
     nlohmann::json ToolRecipe(mediatools::EditorTool tool);
 
     bool IsBatchAction(const std::string& action);         // video.join: one output from every file

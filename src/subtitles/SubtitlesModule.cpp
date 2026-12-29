@@ -106,19 +106,6 @@ namespace sd::subtitles
                                            { ParamSpec{ "format", ParamType::Enum, 0, 0, { "srt", "vtt", "txt" }, "srt" } } });
         }
 
-        const char* Recipes()
-        {
-            // Icons (Segoe Fluent Icons): ClosedCaption E7F0, the text icon the documents area uses E8D2.
-            return R"([
-  { "id": "subs-to-srt", "label": "SRT", "description": "SubRip subtitles", "icon": "E7F0",
-    "steps": [ { "action": "subtitles.convert", "params": { "format": "srt" } } ] },
-  { "id": "subs-to-vtt", "label": "VTT", "description": "WebVTT subtitles for the web", "icon": "E7F0",
-    "steps": [ { "action": "subtitles.convert", "params": { "format": "vtt" } } ] },
-  { "id": "subs-to-txt", "label": "TXT", "description": "Just the words, one line per subtitle", "icon": "E8D2",
-    "steps": [ { "action": "subtitles.convert", "params": { "format": "txt" } } ] }
-])";
-        }
-
         std::unique_ptr<IEngine> MakeEngine(const EngineServices& services)
         {
             return std::make_unique<SubtitlesEngine>(services);
@@ -137,6 +124,6 @@ namespace sd::subtitles
 
     FeatureModule Module()
     {
-        return FeatureModule{ "subtitles", &RegisterActions, &Recipes, &MakeEngine };
+        return FeatureModule{ "subtitles", &RegisterActions, nullptr, &MakeEngine };
     }
 }

@@ -7,11 +7,13 @@ name: Linux
 on:
   pull_request:
     paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml',
-            'scripts/build-ffmpeg-linux.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt', 'scripts/build-ffmpeg.sh']
+            'scripts/build-ffmpeg-linux.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt', 'scripts/build-ffmpeg.sh',
+            '!src/platform/mac/**']
   push:
     branches: [main]
     paths: ['src/**', 'tests/**', 'CMakeLists.txt', 'CMakePresets.json', 'VERSION', 'scripts/make-version-header.cmake', '.github/workflows/linux.yml',
-            'scripts/build-ffmpeg-linux.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt', 'scripts/build-ffmpeg.sh']
+            'scripts/build-ffmpeg-linux.sh', 'scripts/check-ffmpeg.sh', 'scripts/ffmpeg-components.txt', 'scripts/build-ffmpeg.sh',
+            '!src/platform/mac/**']
   workflow_dispatch:
 
 permissions:

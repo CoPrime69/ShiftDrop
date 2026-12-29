@@ -26,8 +26,5 @@ vcpkg_installed/
 .DS_Store
 .build/
 
-# Local Mac notes (not tracked)
-shiftdrop-macos/test-docs/
-
-# Engines built from source by shiftdrop-macos/scripts (libwebp, ffmpeg)
-shiftdrop-macos/app/vendor/
+# Engines built from source by scripts/build-*-macos.sh (libwebp, ffmpeg)
+src/platform/mac/vendor/

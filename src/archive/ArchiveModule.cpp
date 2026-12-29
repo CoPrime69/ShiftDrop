@@ -22,31 +22,6 @@ namespace sd::archive
             registry.Add(ActionDescriptor{ "archive.convert", L"Convert archive", StepKind::Engine, { format } });
         }
 
-        const char* BuiltInRecipes()
-        {
-            // Icons (Segoe Fluent Icons / MDL2): Package for archives made, OpenFolderHorizontal for Extract.
-            return R"json([
-  { "id": "archive-zip", "label": "Zip", "description": "One ZIP of everything", "ring": "files", "suffix": "zipped", "icon": "E7B8",
-    "steps": [ { "action": "archive.compress", "params": { "format": "zip" } } ] },
-
-  { "id": "archive-extract", "label": "Extract", "description": "Unpack into a folder next to it", "suffix": "extracted", "icon": "E8B7",
-    "steps": [ { "action": "archive.extract" } ] },
-  { "id": "archive-to-zip", "label": "ZIP", "description": "Repack as ZIP", "icon": "E7B8",
-    "steps": [ { "action": "archive.convert", "params": { "format": "zip" } } ] },
-  { "id": "archive-to-targz", "label": "TAR.GZ", "description": "Repack as TAR.GZ", "icon": "E7B8",
-    "steps": [ { "action": "archive.convert", "params": { "format": "tar.gz" } } ] },
-  { "id": "archive-to-7z", "label": "7z", "description": "Repack as 7z (LZMA2)", "icon": "E7B8",
-    "steps": [ { "action": "archive.convert", "params": { "format": "7z" } } ] },
-
-  { "id": "archive-folder-zip", "label": "ZIP", "description": "Pack into one ZIP", "suffix": "zipped", "icon": "E7B8",
-    "steps": [ { "action": "archive.compress", "params": { "format": "zip" } } ] },
-  { "id": "archive-folder-targz", "label": "TAR.GZ", "description": "Pack into one TAR.GZ", "suffix": "archived", "icon": "E7B8",
-    "steps": [ { "action": "archive.compress", "params": { "format": "tar.gz" } } ] },
-  { "id": "archive-folder-7z", "label": "7z", "description": "Pack into one 7z (LZMA2)", "suffix": "archived", "icon": "E7B8",
-    "steps": [ { "action": "archive.compress", "params": { "format": "7z" } } ] }
-])json";
-        }
-
         const wchar_t* ModeText(ReadMode mode)
         {
             switch (mode)
@@ -294,6 +269,6 @@ namespace sd::archive
 
     FeatureModule Module()
     {
-        return FeatureModule{ "archive", &RegisterActions, &BuiltInRecipes, &MakeEngine };
+        return FeatureModule{ "archive", &RegisterActions, nullptr, &MakeEngine };
     }
 }

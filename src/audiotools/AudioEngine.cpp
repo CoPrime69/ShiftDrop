@@ -2,6 +2,7 @@
 #include "Ask.h"
 #include "Log.h"
 #include "OutputPath.h"
+#include "RecipeStore.h"
 #include "StagedOutput.h"
 #include "Utf.h"
 #include "audiotools/AudioTools.h"
@@ -34,38 +35,12 @@ namespace sd::audiotools
                          ParamSpec{ "duck", ParamType::Number, kMinDuckDb, kMaxDuckDb, {}, kDuckDb } } });
     }
 
-    namespace
-    {
-        // Normalize asks how loud (Speech, Music or Broadcast) in a small chooser; the other four open
-        // the waveform editor on their own tab. A recipe with its own target and "ask": false skips
-        // the chooser (docs/TESTING.md, section T).
-        const json& ToolRecipes()
-        {
-            static const json all = json::parse(R"([
-  { "id": "audio-normalize", "label": "Normalize", "description": "Normalize Volume: speech, music or broadcast loudness, peaks at \u22121 dBTP", "ring": "tools", "suffix": "normalized", "icon": "E767",
-    "steps": [ { "action": "audio.normalize" } ] },
-  { "id": "audio-trim", "label": "Trim", "description": "Trim Audio to exact times, and silence at the ends", "ring": "tools", "suffix": "trimmed", "icon": "E78A",
-    "steps": [ { "action": "audio.trim" } ] },
-  { "id": "audio-channels", "label": "Channel", "description": "Convert Audio Channels: mono, stereo, left and right volume, swap", "ring": "tools", "suffix": "channels", "icon": "E7F5",
-    "steps": [ { "action": "audio.channels" } ] },
-  { "id": "audio-bleep", "label": "Bleep", "description": "Bleep Audio: a tone, silence or a quieter sound over the parts you mark", "ring": "tools", "suffix": "bleeped", "icon": "E74F",
-    "steps": [ { "action": "audio.bleep" } ] },
-  { "id": "audio-visualizer", "label": "Visuals", "description": "Audio Visualizer: an MP4 with moving bars, a wave, circles or squares, or a picture", "ring": "tools", "suffix": "video", "icon": "E9E9",
-    "steps": [ { "action": "audio.visualizer" } ] }
-])");
-            return all;
-        }
-    }
-
-    const char* BuiltInRecipes()
-    {
-        static const std::string all = ToolRecipes().dump();
-        return all.c_str();
-    }
-
+    // Normalize asks how loud (Speech, Music or Broadcast) in a small chooser; the other four open
+    // the waveform editor on their own tab. A recipe with its own target and "ask": false skips
+    // the chooser (docs/TESTING.md, section T). Their slices are in src/recipes/builtin.json.
     json ToolRecipe(EditorTool tool)
     {
-        return FindToolRecipe(ToolRecipes(), ToolAction(tool));
+        return IsVideoTool(tool) ? json() : FindToolRecipe(RecipeStore::BuiltInList("mediatools"), ToolAction(tool));
     }
 
     bool NeedsEditor(const RecipeStep& step)

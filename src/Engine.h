@@ -108,9 +108,11 @@ namespace sd
     // Everything Modules.cpp knows: the engines' actions and built-in recipes, and the engines.
     struct FeatureModule
     {
-        const char* name;                                       // "pdf", for logs
+        const char* name;                                       // "pdf", for logs and builtin.json's "module"
         void (*registerActions)(ActionRegistry& registry);      // ActionRegistry::Add for each action
-        const char* (*builtInRecipes)();                        // a JSON array, like RecipeStore::BuiltInJson; may be null
+        // A JSON array, like RecipeStore::BuiltInJson; null when the module's slices are all in
+        // src/recipes/builtin.json ("module": its name), as are those of every module the Mac app has too.
+        const char* (*builtInRecipes)();
         std::unique_ptr<IEngine> (*makeEngine)(const EngineServices& services);   // may be null (actions handled elsewhere)
     };
     const std::vector<FeatureModule>& FeatureModules();
