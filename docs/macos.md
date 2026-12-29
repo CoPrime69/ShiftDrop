@@ -10,8 +10,31 @@ not a release: it is signed ad hoc, not notarized, and has no installer or updat
 - Images: convert (PNG, JPG, WebP, AVIF, HEIC, TIFF, BMP), rotate, flip, resize, compress, under 1 MB.
 - Video and audio (ffmpeg): convert, compress by percent or to a size target.
 - PDF (pages to images, text, merge, compress), documents, subtitles (SRT, VTT, TXT), CSV/TSV, archives.
-- Copy text (OCR), Float shelf, copy/move/duplicate/reveal/terminal, a history of results.
+- Copy text (OCR), Float shelf, copy/move/duplicate/reveal/terminal.
 - Recipes: the same JSON format as Windows, user recipes in `~/Library/Application Support/ShiftDrop/recipes`.
+- **Finder selection:** select files in Finder and press **Control-Shift-Space**. The wheel opens at the pointer
+  in click mode: point at a slice and click it, scroll or press Tab to change section, click outside or press Esc
+  to close. (Windows does the same with Ctrl+Shift+Space in Explorer.) Turn it off in the menu or in Settings.
+- **Settings window** (menu bar icon > Settings…, or ⌘,), with the Windows app's pages and wording:
+  - General: Start at login, Text recognition language (the languages Vision reads on this Mac, or Automatic),
+    Show Float shelf, Wheel on Finder's selection, Sounds.
+  - Appearance: Theme (System, Light, Dark), Style (Solid, Glass), Size (Auto, Small, Medium, Large, or any
+    percent from 50% to 300% on the slider), Accent colour (the Mac's accent colour by default, or a preset; Tide first).
+  - Wheel: turn each section, and each action in it, on or off; Reset to default.
+  - Output: Output naming (`photo (converted).jpg`, `photo-converted.jpg`, `photo_converted.jpg`, or a ShiftDrop folder).
+  - Advanced: the recipes folder, and shortcuts to the Privacy & Security panes ShiftDrop uses.
+  - About: version, source code, privacy.
+- **History window** (menu > History…): every job, newest first, with search, an action filter and Any time /
+  Today / Last 7 days. Undo (sends the outputs to the Trash, unless one was changed since), Open, Show files
+  (double-click a run), and Clear history (clears the list only; no file is touched).
+- **Menu bar menu**, in the Windows tray menu's order: Undo, Size, Style, Text recognition language, Show Float
+  shelf, History…, Settings…, Open recipes folder, Wheel on Finder's selection, Sounds, Start at login, Quit.
+
+Settings are kept in the app's defaults (`defaults read dev.shiftdrop.mac`). Keys from earlier builds still work:
+`accent`, `wheelScale` (an old saved size is kept as that percent; with nothing saved the size is Auto) and `soundsOn`.
+
+Not on the Mac (Windows-only): the updater and update settings, the right-click menu entry, Save browser drops to,
+Terminal app and Command line, the logs folder, Top panel size, custom accent colours, and Find a setting.
 
 ## Build
 
@@ -49,8 +72,9 @@ cd src/platform/mac && swift test     # needs Xcode (XCTest)
 ```
 
 The tests cover the pure parts: ffmpeg log parsing (`Media.parseInfo`, `parseProgress`), `planSizeFit`,
-subtitles, CSV/TSV and output file names. `.github/workflows/macos.yml` runs `swift build` and `swift test`
-on macOS for changes to the Mac code, its scripts or the shared recipes.
+subtitles, CSV/TSV, output file names and naming styles, settings defaults and old keys, wheel size clamping,
+the History window's filters and texts, and reading Finder's selection. `.github/workflows/macos.yml` runs
+`swift build` and `swift test` on macOS for changes to the Mac code, its scripts or the shared recipes.
 
 ## Share it (no Apple Developer account)
 
@@ -70,7 +94,16 @@ A notarized `.dmg` for the public needs the Apple Developer Program. That is a l
 ## First run
 
 macOS asks for **Input Monitoring** (System Settings > Privacy & Security) so the app can see the
-Shift key during a drag. By default `build-mac-app.sh` signs ad hoc, so you grant it again after each build.
+Shift key during a drag. Two more permissions are asked for only when needed:
+
+- **Automation > Finder**: the first time you press Control-Shift-Space, so ShiftDrop can read Finder's selection.
+  If you said no, turn it on in System Settings > Privacy & Security > Automation (Settings > Advanced has a shortcut).
+- **Accessibility** (optional): keeps the wheel's keys from also reaching the app in front (see below).
+
+**Start at login** is turned on at the first launch (System Settings > General > Login Items lists ShiftDrop);
+turn it off in the menu or in Settings.
+
+By default `build-mac-app.sh` signs ad hoc, so you grant the permissions again after each build.
 To keep the permission across rebuilds, sign with your own local identity: set `SHIFTDROP_SIGN_KEYCHAIN`
 (path to a keychain holding a "ShiftDrop Dev" code-signing certificate) and
 `SHIFTDROP_SIGN_KEYCHAIN_PASSWORD` before running it.
@@ -80,9 +113,6 @@ To keep the permission across rebuilds, sign with your own local identity: set `
 - **Move and Duplicate can't be undone yet.** (The Windows app can.)
 - **Wheel keys** (Tab, arrows, `[` `]`, `` ` ``, 1-9, Esc) are swallowed while the wheel is open only if you also
   allow ShiftDrop under **Accessibility**; without it they work in the wheel but also reach the app in front.
-- **Accent colour** follows the macOS accent colour. To use a preset instead (Tide is the first):
-  `defaults write dev.shiftdrop.mac accent tide` (or blue, purple, pink, red, orange, green, graphite; `system` to go back).
-  There is no settings window yet.
 
 ## Layout
 
