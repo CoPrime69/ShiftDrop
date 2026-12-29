@@ -35,27 +35,27 @@ enum WheelContents {
         func isSame(_ aliases: [String]) -> Bool { files.allSatisfy { aliases.contains($0.pathExtension.lowercased()) } }
         switch first.action {
         case let a where a.hasPrefix("file."): return true
-        case "archive.zip": return true
         case let a where a.hasPrefix("image."): return allImages(files)
         case "media.convert":
             let k = mediaKind(files)
             guard k != .none, let f = Media.format(fmt), Media.accepts(f, k) else { return false }
             return !isSame(f.aliases)
         case "media.compress": return mediaKind(files) != .none
-        case "pdf.to_images", "pdf.to_text", "pdf.to_markdown", "pdf.to_docx", "pdf.to_html", "pdf.to_epub", "pdf.compress": return kind == .pdf
+        case "pdf.to_images", "pdf.to_text", "pdf.compress": return kind == .pdf
         case "pdf.merge": return kind == .pdf && files.count >= 2
-        case "images.to_pdf": return kind == .image
+        case "pdf.from_images": return kind == .image
         case "ocr.copy_text": return kind == .image || kind == .pdf
         case "docs.convert":
             let same: [String: [String]] = ["docx": ["docx"], "pdf": [], "md": ["md", "markdown"], "html": ["html", "htm"], "epub": [], "txt": ["txt"]]
             return kind == .document && !isSame(same[fmt] ?? [])
-        case "subs.convert": return kind == .subtitles && !isSame([fmt])
+        case "subtitles.convert": return kind == .subtitles && !isSame([fmt])
         case "sheets.convert": return kind == .sheet && !isSame([fmt])
         case "archive.extract": return kind == .archive
-        case "archive.repack":
-            let same: [String: [String]] = ["zip": ["zip"], "targz": ["tgz"], "7z": ["7z"]]
-            return kind == .archive && !isSame(same[fmt] ?? []) && !files.contains { $0.lastPathComponent.lowercased().hasSuffix(fmt == "targz" ? ".tar.gz" : ".\(fmt)") }
-        case "archive.pack_folder": return kind == .folder
+        case "archive.convert":
+            let same: [String: [String]] = ["zip": ["zip"], "tar.gz": ["tgz"], "7z": ["7z"]]
+            return kind == .archive && !isSame(same[fmt] ?? []) && !files.contains { $0.lastPathComponent.lowercased().hasSuffix(".\(fmt)") }
+        // One archive of everything: Zip in File actions for any drop, the Convert wheel's for folders (as on Windows).
+        case "archive.compress": return r.ring == "files" || kind == .folder
         default: return false
         }
     }

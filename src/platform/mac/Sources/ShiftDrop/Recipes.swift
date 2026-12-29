@@ -1,7 +1,7 @@
 import Foundation
 
 // Recipes: every wheel slice is a small JSON recipe (same format as the Windows app, docs/recipes.md).
-// "icon" is an SF Symbol name here (the Windows recipes carry a Segoe Fluent code point instead).
+// "icon" is an SF Symbol name here; a Segoe Fluent Icons code point (Windows' icons, "E7AD") is ignored.
 
 struct Step {
     var action: String
@@ -21,8 +21,8 @@ struct Recipe {
 }
 
 enum RecipeStore {
-    /// The built-in slices: src/recipes/builtin.json, the one data file (copied into the app's
-    /// Resources by scripts/build-mac-app.sh). Same recipe format as the Windows app, docs/recipes.md.
+    /// The built-in slices: src/recipes/builtin.json, the file the Windows and Linux apps compile in (copied into the
+    /// app's Resources by scripts/build-mac-app.sh). Its own keys are in docs/recipes.md, "The built-in slices".
     static let all: [Recipe] = {
         guard let url = builtInURL(), let text = try? String(contentsOf: url, encoding: .utf8) else {
             assertionFailure("builtin.json is missing")
@@ -64,11 +64,21 @@ enum RecipeStore {
     static func parse(_ text: String) -> [Recipe] {
         guard let data = text.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) else { return [] }
         let items = (json as? [[String: Any]]) ?? ((json as? [String: Any]).map { [$0] } ?? [])
-        return items.compactMap { d in
+        return items.compactMap { item in
+            // "platforms" leaves out the slices the Mac doesn't have; "mac" holds the fields that differ here.
+            if let only = item["platforms"] as? [String], !only.contains("mac") { return nil }
+            var d = item
+            if let mac = item["mac"] as? [String: Any] { d.merge(mac) { _, here in here } }
             guard let id = d["id"] as? String, let label = d["label"] as? String, let steps = d["steps"] as? [[String: Any]], !steps.isEmpty else { return nil }
             return Recipe(id: id, label: label, detail: (d["description"] as? String) ?? label, ring: (d["ring"] as? String) ?? "convert",
-                          suffix: (d["suffix"] as? String) ?? "converted", icon: d["icon"] as? String,
+                          suffix: (d["suffix"] as? String) ?? "converted", icon: sfSymbol(d["icon"] as? String),
                           steps: steps.compactMap { s in (s["action"] as? String).map { Step(action: $0, params: (s["params"] as? [String: Any]) ?? [:]) } })
         }
+    }
+
+    /// An SF Symbol name, or nil for none or for a Segoe Fluent Icons code point (four hex digits, Windows' icon).
+    static func sfSymbol(_ icon: String?) -> String? {
+        guard let icon, !icon.isEmpty else { return nil }
+        return icon.count == 4 && icon.allSatisfy(\.isHexDigit) ? nil : icon
     }
 }

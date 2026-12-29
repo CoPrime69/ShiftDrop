@@ -48,51 +48,6 @@ namespace sd::pdf
             registry.Add(ActionDescriptor{ "share.files", L"Share", StepKind::Engine, {} });
         }
 
-        const char* BuiltInRecipes()
-        {
-            // Icons are Segoe Fluent Icons / MDL2 code points: Photo2, Document, Code, PDF, Page,
-            // ViewAll, Edit, BackToWindow, Font, Search, Share.
-            return R"([
-  { "id": "pdf-to-jpg", "label": "JPG", "description": "Every page as a JPEG, 300 dpi", "icon": "E91B",
-    "steps": [ { "action": "pdf.to_images", "params": { "format": "jpg" } } ] },
-  { "id": "pdf-to-png", "label": "PNG", "description": "Every page as a PNG, 300 dpi", "icon": "E91B",
-    "steps": [ { "action": "pdf.to_images", "params": { "format": "png" } } ] },
-  { "id": "pdf-to-txt", "label": "TXT", "description": "The text; scanned pages read with OCR", "icon": "E8A5",
-    "steps": [ { "action": "pdf.to_text", "params": { "format": "txt" } } ] },
-  { "id": "pdf-to-md", "label": "MD", "description": "Text with headings and lists kept", "icon": "E943",
-    "steps": [ { "action": "pdf.to_text", "params": { "format": "md" } } ] },
-  { "id": "images-to-pdf", "label": "PDF", "description": "One PDF, a page per image", "icon": "EA90",
-    "steps": [ { "action": "pdf.from_images" } ] },
-
-  { "id": "pdf-merge", "label": "Merge", "description": "One PDF, in the order you choose", "ring": "tools", "suffix": "merged", "icon": "E7C3",
-    "steps": [ { "action": "pdf.merge" } ] },
-  { "id": "pdf-organize", "label": "Pages", "description": "Reorder, turn, copy or remove pages", "ring": "tools", "suffix": "organized", "icon": "E8A9",
-    "steps": [ { "action": "pdf.organize" } ] },
-  { "id": "pdf-edit", "label": "Edit", "description": "Edit pages: redact, annotate, reorder, turn", "ring": "tools", "suffix": "edited", "icon": "E70F",
-    "steps": [ { "action": "pdf.edit" } ] },
-  { "id": "pdf-compress", "label": "Compress", "description": "Smaller PDF, pictures at 150 dpi", "ring": "tools", "suffix": "compressed", "icon": "E73F",
-    "steps": [ { "action": "pdf.compress", "params": { "dpi": 150, "quality": 70 } } ] },
-  { "id": "pdf-compress-max", "label": "Smallest", "description": "Smallest PDF, pictures at 96 dpi", "ring": "tools", "suffix": "compressed", "icon": "E73F",
-    "steps": [ { "action": "pdf.compress", "params": { "dpi": 96, "quality": 50 } } ] },
-  { "id": "ocr-copy-text", "label": "Copy text", "description": "Read the text and copy it", "ring": "tools", "icon": "E8D2",
-    "steps": [ { "action": "ocr.copy_text" } ] },
-  { "id": "ocr-searchable-pdf", "label": "OCR PDF", "description": "PDF with selectable, searchable text", "ring": "tools", "suffix": "searchable", "icon": "E721",
-    "steps": [ { "action": "ocr.searchable_pdf" } ] },
-
-  { "id": "reduce-pdf-90", "label": "\u221290%", "description": "90% smaller, as far as it goes", "ring": "reduce", "suffix": "reduced", "steps": [ { "action": "pdf.compress", "params": { "percent": 10 } } ] },
-  { "id": "reduce-pdf-80", "label": "\u221280%", "description": "80% smaller, as far as it goes", "ring": "reduce", "suffix": "reduced", "steps": [ { "action": "pdf.compress", "params": { "percent": 20 } } ] },
-  { "id": "reduce-pdf-70", "label": "\u221270%", "description": "70% smaller, as far as it goes", "ring": "reduce", "suffix": "reduced", "steps": [ { "action": "pdf.compress", "params": { "percent": 30 } } ] },
-  { "id": "reduce-pdf-60", "label": "\u221260%", "description": "60% smaller, as far as it goes", "ring": "reduce", "suffix": "reduced", "steps": [ { "action": "pdf.compress", "params": { "percent": 40 } } ] },
-  { "id": "reduce-pdf-50", "label": "\u221250%", "description": "50% smaller, as far as it goes", "ring": "reduce", "suffix": "reduced", "steps": [ { "action": "pdf.compress", "params": { "percent": 50 } } ] },
-  { "id": "reduce-pdf-40", "label": "\u221240%", "description": "40% smaller, as far as it goes", "ring": "reduce", "suffix": "reduced", "steps": [ { "action": "pdf.compress", "params": { "percent": 60 } } ] },
-  { "id": "reduce-pdf-30", "label": "\u221230%", "description": "30% smaller, as far as it goes", "ring": "reduce", "suffix": "reduced", "steps": [ { "action": "pdf.compress", "params": { "percent": 70 } } ] },
-  { "id": "reduce-pdf-20", "label": "\u221220%", "description": "20% smaller, as far as it goes", "ring": "reduce", "suffix": "reduced", "steps": [ { "action": "pdf.compress", "params": { "percent": 80 } } ] },
-
-  { "id": "share", "label": "Share", "description": "Nearby sharing, Phone Link, mail, apps", "ring": "files", "icon": "E72D",
-    "steps": [ { "action": "share.files" } ] }
-])";
-        }
-
         // One engine for the module: each recipe goes to the area engine that owns its action.
         class ModuleEngine final : public IEngine
         {
@@ -149,7 +104,7 @@ namespace sd::pdf
 
     FeatureModule Module()
     {
-        return FeatureModule{ "pdf", &RegisterActions, &BuiltInRecipes, &MakeEngine };
+        return FeatureModule{ "pdf", &RegisterActions, nullptr, &MakeEngine };
     }
 
     bool HasPdfExtension(const std::wstring& path) { return LowerExtension(path) == L".pdf"; }

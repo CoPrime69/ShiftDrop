@@ -26,11 +26,10 @@ namespace sd
 
     struct MediaFormatInfo
     {
-        const char* id;                // "mp4"; also the media.convert "format" parameter
+        const char* id;                // "mp4"; also the media.convert "format" parameter (its slice: to-mp4, src/recipes/builtin.json)
         const wchar_t* label;          // "MP4"
         const wchar_t* extension;      // ".mp4"
         const wchar_t* aliases;        // source extensions that already are this format: ".mp4.m4v"
-        const wchar_t* description;    // shown in the wheel's centre: "H.264 video, AAC audio"
         bool fromVideo;                // offered for video files
         bool fromAudio;                // offered for audio files
         bool remux;                    // try copying the streams first (MKV takes almost any codec)

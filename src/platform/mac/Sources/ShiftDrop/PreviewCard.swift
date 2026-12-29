@@ -35,7 +35,6 @@ final class Predictor {
         if first.action.hasPrefix("pdf.") && first.action != "ocr.copy_text" { return true }
         if first.action.hasPrefix("docs.") { return true }
         if first.action.hasPrefix("archive.") { return true }
-        if first.action == "images.to_pdf" { return true }
         if recipe.ring == "reduce" { return true }
         return false
     }
@@ -55,17 +54,12 @@ final class Predictor {
             return Media.kind(of: source) == .audio ? "m4a" : "mp4"
         case "pdf.to_images":
             return fmt == "png" ? "png" : "jpg"
-        case "pdf.to_text": return "txt"
-        case "pdf.to_markdown": return "md"
-        case "pdf.to_docx": return "docx"
-        case "pdf.to_epub": return "epub"
-        case "pdf.to_html": return "html"
-        case "pdf.merge", "pdf.compress", "images.to_pdf": return "pdf"
+        case "pdf.to_text": return fmt.isEmpty ? "txt" : fmt
+        case "pdf.merge", "pdf.compress", "pdf.from_images": return "pdf"
         case "docs.convert": return fmt.isEmpty ? "pdf" : fmt
-        case "subs.convert": return fmt.isEmpty ? "srt" : fmt
+        case "subtitles.convert": return fmt.isEmpty ? "srt" : fmt
         case "sheets.convert": return fmt.isEmpty ? "csv" : fmt
-        case "archive.repack": return fmt.isEmpty ? "zip" : fmt
-        case "archive.zip", "archive.pack_folder": return "zip"
+        case "archive.convert", "archive.compress": return fmt.isEmpty ? "zip" : fmt
         case "archive.extract": return ""
         case "file.duplicate": return source.pathExtension
         default:

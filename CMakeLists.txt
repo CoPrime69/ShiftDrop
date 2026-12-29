@@ -39,6 +39,30 @@ add_custom_target(shiftdrop_version
   COMMENT "Version.h"
   VERBATIM)
 
+# BuiltinRecipes.h: src/recipes/builtin.json, the built-in slices the Windows, Linux and Mac apps share
+# (docs/recipes.md), as bytes compiled into the program (a byte list, since MSVC limits string
+# literals to 64 KB). Made at configure time, which a change to the file triggers; it is rewritten only
+# when its text changes.
+set(SHIFTDROP_RECIPES_JSON "${CMAKE_CURRENT_SOURCE_DIR}/src/recipes/builtin.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${SHIFTDROP_RECIPES_JSON}")
+file(READ "${SHIFTDROP_RECIPES_JSON}" SHIFTDROP_RECIPES_BYTES HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," SHIFTDROP_RECIPES_BYTES "${SHIFTDROP_RECIPES_BYTES}")
+string(REGEX REPLACE "((0x..,){32})" "\\1\n" SHIFTDROP_RECIPES_BYTES "${SHIFTDROP_RECIPES_BYTES}")
+file(CONFIGURE OUTPUT "${SHIFTDROP_GENERATED_DIR}/BuiltinRecipes.h" @ONLY CONTENT [[
+// Made by CMakeLists.txt from src/recipes/builtin.json; edit that file instead.
+#pragma once
+#include <string_view>
+namespace sd
+{
+    inline constexpr unsigned char kBuiltInRecipesBytes[] = {
+@SHIFTDROP_RECIPES_BYTES@};
+    inline std::string_view BuiltInRecipesJson()
+    {
+        return { reinterpret_cast<const char*>(kBuiltInRecipesBytes), sizeof(kBuiltInRecipesBytes) };
+    }
+}
+]])
+
 # Linux builds from src/platform/linux/Linux.cmake, with the distro's libraries; everything below is
 # the Windows build.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

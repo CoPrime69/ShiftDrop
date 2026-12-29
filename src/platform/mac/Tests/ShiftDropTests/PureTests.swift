@@ -177,5 +177,34 @@ final class BuiltInRecipesTests: XCTestCase {
         XCTAssertTrue(all.allSatisfy { !$0.steps.isEmpty && !$0.label.isEmpty })
         XCTAssertEqual(RecipeStore.find("media-under-10mb")?.label, "Under 10 MB")
         XCTAssertEqual(RecipeStore.find("to-png")?.steps.first?.action, "image.encode")
+        // The file's Mac fields, and its slices for Windows and Linux only.
+        XCTAssertEqual(RecipeStore.find("to-heic")?.detail, "HEIC, quality 80")
+        XCTAssertEqual(RecipeStore.find("rotate-right")?.icon, "rotate.right")
+        XCTAssertNotNil(RecipeStore.find("reveal"))
+        XCTAssertNil(RecipeStore.find("rename"))
+        XCTAssertNil(RecipeStore.find("sheets-to-xlsx"))
+        XCTAssertNil(RecipeStore.find("pdf-compress")?.icon)   // Windows' code point is not an SF Symbol
+        XCTAssertEqual(RecipeStore.find("pdf-compress-max")?.steps.first?.int("dpi", 0), 96)
+    }
+
+    func testPlatformsAndMacFields() {
+        let list = RecipeStore.parse("""
+        [{"id": "a", "label": "A", "description": "There", "icon": "E7AD", "steps": [{"action": "file.copy"}], "mac": {"icon": "doc", "description": "Here"}},
+         {"id": "b", "label": "B", "steps": [{"action": "file.rename"}], "platforms": ["windows", "linux"]},
+         {"id": "c", "label": "C", "icon": "E7AD", "steps": [{"action": "file.reveal"}], "platforms": ["mac"]}]
+        """)
+        XCTAssertEqual(list.map(\.id), ["a", "c"])
+        XCTAssertEqual(list[0].icon, "doc")
+        XCTAssertEqual(list[0].detail, "Here")
+        XCTAssertNil(list[1].icon)
+    }
+
+    func testSegoeCodePointsAreNotSymbols() {
+        XCTAssertNil(RecipeStore.sfSymbol("E7AD"))
+        XCTAssertNil(RecipeStore.sfSymbol("e91b"))
+        XCTAssertNil(RecipeStore.sfSymbol(""))
+        XCTAssertNil(RecipeStore.sfSymbol(nil))
+        XCTAssertEqual(RecipeStore.sfSymbol("doc.text"), "doc.text")
+        XCTAssertEqual(RecipeStore.sfSymbol("book"), "book")   // four letters, not all hex digits
     }
 }

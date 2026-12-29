@@ -10,9 +10,9 @@ struct ActionOutput {
 /// PDF, document, subtitle, sheet, archive and OCR actions (the non-image, non-media half of the recipes).
 enum Actions {
     /// Actions that turn all the dropped files into one output.
-    static let batch: Set<String> = ["pdf.merge", "images.to_pdf", "archive.zip",
+    static let batch: Set<String> = ["pdf.merge", "pdf.from_images", "archive.compress",
                                      "file.float", "file.copy", "file.copy_path", "file.reveal", "file.move", "file.terminal"]
-    static let prefixes = ["pdf.", "docs.", "subs.", "sheets.", "archive.", "ocr.", "images.", "file."]
+    static let prefixes = ["pdf.", "docs.", "subtitles.", "sheets.", "archive.", "ocr.", "file."]
 
     static func handles(_ action: String) -> Bool { prefixes.contains { action.hasPrefix($0) } }
     static func isBatch(_ action: String) -> Bool { batch.contains(action) }
@@ -51,7 +51,7 @@ enum Actions {
         func done(_ url: URL) -> ActionOutput { ActionOutput(outputs: [url]) }
 
         switch step.action {
-        // PDF -> pictures, text, Markdown, DOCX, HTML, EPUB
+        // PDF -> pictures, text, Markdown (and on the Mac also DOCX, HTML, EPUB, made from the Markdown)
         case "pdf.to_images":
             let doc = try Pdf.open(src)
             let fmt: ImageFormat = format == "png" ? .png : .jpg
@@ -63,14 +63,15 @@ enum Actions {
                 _ = try Pdf.writePages(doc, format: fmt, stem: stem, into: dir, progress: progress, isCancelled: isCancelled)
             })
         case "pdf.to_text":
-            let text = try Pdf.text(try Pdf.open(src), progress: progress, isCancelled: isCancelled)
-            return done(try commit(text: text + "\n", source: src, suffix: suffix, ext: "txt"))
-        case "pdf.to_markdown", "pdf.to_docx", "pdf.to_html", "pdf.to_epub":
+            if format.isEmpty || format == "txt" {
+                let text = try Pdf.text(try Pdf.open(src), progress: progress, isCancelled: isCancelled)
+                return done(try commit(text: text + "\n", source: src, suffix: suffix, ext: "txt"))
+            }
             let doc = Documents.Doc(title: stem, markdown: try Pdf.markdown(try Pdf.open(src), progress: progress, isCancelled: isCancelled))
-            return done(try writeDoc(doc, format: String(step.action.dropFirst("pdf.to_".count)).replacingOccurrences(of: "markdown", with: "md"), source: src, suffix: suffix))
+            return done(try writeDoc(doc, format: format, source: src, suffix: suffix))
 
         // pictures -> one PDF, PDF merge and compress
-        case "images.to_pdf":
+        case "pdf.from_images":
             let doc = try Pdf.fromImages(files, progress: progress, isCancelled: isCancelled)
             let url = try commit(data: try Pdf.data(doc), source: src, suffix: suffix, ext: "pdf")
             return ActionOutput(outputs: [url], title: files.count == 1 ? "Converted to PDF" : "\(files.count) pictures in one PDF")
@@ -80,14 +81,16 @@ enum Actions {
             return ActionOutput(outputs: [url], title: "\(files.count) PDFs merged")
         case "pdf.compress":
             // A target (percent of the source) walks down the ladder until it fits; "as far as it goes" keeps the smallest.
+            // Without one, a single pass at the recipe's dpi and JPEG quality (Compress 150 dpi, Smallest 96).
             let original = (try? src.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max
             let percent = step.int("percent", 0)
             let target = percent > 0 ? original / 100 * percent : 0
+            let levels: [(dpi: Int, quality: Double)] = percent > 0 ? Pdf.ladder : [(dpi: step.int("dpi", 150), quality: Double(step.int("quality", 70)) / 100)]
             var best: Data?
-            for (i, level) in (percent > 0 ? Pdf.ladder : [Pdf.ladder[0]]).enumerated() {
+            for (i, level) in levels.enumerated() {
                 let d = try Pdf.recompress(src, dpi: level.dpi, quality: level.quality, isCancelled: isCancelled)
                 if best == nil || d.count < best!.count { best = d }
-                progress(Double(i + 1) / Double(Pdf.ladder.count))
+                progress(Double(i + 1) / Double(levels.count))
                 if target > 0 && d.count <= target { break }
                 if target == 0 { break }
             }
@@ -109,7 +112,7 @@ enum Actions {
             return done(try writeDoc(try Documents.read(src), format: format, source: src, suffix: suffix))
 
         // subtitles and sheets
-        case "subs.convert":
+        case "subtitles.convert":
             let cues = Subtitles.parse(try String(contentsOf: src, encoding: .utf8))
             guard !cues.isEmpty else { throw PipelineError("No subtitles found in \(src.lastPathComponent)") }
             let text = format == "vtt" ? Subtitles.vtt(cues) : (format == "txt" ? Subtitles.txt(cues) : Subtitles.srt(cues))
@@ -127,20 +130,18 @@ enum Actions {
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                 try Archives.extract(src, to: dir, isCancelled: isCancelled)
             })
-        case "archive.repack":
+        case "archive.convert":
             let fmt = archiveFormat(format)
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sd-unpack-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: tmp) }
             try Archives.extract(src, to: tmp, isCancelled: isCancelled)
             return done(try commit(source: src, suffix: suffix, ext: fmt.ext) { try Archives.createFromContents(of: tmp, format: fmt, output: $0, isCancelled: isCancelled) })
-        case "archive.pack_folder":
+        case "archive.compress":   // one archive of everything dropped, named after it when it is one item
             let fmt = archiveFormat(format)
-            return done(try commit(source: src, suffix: suffix, ext: fmt.ext) { try Archives.create([src], format: fmt, output: $0, isCancelled: isCancelled) })
-        case "archive.zip":   // one ZIP of everything dropped
             let named = files.count == 1 ? src : src.deletingLastPathComponent().appendingPathComponent("Archive")
-            let url = try commit(source: named, suffix: suffix, ext: "zip") { try Archives.create(files, format: .zip, output: $0, isCancelled: isCancelled) }
-            return ActionOutput(outputs: [url], title: "\(JobRunner.plural(files.count, "item")) zipped")
+            let url = try commit(source: named, suffix: suffix, ext: fmt.ext) { try Archives.create(files, format: fmt, output: $0, isCancelled: isCancelled) }
+            return ActionOutput(outputs: [url], title: files.count == 1 ? nil : "\(files.count) items in one archive")
         case _ where step.action.hasPrefix("file."):
             let r = FileActions.run(step, recipe: recipe, files: files)
             return ActionOutput(outputs: r.outputs, message: r.title)
@@ -149,7 +150,7 @@ enum Actions {
         }
     }
 
-    private static func archiveFormat(_ id: String) -> Archives.Format { id == "targz" ? .targz : (id == "7z" ? .sevenZip : .zip) }
+    private static func archiveFormat(_ id: String) -> Archives.Format { id == "tar.gz" ? .targz : (id == "7z" ? .sevenZip : .zip) }
 
     private static func writeDoc(_ doc: Documents.Doc, format: String, source: URL, suffix: String) throws -> URL {
         switch format {

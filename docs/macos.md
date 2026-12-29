@@ -90,6 +90,7 @@ The Mac app follows the repository's layout: platform code under `src/platform/<
 
 - `src/platform/mac/` the Swift package (`Package.swift`, `Sources/ShiftDrop`, `Tests/ShiftDropTests`), and
   `vendor/` (built engines, ignored)
-- `src/recipes/builtin.json` the built-in wheel slices (one data file; `build-mac-app.sh` copies it into the app)
+- `src/recipes/builtin.json` the built-in wheel slices, the one file the Windows, Linux and Mac apps share
+  ([recipes.md](recipes.md#the-built-in-slices)); `build-mac-app.sh` copies it into the app
 - `scripts/build-mac-app.sh`, `scripts/build-engines-macos.sh`, `scripts/build-libwebp-macos.sh`,
   `scripts/build-ffmpeg-macos.sh`

@@ -315,7 +315,9 @@ a named list of steps with parameters, and every slice on the wheel is a recipe,
 - [Recipe.h](../src/Recipe.h): parses a recipe's JSON and validates it against the registry. Unknown
   fields, values out of range and steps in the wrong order are errors, and the message names the
   field: `steps[1].params.quality: 140 is above 100`.
-- [RecipeStore.h](../src/RecipeStore.h): built-in recipes, then the user's files from
+- [RecipeStore.h](../src/RecipeStore.h): built-in recipes (from
+  [src/recipes/builtin.json](../src/recipes/builtin.json), compiled in; the Mac app reads the same
+  file, [recipes.md](recipes.md#the-built-in-slices)), then the user's files from
   `%LOCALAPPDATA%\ShiftDrop\recipes\*.json`. A user file with a built-in's id replaces it. A broken
   file is skipped, named in a notification and the log, and the rest still load.
 
@@ -402,9 +404,13 @@ lives in another module's folder.
 
 - `registerActions` adds the module's actions with `ActionRegistry::Add`. Ids are `<area>.<verb>`
   (`pdf.merge`), and each is a recipe's only step.
-- `builtInRecipes` returns a JSON array of slices in the format of `RecipeStore::BuiltInJson`: `id`,
-  `label`, `description`, `ring`, `suffix`, and an optional `icon` as a Segoe Fluent Icons code
-  point like `"E7AD"`. Ids are unique across the app; prefix them with the area when in doubt.
+- The module's slices go in [src/recipes/builtin.json](../src/recipes/builtin.json) with
+  `"module": "<its name>"`, so the core adds them only when the module is in the build
+  ([recipes.md](recipes.md#the-built-in-slices)). Each has an `id`, `label`, `description`, `ring`,
+  `suffix`, and an optional `icon` as a Segoe Fluent Icons code point like `"E7AD"`. Ids are unique
+  across the app; prefix them with the area when in doubt. Modules the Mac app doesn't have yet
+  (video and audio tools, photo, image tools, Inspect, the Office bridge) still return theirs from
+  `builtInRecipes`, a JSON array in the same format, and move them to the file when they are ported.
 - `makeEngine` returns the module's `IEngine`.
 
 **The engine.** `Handles`, `Applies`, `Accepts`, `IsNoOp` and `Lane` describe what it runs and where.

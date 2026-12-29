@@ -179,26 +179,6 @@ namespace sd::docs
                                            { ParamSpec{ "format", ParamType::Enum, 0, 0, { "docx", "pdf", "md", "html", "epub", "txt" }, "docx" } } });
         }
 
-        const char* Recipes()
-        {
-            // Icons (Segoe Fluent Icons): Document E8A5, PDF EA90, Code E943, Globe E774,
-            // ReadingMode E736, Font E8D2.
-            return R"([
-  { "id": "docs-to-docx", "label": "DOCX", "description": "Word document", "icon": "E8A5",
-    "steps": [ { "action": "docs.convert", "params": { "format": "docx" } } ] },
-  { "id": "docs-to-pdf", "label": "PDF", "description": "PDF, laid out for A4 or Letter", "icon": "EA90",
-    "steps": [ { "action": "docs.convert", "params": { "format": "pdf" } } ] },
-  { "id": "docs-to-md", "label": "MD", "description": "Markdown text, pictures in a folder", "icon": "E943",
-    "steps": [ { "action": "docs.convert", "params": { "format": "md" } } ] },
-  { "id": "docs-to-html", "label": "HTML", "description": "A web page", "icon": "E774",
-    "steps": [ { "action": "docs.convert", "params": { "format": "html" } } ] },
-  { "id": "docs-to-epub", "label": "EPUB", "description": "E-book for any reader app", "icon": "E736",
-    "steps": [ { "action": "docs.convert", "params": { "format": "epub" } } ] },
-  { "id": "docs-to-txt", "label": "TXT", "description": "Plain text", "icon": "E8D2",
-    "steps": [ { "action": "docs.convert", "params": { "format": "txt" } } ] }
-])";
-        }
-
         std::unique_ptr<IEngine> MakeEngine(const EngineServices& services)
         {
             return std::make_unique<DocsEngine>(services);
@@ -350,6 +330,6 @@ namespace sd::docs
 
     FeatureModule Module()
     {
-        return FeatureModule{ "docs", &RegisterActions, &Recipes, &MakeEngine };
+        return FeatureModule{ "docs", &RegisterActions, nullptr, &MakeEngine };
     }
 }

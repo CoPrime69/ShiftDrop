@@ -138,23 +138,24 @@ namespace sd
 
     const std::vector<MediaFormatInfo>& MediaFormats()
     {
-        // Wheel order: video formats, then audio. MP3 is offered for both (audio from a video).
+        // Video formats, then audio, as their slices are in src/recipes/builtin.json. MP3 is offered for
+        // both (audio from a video).
         static const std::vector<MediaFormatInfo> formats = {
-            { "mp4", L"MP4", L".mp4", L".mp4.m4v", L"H.264 video, AAC audio", true, false, false },
-            { "mov", L"MOV", L".mov", L".mov.qt", L"QuickTime, H.264 and AAC", true, false, false },
-            { "mkv", L"MKV", L".mkv", L".mkv", L"Matroska, streams kept as they are", true, false, true },
-            { "webm", L"WebM", L".webm", L".webm", L"VP9 video, Opus audio", true, false, false },
-            { "avi", L"AVI", L".avi", L".avi.divx", L"MPEG-4 video, MP3 audio", true, false, false },
-            { "wmv", L"WMV", L".wmv", L".wmv.asf", L"Windows Media Video", true, false, false },
-            { "gif", L"GIF", L".gif", L".gif", L"Animated GIF, 12 fps, up to 480 px", true, false, false },
-            { "mp3", L"MP3", L".mp3", L".mp3", L"MP3, VBR about 190 kbps", true, true, false },
-            { "m4a", L"M4A", L".m4a", L".m4a.m4b", L"AAC, 192 kbps", false, true, false },
-            { "wav", L"WAV", L".wav", L".wav.wave", L"WAV, 16-bit PCM", false, true, false },
-            { "flac", L"FLAC", L".flac", L".flac", L"FLAC, lossless", false, true, false },
-            { "ogg", L"OGG", L".ogg", L".ogg.oga", L"Ogg Vorbis, quality 5", false, true, false },
-            { "opus", L"Opus", L".opus", L".opus", L"Opus, 128 kbps", false, true, false },
-            { "aiff", L"AIFF", L".aiff", L".aif.aiff.aifc", L"AIFF, 16-bit PCM", false, true, false },
-            { "wma", L"WMA", L".wma", L".wma", L"Windows Media Audio, 192 kbps", false, true, false },
+            { "mp4", L"MP4", L".mp4", L".mp4.m4v", true, false, false },
+            { "mov", L"MOV", L".mov", L".mov.qt", true, false, false },
+            { "mkv", L"MKV", L".mkv", L".mkv", true, false, true },
+            { "webm", L"WebM", L".webm", L".webm", true, false, false },
+            { "avi", L"AVI", L".avi", L".avi.divx", true, false, false },
+            { "wmv", L"WMV", L".wmv", L".wmv.asf", true, false, false },
+            { "gif", L"GIF", L".gif", L".gif", true, false, false },
+            { "mp3", L"MP3", L".mp3", L".mp3", true, true, false },
+            { "m4a", L"M4A", L".m4a", L".m4a.m4b", false, true, false },
+            { "wav", L"WAV", L".wav", L".wav.wave", false, true, false },
+            { "flac", L"FLAC", L".flac", L".flac", false, true, false },
+            { "ogg", L"OGG", L".ogg", L".ogg.oga", false, true, false },
+            { "opus", L"Opus", L".opus", L".opus", false, true, false },
+            { "aiff", L"AIFF", L".aiff", L".aif.aiff.aifc", false, true, false },
+            { "wma", L"WMA", L".wma", L".wma", false, true, false },
         };
         return formats;
     }
