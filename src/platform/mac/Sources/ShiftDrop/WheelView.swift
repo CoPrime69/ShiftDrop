@@ -89,7 +89,15 @@ final class WheelView: NSView {
     private var palette: Palette { Palette.make(dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua) }
     var forceDark: Bool?
 
-    private var pal: Palette { forceDark.map { Palette.make(dark: $0) } ?? palette }
+    private var pal: Palette {
+        let p = forceDark.map { Palette.make(dark: $0) } ?? palette
+        return glass != nil && Prefs.style == .glass ? p.glass() : p
+    }
+    /// Glass style: the blur behind the plate, a sibling under this view that the wheel sizes as it opens (syncGlass).
+    weak var glass: NSView?
+    /// Click mode (Control-Shift-Space on Finder's selection): no drag; the pointer highlights, a click runs the slice.
+    private(set) var clickMode = false
+    private var tracking: NSTrackingArea?
     private var centre: CGPoint { CGPoint(x: bounds.midX, y: bounds.midY) }
     private var currentRing: WheelRing? {
         guard !rings.isEmpty else { return nil }
@@ -129,12 +137,63 @@ final class WheelView: NSView {
 
     func reset() {
         timer?.invalidate(); timer = nil
-        mode = .probe; files = []; openT = 0; hot = WheelMetrics.kCentre
+        mode = .probe; files = []; openT = 0; hot = WheelMetrics.kCentre; clickMode = false
         ringIndex = 0
         page = 0
         relayout()
         needsDisplay = true
         notifyHighlight()
+        syncGlass()
+    }
+
+    /// Opens the wheel on `urls` (a drag that entered, or a click-mode open). False when no section fits them.
+    private func begin(_ urls: [URL]) -> Bool {
+        if mode == .probe, let provider = contentProvider {
+            let r = provider(urls)
+            guard !r.isEmpty else { return false }
+            ringIndex = 0
+            page = 0
+            rings = r
+        }
+        files = urls
+        if mode == .probe {
+            mode = .wheel
+            onShown?(rings, ringIndex)
+            openT = 0
+            startTimer()
+        }
+        return true
+    }
+
+    /// Opens the wheel in click mode on files picked without a drag. False when nothing fits them.
+    func openForClick(files urls: [URL]) -> Bool {
+        guard !urls.isEmpty else { return false }
+        clickMode = true
+        guard begin(urls) else { clickMode = false; return false }
+        if let w = window { hot = hitTest(windowPoint: w.mouseLocationOutsideOfEventStream) }
+        return true
+    }
+
+    /// Runs the hovered slice (or turns the page on More). True when a slice was chosen.
+    private func chooseHot() -> Bool {
+        guard hot >= 0, isEnabled(hot) else { return false }
+        if layout.isMore(hot) {   // "More" turns the page
+            page += 1; relayout(); hot = WheelMetrics.kCentre; return false
+        }
+        let i = layout.contentIndex(hot)
+        guard i >= 0, i < content.count else { return false }
+        onDrop?(files, content[i], ringIndex)
+        return true
+    }
+
+    private func syncGlass() {
+        guard let glass else { return }
+        let on = mode == .wheel && Prefs.style == .glass
+        glass.isHidden = !on
+        guard on else { return }
+        let r = (layout.outerEdge + 8) * scale * (0.72 + 0.28 * spring(openT))
+        glass.frame = NSRect(x: frame.midX - r, y: frame.midY - r, width: 2 * r, height: 2 * r)
+        glass.alphaValue = min(1, openT * 0.42 / 0.12)
     }
 
     private func startTimer() {
@@ -154,6 +213,7 @@ final class WheelView: NSView {
             hotT[i] = reduce ? target : hotT[i] + (target - hotT[i]) * (1 - exp(-dt / 0.042))   // tau 42 ms
         }
         needsDisplay = true
+        syncGlass()
     }
 
     private func isEnabled(_ slot: Int) -> Bool {
@@ -179,21 +239,7 @@ final class WheelView: NSView {
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         let urls = readURLs(sender)
-        guard !urls.isEmpty else { return [] }   // not a file drag: never flash a menu
-        if mode == .probe, let provider = contentProvider {
-            let r = provider(urls)
-            guard !r.isEmpty else { return [] }
-            ringIndex = 0
-            page = 0
-            rings = r
-        }
-        files = urls
-        if mode == .probe {
-            mode = .wheel
-            onShown?(rings, ringIndex)
-            openT = 0
-            startTimer()
-        }
+        guard !urls.isEmpty, !clickMode, begin(urls) else { return [] }   // not a file drag: never flash a menu
         return draggingUpdated(sender)
     }
 
@@ -207,19 +253,39 @@ final class WheelView: NSView {
 
     override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { hot >= 0 && isEnabled(hot) }
 
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard hot >= 0, isEnabled(hot) else { return false }
-        if layout.isMore(hot) {   // "More" turns the page
-            page += 1; relayout(); hot = WheelMetrics.kCentre; return false
-        }
-        let i = layout.contentIndex(hot)
-        guard i >= 0, i < content.count else { return false }
-        onDrop?(files, content[i], ringIndex)
-        return true
-    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { chooseHot() }
 
     override func concludeDragOperation(_ sender: NSDraggingInfo?) { onFinished?() }
-    override func draggingEnded(_ sender: NSDraggingInfo) { if mode == .wheel { onFinished?() } }
+    override func draggingEnded(_ sender: NSDraggingInfo) { if mode == .wheel && !clickMode { onFinished?() } }
+
+    // MARK: Click mode
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseMoved(with event: NSEvent) {
+        guard clickMode else { return super.mouseMoved(with: event) }
+        hot = hitTest(windowPoint: event.locationInWindow)
+        needsDisplay = true
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard clickMode else { return super.mouseDown(with: event) }
+    }
+
+    /// A click on a slice runs it; a click outside the wheel closes it; the centre does nothing.
+    override func mouseUp(with event: NSEvent) {
+        guard clickMode else { return super.mouseUp(with: event) }
+        hot = hitTest(windowPoint: event.locationInWindow)
+        if hot == WheelMetrics.kOutside || chooseHot() { onFinished?() }
+    }
 
     // MARK: Drawing
 

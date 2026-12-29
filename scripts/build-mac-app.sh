@@ -30,9 +30,11 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleExecutable</key><string>ShiftDrop</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>0.0.1</string>
+  <key>CFBundleShortVersionString</key><string>0.0.1</string>
   <key>LSMinimumSystemVersion</key><string>13.4</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>ShiftDrop reads the files selected in Finder when you press Control-Shift-Space, to open the wheel on them.</string>
 </dict></plist>
 EOF
 # Optional: sign with a stable local identity so the Input Monitoring permission survives rebuilds.

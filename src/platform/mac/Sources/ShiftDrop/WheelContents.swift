@@ -63,10 +63,11 @@ enum WheelContents {
     static func rings(for files: [URL]) -> [WheelRing] {
         let formats = Set(files.compactMap { ImageFormat(path: $0)?.rawValue })
         let total = files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        let features = Prefs.features   // Settings › Wheel: the sections and slices turned off are left out
         var out: [WheelRing] = []
-        for s in sections {
+        for s in sections where features.sectionOn(s.key) {
             var slices: [WheelSlice] = []
-            for r in recipes where r.ring == s.key && applies(r, to: files) {
+            for r in recipes where r.ring == s.key && features.recipeOn(r) && applies(r, to: files) {
                 // Converting to the format every file already has makes no sense.
                 if s.key == "convert", r.id.hasPrefix("to-"), formats.count == 1, formats.first == String(r.id.dropFirst(3)) { continue }
                 var slice = WheelSlice(id: r.id, label: r.label, detail: r.detail, icon: r.icon)

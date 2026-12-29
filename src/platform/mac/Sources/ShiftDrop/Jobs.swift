@@ -4,17 +4,15 @@ import AppKit
 // the job runner, and History with Undo. Ports of OutputPath, JobQueue/PipelineRunner and HistoryStore.
 
 enum OutputPath {
-    /// Folder for outputs next to `source`; the Desktop when that folder can't be written to.
-    static func folder(for source: URL) -> URL {
+    /// Folder for outputs next to `source`; the Desktop when that folder can't be written to (plus "ShiftDrop" in that naming style).
+    static func folder(for source: URL, create: Bool = true) -> URL {
         let dir = source.deletingLastPathComponent()
-        if FileManager.default.isWritableFile(atPath: dir.path) { return dir }
-        return FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        let base = FileManager.default.isWritableFile(atPath: dir.path) ? dir : FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask)[0]
+        return Prefs.naming.folder(base, create: create)
     }
 
     static func candidate(dir: URL, stem: String, suffix: String, ext: String, n: Int) -> URL {
-        let tag = n <= 1 ? suffix : "\(suffix) \(n)"
-        let name = "\(stem) (\(tag))" + (ext.isEmpty ? "" : ".\(ext)")
-        return dir.appendingPathComponent(name)
+        dir.appendingPathComponent(Prefs.naming.name(stem: stem, suffix: suffix, ext: ext, n: n))   // Settings › Output naming
     }
 
     /// Writes `data` to the first free name. `.withoutOverwriting` makes the write itself refuse an existing file,
@@ -41,7 +39,7 @@ enum OutputPath {
     }
 
     static func reserve(source: URL, suffix: String, ext: String) -> URL {
-        let dir = folder(for: source), stem = FileKinds.stem(source)
+        let dir = folder(for: source, create: false), stem = FileKinds.stem(source)
         for n in 1...999 {
             let url = candidate(dir: dir, stem: stem, suffix: suffix, ext: ext, n: n)
             if !FileManager.default.fileExists(atPath: url.path) { return url }
@@ -239,6 +237,9 @@ final class HistoryStore {
     }
 
     var lastUndoable: HistoryEntry? { entries.last { !$0.undone } }
+
+    /// History › Clear history: only the list goes; no file is touched.
+    func clear() { entries.removeAll(); save() }
 
     /// Sends the outputs to the Trash. Refuses when one was edited since, so Undo never throws away your work.
     /// A moved file goes back where it was instead, never over something that is there now (as Undo.cpp on Windows).
