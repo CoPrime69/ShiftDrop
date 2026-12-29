@@ -195,9 +195,9 @@ TEST_F(ArchiveTest, ArchivesAreReadInTheSealedWorker)
     const auto out = dir / L"out";
     std::filesystem::create_directories(out);
     ExtractSink sink(out);
-    GuardSink guard(sink, archive::Limits{}, std::filesystem::file_size(zip));
+    GuardSink guard(sink, sd::archive::Limits{}, std::filesystem::file_size(zip));
     ReadMode mode = ReadMode::InProcess;
-    const auto r = ReadEntries(zip, Kind::Zip, archive::Limits{}, guard, {}, {}, &mode);
+    const auto r = ReadEntries(zip, Kind::Zip, sd::archive::Limits{}, guard, {}, {}, &mode);
     ASSERT_TRUE(r.ok()) << Narrow(r.message);
     EXPECT_EQ(mode, kSealable ? ReadMode::Sandboxed : ReadMode::Worker);
     EXPECT_EQ(ReadAll(In(out, L"in.txt")), "hello from the sandbox");
