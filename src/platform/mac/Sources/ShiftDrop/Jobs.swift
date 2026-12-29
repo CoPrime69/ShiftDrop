@@ -72,7 +72,7 @@ final class JobRunner {
         queue.async { [self] in
             var outputs: [URL] = [], failures: [String] = [], messages: [String] = [], titles: [String] = []
             let step = recipe.steps.first ?? Step(action: "", params: [:])
-            let groups: [[URL]] = Actions.isBatch(step.action) ? [files] : files.map { [$0] }
+            let groups: [[URL]] = Actions.isBatch(step.action) || MediaTools.isBatch(step.action) ? [files] : files.map { [$0] }
             for (i, group) in groups.enumerated() {
                 if cancelled { break }
                 let report: (Double) -> Void = { f in DispatchQueue.main.async { progress(Double(i) + f) } }
@@ -81,6 +81,12 @@ final class JobRunner {
                     if step.action.hasPrefix("media.") {
                         guard Media.kind(of: file) != .none else { throw PipelineError("\(file.lastPathComponent) isn\u{2019}t a video or audio file") }
                         outputs.append(try MediaJob.run(recipe, source: file, progress: report, isCancelled: { [self] in cancelled }))
+                    } else if PhotoTools.handles(step.action) {   // the photo editor's tools, Remove metadata
+                        guard ImagePipeline.isImage(file) else { throw PipelineError("\(file.lastPathComponent) isn\u{2019}t a picture") }
+                        let (data, ext) = try PhotoTools.run(step, input: file)
+                        outputs.append(try OutputPath.write(data, source: file, suffix: recipe.suffix, ext: ext))
+                    } else if MediaTools.handles(step.action) {   // the video and audio tools
+                        outputs += try MediaTools.run(recipe, step, group, progress: report, isCancelled: { [self] in cancelled })
                     } else if step.action.hasPrefix("image.") {
                         guard ImagePipeline.isImage(file) else { throw PipelineError("\(file.lastPathComponent) isn\u{2019}t a picture") }
                         let (data, ext) = try ImagePipeline.run(recipe, input: file)
@@ -120,6 +126,13 @@ final class JobRunner {
         case "zipped": verb = "zipped"
         case "archived": verb = "packed"
         case "searchable": verb = "made searchable"
+        case "trimmed", "cropped", "redacted", "annotated", "normalized", "bleeped", "joined": verb = recipe.suffix
+        case "speed": verb = "sped up or slowed down"
+        case "no metadata": verb = "cleaned of metadata"
+        case "parts": verb = "split"
+        case "frames": verb = "saved as frames"
+        case "channels": verb = "remixed"
+        case "video": verb = "made into a video"
         default: verb = "done"
         }
         if failures.isEmpty { return JobResult(outcome: .success, title: "\(plural(outputs.count, "file")) \(verb)", subtitle: outputs.count == 1 ? outputs[0].lastPathComponent : "", outputs: outputs) }

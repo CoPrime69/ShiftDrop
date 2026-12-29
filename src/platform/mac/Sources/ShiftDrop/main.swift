@@ -303,7 +303,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Running a slice
 
     private func run(slice: WheelSlice, files: [URL]) {
-        guard let recipe = WheelContents.recipes.first(where: { $0.id == slice.id }), let first = recipe.steps.first else { return }
+        guard let recipe = WheelContents.recipes.first(where: { $0.id == slice.id }) else { return }
+        // The editors (Crop, Edit, Trim...) and the tools that ask something first run once they are answered.
+        if Editors.wantsInput(recipe) {
+            Editors.open(recipe, files: files) { [weak self] chosen, files in self?.start(chosen, files: files) }
+            return
+        }
+        start(recipe, files: files)
+    }
+
+    private func start(_ recipe: Recipe, files: [URL]) {
+        guard let first = recipe.steps.first else { return }
         let screen = currentScreen()
         if first.action.hasPrefix("file.") {
             let result = FileActions.run(first, recipe: recipe, files: files)

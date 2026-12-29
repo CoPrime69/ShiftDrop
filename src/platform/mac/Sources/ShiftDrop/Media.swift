@@ -19,6 +19,15 @@ struct MediaInfo {
     var videoCodec = "", audioCodec = ""
     var width = 0, height = 0
     var fps = 0.0
+    var rotation = 0             // the display matrix's turn in degrees (phone video): ffmpeg turns the picture on decoding
+    var sampleRate = 0, channels = 0
+
+    /// The picture's size as it is shown (and as ffmpeg's filters see it): width and height swapped for a quarter turn.
+    var shownWidth: Int { abs(rotation) % 180 == 90 ? height : width }
+    var shownHeight: Int { abs(rotation) % 180 == 90 ? width : height }
+    var hasVideo: Bool { !videoCodec.isEmpty }
+    var hasAudio: Bool { !audioCodec.isEmpty }
+    var seconds: Double { durationUs > 0 ? Double(durationUs) / 1e6 : 0 }
 }
 
 struct MediaPlan {
@@ -122,10 +131,10 @@ enum Media {
 
     // MARK: ffmpeg arguments
 
-    private static let evenSize = "crop=trunc(iw/2)*2:trunc(ih/2)*2"   // 4:2:0 needs even sides
+    static let evenSize = "crop=trunc(iw/2)*2:trunc(ih/2)*2"   // 4:2:0 needs even sides
 
     /// H.264 on the Apple Silicon media engine, at an average bitrate (size follows the setting, not the content).
-    private static func h264(bps: Int64) -> [String] {
+    static func h264(bps: Int64) -> [String] {
         ["-c:v", "h264_videotoolbox", "-b:v", String(bps), "-maxrate", String(bps * 2), "-pix_fmt", "yuv420p"]
     }
 
@@ -164,38 +173,49 @@ enum Media {
             a += ["-map", "0:a:0", "-vn"]   // audio formats: the first audio stream, cover art dropped
         }
 
-        if plan.copyAudio { a += ["-c:a", "copy"] }
-        else {
-            switch id {
-            case "mp4", "mov", "mkv": a += ["-c:a", "aac", "-b:a", "192k"]
-            case "webm", "opus": a += ["-c:a", "libopus", "-b:a", "128k"]
-            case "avi": a += ["-c:a", "libmp3lame", "-q:a", "4"]
-            case "wmv", "wma": a += ["-c:a", "wmav2", "-b:a", "192k"]
-            case "mp3": a += ["-c:a", "libmp3lame", "-q:a", "2"]
-            case "m4a": a += ["-c:a", "aac", "-b:a", "192k"]
-            case "wav": a += ["-c:a", "pcm_s16le"]
-            case "flac": a += ["-c:a", "flac"]
-            case "ogg":
-                // libvorbis when the build has it (best quality); else ffmpeg's own (experimental) Vorbis encoder.
-                a += FfmpegEngine.shared.hasEncoder("libvorbis") ? ["-c:a", "libvorbis", "-q:a", "5"] : ["-c:a", "vorbis", "-strict", "-2", "-ac", "2", "-b:a", "160k"]
-            case "aiff": a += ["-c:a", "pcm_s16be"]
-            default: break
-            }
-        }
-        // The muxer is named because the staging file's extension says nothing.
+        a += plan.copyAudio ? ["-c:a", "copy"] : audioCodecArgs(id)
+        return a + muxerArgs(id)
+    }
+
+    /// The sound's encoder for format `id`.
+    static func audioCodecArgs(_ id: String) -> [String] {
         switch id {
-        case "mp4", "mov": a += ["-movflags", "+faststart", "-f", id]
-        case "m4a": a += ["-movflags", "+faststart", "-f", "ipod"]
-        case "mkv": a += ["-f", "matroska"]
-        case "wmv", "wma": a += ["-f", "asf"]
-        default: a += ["-f", id]
+        case "mp4", "mov", "mkv": return ["-c:a", "aac", "-b:a", "192k"]
+        case "webm", "opus": return ["-c:a", "libopus", "-b:a", "128k"]
+        case "avi": return ["-c:a", "libmp3lame", "-q:a", "4"]
+        case "wmv", "wma": return ["-c:a", "wmav2", "-b:a", "192k"]
+        case "mp3": return ["-c:a", "libmp3lame", "-q:a", "2"]
+        case "m4a": return ["-c:a", "aac", "-b:a", "192k"]
+        case "wav": return ["-c:a", "pcm_s16le"]
+        case "flac": return ["-c:a", "flac"]
+        case "ogg":
+            // libvorbis when the build has it (best quality); else ffmpeg's own (experimental) Vorbis encoder.
+            return FfmpegEngine.shared.hasEncoder("libvorbis") ? ["-c:a", "libvorbis", "-q:a", "5"] : ["-c:a", "vorbis", "-strict", "-2", "-ac", "2", "-b:a", "160k"]
+        case "aiff": return ["-c:a", "pcm_s16be"]
+        default: return []
         }
-        return a
+    }
+
+    /// The muxer is named because the staging file's extension says nothing.
+    static func muxerArgs(_ id: String) -> [String] {
+        switch id {
+        case "mp4", "mov": return ["-movflags", "+faststart", "-f", id]
+        case "m4a": return ["-movflags", "+faststart", "-f", "ipod"]
+        case "mkv": return ["-f", "matroska"]
+        case "wmv", "wma": return ["-f", "asf"]
+        default: return ["-f", id]
+        }
     }
 
     /// The whole command line after "ffmpeg": local files only, progress as key=value lines on stdout.
     static func ffmpegArgs(input: String, inputArgs: [String], outputArgs: [String], output: String) -> [String] {
-        ["-hide_banner", "-nostdin", "-protocol_whitelist", "file"] + inputArgs + ["-i", input] + outputArgs + ["-progress", "pipe:1", "-nostats", "-y", output]
+        ffmpegArgs(inputs: [input], inputArgs: inputArgs, outputArgs: outputArgs, output: output)
+    }
+
+    /// The same with several inputs (Join), `inputArgs` before each of them.
+    static func ffmpegArgs(inputs: [String], inputArgs: [String], outputArgs: [String], output: String) -> [String] {
+        ["-hide_banner", "-nostdin", "-protocol_whitelist", "file"] + inputs.flatMap { inputArgs + ["-i", $0] } + outputArgs
+            + ["-progress", "pipe:1", "-nostats", "-y", output]
     }
 
     // MARK: Compress (media.compress)
@@ -269,9 +289,40 @@ enum Media {
                 }
             } else if line.contains("Audio: "), info.audioCodec.isEmpty {
                 info.audioCodec = codec(after: "Audio: ", in: line)
+                if let m = line.range(of: #"(\d+) Hz"#, options: .regularExpression) {
+                    info.sampleRate = Int(line[m].dropLast(3)) ?? 0
+                }
+                info.channels = channelCount(line)
             }
         }
+        // "displaymatrix: rotation of -90.00 degrees", in the first video stream's side data.
+        if !info.videoCodec.isEmpty, let line = lines.first(where: { $0.contains("rotation of ") }),
+           let r = line.range(of: "rotation of ") {
+            let number = line[r.upperBound...].prefix { $0 == "-" || $0 == "." || $0.isNumber }
+            info.rotation = Int((Double(number) ?? 0).rounded())
+        }
         return info
+    }
+
+    /// "48000 Hz, stereo, fltp" -> 2; mono 1, 5.1 six, "4 channels" four; 0 when the log doesn't say.
+    static func channelCount(_ line: String) -> Int {
+        let fields = line.components(separatedBy: ", ").map { $0.trimmingCharacters(in: .whitespaces) }
+        for f in fields {
+            let name = f.split(separator: "(").first.map(String.init) ?? f
+            switch name {
+            case "mono": return 1
+            case "stereo": return 2
+            case "2.1", "3.0": return 3
+            case "quad", "4.0": return 4
+            case "5.0": return 5
+            case "5.1", "6.0": return 6
+            case "6.1", "7.0": return 7
+            case "7.1": return 8
+            default:
+                if f.hasSuffix(" channels"), let n = Int(f.dropLast(" channels".count)) { return n }
+            }
+        }
+        return 0
     }
 
     private static func codec(after key: String, in line: String) -> String {
