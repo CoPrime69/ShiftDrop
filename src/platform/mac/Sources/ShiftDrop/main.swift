@@ -336,7 +336,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func finish(_ result: JobResult, recipe: Recipe, screen: NSScreen?) {
-        if !result.outputs.isEmpty && recipe.steps.first?.action.hasPrefix("file.move") != true { history.record(title: "\(recipe.label): \(result.title)", outputs: result.outputs) }
+        history.record(recipe, result)   // what Undo can take back, if anything
         let outs = result.outputs
         var actions = IslandView.Actions()
         if !outs.isEmpty {

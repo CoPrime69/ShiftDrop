@@ -208,3 +208,49 @@ final class BuiltInRecipesTests: XCTestCase {
         XCTAssertEqual(RecipeStore.sfSymbol("book"), "book")   // four letters, not all hex digits
     }
 }
+
+final class UndoPlanTests: XCTestCase {
+    private func out(_ path: String, size: Int = 10, modified: Double = 100, movedFrom: String? = nil) -> HistoryEntry.Output {
+        HistoryEntry.Output(path: path, size: size, modified: modified, movedFrom: movedFrom)
+    }
+    private func url(_ p: String) -> URL { URL(fileURLWithPath: p) }
+
+    func testMadeFilesGoToTheTrash() {
+        let plan = UndoPlan.make([out("/d/a (copy).txt"), out("/d/b (copy).txt")], exists: { _ in false }, info: { _ in (size: 10, modified: 100) })
+        XCTAssertNil(plan.refusal)
+        XCTAssertEqual(plan.trash, [url("/d/a (copy).txt"), url("/d/b (copy).txt")])
+        XCTAssertTrue(plan.moveBack.isEmpty)
+    }
+
+    func testAChangedCopyStopsTheWholeUndo() {
+        let plan = UndoPlan.make([out("/d/a (copy).txt"), out("/d/b (copy).txt")], exists: { _ in false },
+                                 info: { $0.lastPathComponent.hasPrefix("b") ? (size: 11, modified: 100) : (size: 10, modified: 100) })
+        XCTAssertEqual(plan.refusal, "Not undone: b (copy).txt was changed since")
+        XCTAssertTrue(plan.trash.isEmpty)
+    }
+
+    func testFilesAlreadyGoneAreSkipped() {
+        let plan = UndoPlan.make([out("/d/gone.txt"), out("/d/here.txt")], exists: { _ in false },
+                                 info: { $0.lastPathComponent == "gone.txt" ? nil : (size: 10, modified: 100) })
+        XCTAssertEqual(plan, UndoPlan(trash: [url("/d/here.txt")]))
+    }
+
+    func testMovedFilesGoBackEvenWhenEdited() {
+        let plan = UndoPlan.make([out("/to/a.txt", movedFrom: "/from/a.txt")], exists: { _ in false }, info: { _ in (size: 99, modified: 5) })
+        XCTAssertEqual(plan, UndoPlan(moveBack: [UndoPlan.Move(from: url("/to/a.txt"), to: url("/from/a.txt"))]))
+    }
+
+    func testMoveBackNeverReplacesWhatIsThereNow() {
+        let plan = UndoPlan.make([out("/to/a.txt", movedFrom: "/from/a.txt"), out("/to/b.txt", movedFrom: "/from/b.txt")],
+                                 exists: { $0.path == "/from/b.txt" }, info: { _ in (size: 10, modified: 100) })
+        XCTAssertEqual(plan.refusal, "Not undone: there is a new b.txt where the original was")
+        XCTAssertTrue(plan.moveBack.isEmpty)
+    }
+
+    func testOlderHistoryWithoutMovedFromStillDecodes() throws {
+        let json = #"[{"id":"x","date":"2026-01-01T00:00:00Z","title":"PNG","outputs":[{"path":"/d/a.png","size":1,"modified":2}],"undone":false}]"#
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        let entries = try d.decode([HistoryEntry].self, from: Data(json.utf8))
+        XCTAssertNil(entries[0].outputs[0].movedFrom)
+    }
+}

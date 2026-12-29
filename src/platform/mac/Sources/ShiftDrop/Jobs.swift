@@ -56,6 +56,7 @@ struct JobResult {
     var title: String
     var subtitle: String
     var outputs: [URL]
+    var movedFrom: [URL] = []   // Move to folder: where each output was before, so Undo can move it back
 }
 
 final class JobRunner {
@@ -167,14 +168,16 @@ enum FileActions {
             panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true; panel.prompt = "Move here"
             NSApp.activate(ignoringOtherApps: true)
             guard panel.runModal() == .OK, let dir = panel.url else { return JobResult(outcome: .partial, title: "Cancelled", subtitle: "", outputs: []) }
-            var moved: [URL] = [], failed: [String] = []
+            var moved: [URL] = [], from: [URL] = [], failed: [String] = []
             for f in files {
                 let dest = dir.appendingPathComponent(f.lastPathComponent)
                 if FileManager.default.fileExists(atPath: dest.path) { failed.append("\(f.lastPathComponent) already exists there"); continue }
-                do { try FileManager.default.moveItem(at: f, to: dest); moved.append(dest) } catch { failed.append(error.localizedDescription) }
+                do { try FileManager.default.moveItem(at: f, to: dest); moved.append(dest); from.append(f) } catch { failed.append(error.localizedDescription) }
             }
-            return JobRunner.summarize(recipe: Recipe(id: recipe.id, label: recipe.label, detail: "", ring: "", suffix: "moved", icon: nil, steps: []),
-                                       total: files.count, outputs: moved, failures: failed, cancelled: false)
+            var result = JobRunner.summarize(recipe: Recipe(id: recipe.id, label: recipe.label, detail: "", ring: "", suffix: "moved", icon: nil, steps: []),
+                                             total: files.count, outputs: moved, failures: failed, cancelled: false)
+            result.movedFrom = from
+            return result
         default:
             return JobResult(outcome: .failure, title: "Not available yet", subtitle: step.action, outputs: [])
         }
@@ -184,7 +187,10 @@ enum FileActions {
 // MARK: - History and Undo
 
 struct HistoryEntry: Codable {
-    struct Output: Codable { var path: String; var size: Int; var modified: Double }
+    struct Output: Codable {
+        var path: String; var size: Int; var modified: Double
+        var movedFrom: String? = nil   // Move to folder: the original path; Undo moves the file back there
+    }
     var id: String
     var date: Date
     var title: String
@@ -212,11 +218,21 @@ final class HistoryStore {
         if let data = try? e.encode(Array(entries.suffix(200))) { try? data.write(to: url, options: .atomic) }
     }
 
-    func record(title: String, outputs: [URL]) {
+    /// A finished run, when it left something Undo can take back: the files it made (Duplicate's copies too), or the
+    /// files Move to folder moved. The other file actions (Copy, Float, Show in Finder...) hand back the dropped files
+    /// themselves, which Undo must never send to the Trash, so they are not recorded.
+    func record(_ recipe: Recipe, _ result: JobResult) {
+        let action = recipe.steps.first?.action ?? ""
+        guard !action.hasPrefix("file.") || action == "file.duplicate" || action == "file.move" else { return }
+        record(title: "\(recipe.label): \(result.title)", outputs: result.outputs, movedFrom: action == "file.move" ? result.movedFrom : [])
+    }
+
+    func record(title: String, outputs: [URL], movedFrom: [URL] = []) {
         guard !outputs.isEmpty else { return }
-        let outs = outputs.map { u -> HistoryEntry.Output in
+        let outs = outputs.enumerated().map { (i, u) -> HistoryEntry.Output in
             let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-            return .init(path: u.path, size: v?.fileSize ?? 0, modified: v?.contentModificationDate?.timeIntervalSince1970 ?? 0)
+            return .init(path: u.path, size: v?.fileSize ?? 0, modified: v?.contentModificationDate?.timeIntervalSince1970 ?? 0,
+                         movedFrom: i < movedFrom.count ? movedFrom[i].path : nil)
         }
         entries.append(HistoryEntry(id: UUID().uuidString, date: Date(), title: title, outputs: outs, undone: false))
         save()
@@ -225,20 +241,53 @@ final class HistoryStore {
     var lastUndoable: HistoryEntry? { entries.last { !$0.undone } }
 
     /// Sends the outputs to the Trash. Refuses when one was edited since, so Undo never throws away your work.
+    /// A moved file goes back where it was instead, never over something that is there now (as Undo.cpp on Windows).
     func undo(_ id: String) -> String {
         guard let i = entries.firstIndex(where: { $0.id == id }) else { return "Nothing to undo" }
-        var urls: [URL] = []
-        for o in entries[i].outputs {
-            let u = URL(fileURLWithPath: o.path)
-            guard let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { continue }   // already gone
-            if v.fileSize != o.size || abs((v.contentModificationDate?.timeIntervalSince1970 ?? 0) - o.modified) > 1 {
-                return "Not undone: \(u.lastPathComponent) was changed since"
-            }
-            urls.append(u)
+        let fm = FileManager.default
+        let plan = UndoPlan.make(entries[i].outputs, exists: { fm.fileExists(atPath: $0.path) }, info: { u in
+            guard let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return nil }
+            return (size: v.fileSize ?? 0, modified: v.contentModificationDate?.timeIntervalSince1970 ?? 0)
+        })
+        if let refusal = plan.refusal { return refusal }
+        var failures: [String] = []
+        for m in plan.moveBack {   // moveItem refuses an existing destination, so nothing is replaced
+            do { try fm.moveItem(at: m.from, to: m.to) } catch { failures.append("\(m.from.lastPathComponent): \(error.localizedDescription)") }
         }
-        for u in urls { try? FileManager.default.trashItem(at: u, resultingItemURL: nil) }
+        for u in plan.trash {
+            do { try fm.trashItem(at: u, resultingItemURL: nil) } catch { failures.append("\(u.lastPathComponent): \(error.localizedDescription)") }
+        }
+        if let first = failures.first { return "Not undone: \(first)" }   // what did go back is skipped as gone next time
         entries[i].undone = true
         save()
         return "Undone: \(entries[i].title)"
+    }
+}
+
+/// What Undo does with a run's files, decided before any is touched: the files it made go to the Trash (unless one was
+/// changed since: then nothing happens), the files it moved go back where they were (unless something new is there now:
+/// then nothing happens either). Files no longer where the run left them are skipped. Pure: the file system is asked
+/// through `exists` and `info` (size and modification time, nil when the file is gone).
+struct UndoPlan: Equatable {
+    struct Move: Equatable { var from: URL; var to: URL }
+    var trash: [URL] = []
+    var moveBack: [Move] = []
+    var refusal: String?
+
+    static func make(_ outputs: [HistoryEntry.Output], exists: (URL) -> Bool, info: (URL) -> (size: Int, modified: Double)?) -> UndoPlan {
+        var plan = UndoPlan()
+        for o in outputs {
+            let u = URL(fileURLWithPath: o.path)
+            guard let now = info(u) else { continue }   // already gone
+            if let from = o.movedFrom {
+                let back = URL(fileURLWithPath: from)
+                if exists(back) { return UndoPlan(refusal: "Not undone: there is a new \(back.lastPathComponent) where the original was") }
+                plan.moveBack.append(Move(from: u, to: back))
+            } else {
+                if now.size != o.size || abs(now.modified - o.modified) > 1 { return UndoPlan(refusal: "Not undone: \(u.lastPathComponent) was changed since") }
+                plan.trash.append(u)
+            }
+        }
+        return plan
     }
 }

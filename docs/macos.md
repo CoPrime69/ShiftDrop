@@ -77,7 +77,6 @@ To keep the permission across rebuilds, sign with your own local identity: set `
 
 ## Prototype limits
 
-- **Move and Duplicate can't be undone yet.** (The Windows app can.)
 - **Wheel keys** (Tab, arrows, `[` `]`, `` ` ``, 1-9, Esc) are swallowed while the wheel is open only if you also
   allow ShiftDrop under **Accessibility**; without it they work in the wheel but also reach the app in front.
 - **Accent colour** follows the macOS accent colour. To use a preset instead (Tide is the first):
