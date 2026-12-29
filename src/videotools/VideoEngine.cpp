@@ -3,6 +3,7 @@
 #include "Log.h"
 #include "OutputPath.h"
 #include "PathUtil.h"
+#include "RecipeStore.h"
 #include "StagedOutput.h"
 #include "Utf.h"
 #include "videotools/SaveFrame.h"
@@ -45,41 +46,10 @@ namespace sd::videotools
                        { ParamSpec{ "style", ParamType::Enum, 0, 0, { "blur", "solid" }, "blur" } } });
     }
 
-    namespace
-    {
-        // Every video tool as a slice, each opening the editor on its own tab. With the four Compress
-        // presets and Inspect a video's Tools wheel has twelve slices, on two rings.
-        const json& ToolRecipes()
-        {
-            static const json all = json::parse(R"([
-  { "id": "video-trim", "label": "Trim", "description": "Trim Video: keep a part of it, or cut a part out", "ring": "tools", "suffix": "trimmed", "icon": "E78A",
-    "steps": [ { "action": "video.trim" } ] },
-  { "id": "video-crop", "label": "Crop", "description": "Crop Video: exact size, 16:9, 9:16, 1:1, 4:5", "ring": "tools", "suffix": "cropped", "icon": "E7A8",
-    "steps": [ { "action": "video.crop" } ] },
-  { "id": "video-speed", "label": "Speed", "description": "Change Video Speed: 0.25x to 4x, pitch kept or not", "ring": "tools", "suffix": "speed", "icon": "EC49",
-    "steps": [ { "action": "video.speed" } ] },
-  { "id": "video-join", "label": "Join", "description": "Join Videos into one MP4, in the order you choose", "ring": "tools", "suffix": "joined", "icon": "E71B",
-    "steps": [ { "action": "video.join" } ] },
-  { "id": "video-frames", "label": "Frames", "description": "Save Video Frames as PNG, JPG or WebP: marked ones, every Nth, or N a second", "ring": "tools", "suffix": "frames", "icon": "E722",
-    "steps": [ { "action": "video.frames" } ] },
-  { "id": "video-split", "label": "Split", "description": "Split Video at points you pick, into equal parts, or every so long", "ring": "tools", "suffix": "parts", "icon": "E8C6",
-    "steps": [ { "action": "video.split" } ] },
-  { "id": "video-redact", "label": "Redact", "description": "Redact Video: blur or cover areas, each for its own time", "ring": "tools", "suffix": "redacted", "icon": "E72E",
-    "steps": [ { "action": "video.redact" } ] }
-])");
-            return all;
-        }
-    }
-
-    const char* BuiltInRecipes()
-    {
-        static const std::string all = ToolRecipes().dump();
-        return all.c_str();
-    }
-
     json ToolRecipe(EditorTool tool)
     {
-        return FindToolRecipe(ToolRecipes(), ToolAction(tool));
+        // Every video tool's slice is in src/recipes/builtin.json ("module": "mediatools").
+        return IsVideoTool(tool) ? FindToolRecipe(RecipeStore::BuiltInList("mediatools"), ToolAction(tool)) : json();
     }
 
     bool IsBatchAction(const std::string& action) { return action == "video.join"; }

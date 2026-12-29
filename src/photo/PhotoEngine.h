@@ -36,9 +36,8 @@ namespace sd::photo
     // that can't be opened is logged and left out.
     std::map<std::wstring, Picture> LoadInsertedPictures(const Annotations& marks);
 
-    // For tests and the module: the actions and the built-in recipes.
+    // For tests and the module: the actions (the slices are in src/recipes/builtin.json).
     void RegisterActions(ActionRegistry& registry);
-    const char* BuiltInRecipes();
 
     class PhotoEngine final : public canvas::PictureEngine
     {
