@@ -366,12 +366,10 @@ enum PhotoRender {
         for r in redactions {
             let px = CropMath.pixelRect(r.rect, width: w, height: h)
             let area = CGRect(x: px.minX, y: CGFloat(h) - px.maxY, width: px.width, height: px.height)   // Core Graphics counts from the bottom
-            if r.style == .box {
-                ctx.setFillColor(CGColor(gray: 0, alpha: 1))
-                ctx.fill(area)
-                continue
-            }
-            guard let f = CIFilter(name: r.style == .blur ? "CIGaussianBlur" : "CIPixellate") else { continue }
+            // Black first, whatever the style: if a filter fails, the area is still covered.
+            ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+            ctx.fill(area)
+            guard r.style != .box, let f = CIFilter(name: r.style == .blur ? "CIGaussianBlur" : "CIPixellate") else { continue }
             f.setValue(source.cropped(to: area).clampedToExtent(), forKey: kCIInputImageKey)
             if r.style == .blur {
                 f.setValue(Redaction.blurRadius(area.size), forKey: kCIInputRadiusKey)
@@ -380,6 +378,7 @@ enum PhotoRender {
                 f.setValue(CIVector(x: area.minX, y: area.minY), forKey: kCIInputCenterKey)
             }
             guard let out = f.outputImage, let covered = context.createCGImage(out.cropped(to: area), from: area) else { continue }
+            ctx.clear(area)   // nothing of the original may show through a see-through picture's blur
             ctx.draw(covered, in: area)
         }
 

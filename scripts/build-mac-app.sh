@@ -10,7 +10,7 @@ if [ ! -f vendor/libwebp/lib/libwebp.a ] || [ ! -x vendor/ffmpeg/ffmpeg ]; then
   echo "  brew install cmake ninja meson pkgconf && scripts/build-engines-macos.sh" >&2
   exit 1
 fi
-swift build -c release 2>&1 | grep -v "ld: warning" || true
+swift build -c release
 APP=build/ShiftDrop.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"

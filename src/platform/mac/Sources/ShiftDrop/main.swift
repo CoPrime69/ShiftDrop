@@ -4,6 +4,43 @@ import AppKit
 //   run:       open ShiftDrop.app   (see scripts/build-mac-app.sh)
 //   snapshot:  ShiftDrop --snapshot out.png [ring] [hotSlot] [dark|light] [files]
 
+/// What `view` draws, at 2x, as a PNG.
+func writePNG(of view: NSView, to path: String) {
+    let size = view.bounds.size, scale: CGFloat = 2
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
+                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+    rep.size = size
+    view.cacheDisplay(in: view.bounds, to: rep)
+    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    print("wrote \(path)")
+}
+
+/// Opens a real window (Settings, History, or the editor a recipe opens for `files`) and writes what it shows.
+/// Video frames are drawn by the window server, so a player's picture stays empty.
+func writeWindowSnapshot(path: String, what: String, files: [URL]) -> Bool {
+    _ = NSApplication.shared
+    let history = HistoryWindowController(history: HistoryStore())
+    switch what {
+    case "settings": SettingsWindowController.shared.show()
+    case "history": history.show()
+    default:
+        guard let recipe = WheelContents.recipes.first(where: { $0.id == what }), let first = recipe.steps.first else { return false }
+        if Editors.wantsInput(recipe) { Editors.open(recipe, files: files) { _, _ in } } else { Actions.editor(for: first.action)?(recipe, files) { _ in } }
+    }
+    let end = Date(timeIntervalSinceNow: 10)
+    var seen: Date?
+    while Date() < end {
+        RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }), let view = window.contentView else { continue }
+        if seen == nil { seen = Date() }
+        guard Date().timeIntervalSince(seen!) > 1.5 else { continue }   // thumbnails and layout settle
+        writePNG(of: view, to: path)
+        return true
+    }
+    print("no window opened for \(what)")
+    return false
+}
+
 func writeSnapshot(path: String, ring: Int, hot: Int, dark: Bool, files: Int) {
     _ = NSApplication.shared
     let side = WheelMetrics.windowSide(for: 1.15)
@@ -14,13 +51,7 @@ func writeSnapshot(path: String, ring: Int, hot: Int, dark: Bool, files: Int) {
     let realRings = WheelContents.rings(for: fileURLs)
     if !realRings.isEmpty { view.rings = realRings }
     view.snapshotState(ring: ring, hotSlot: hot, dark: dark, filesCount: files)
-    let scale: CGFloat = 2
-    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(side * scale), pixelsHigh: Int(side * scale), bitsPerSample: 8,
-                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
-    rep.size = NSSize(width: side, height: side)
-    view.cacheDisplay(in: view.bounds, to: rep)
-    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-    print("wrote \(path)")
+    writePNG(of: view, to: path)
 }
 
 func writeIslandSnapshot(path: String, kind: String, dark: Bool) {
@@ -32,13 +63,7 @@ func writeIslandSnapshot(path: String, kind: String, dark: Bool) {
     let view = IslandView(frame: back.bounds)
     back.addSubview(view)
     view.debugShow(kind)
-    let scale: CGFloat = 2
-    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
-                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
-    rep.size = size
-    back.cacheDisplay(in: back.bounds, to: rep)
-    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-    print("wrote \(path)")
+    writePNG(of: back, to: path)
 }
 
 func writeCardSnapshot(path: String, recipeId: String, file: String, dark: Bool) {
@@ -65,13 +90,7 @@ func writeCardSnapshot(path: String, recipeId: String, file: String, dark: Bool)
     card.prediction = prediction
     let size = card.windowSize
     card.frame = NSRect(origin: .zero, size: size)
-    let scale: CGFloat = 2
-    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
-                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
-    rep.size = size
-    card.cacheDisplay(in: card.bounds, to: rep)
-    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-    print("wrote \(path)")
+    writePNG(of: card, to: path)
 }
 
 func writeShelfSnapshot(path: String, dark: Bool, hoverBtn: String? = nil) {
@@ -84,16 +103,14 @@ func writeShelfSnapshot(path: String, dark: Bool, hoverBtn: String? = nil) {
         view.hoveredButton = btn
     }
     let size = view.frame.size
-    let scale: CGFloat = 2
-    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale), bitsPerSample: 8,
-                                     samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
-    rep.size = size
-    view.cacheDisplay(in: view.bounds, to: rep)
-    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-    print("wrote \(path)")
+    writePNG(of: view, to: path)
 }
 
 let args = CommandLine.arguments
+// ShiftDrop --snapshot-window out.png <settings|history|recipe-id> [file]...
+if let i = args.firstIndex(of: "--snapshot-window"), i + 2 < args.count {
+    exit(writeWindowSnapshot(path: args[i + 1], what: args[i + 2], files: args[(i + 3)...].map { URL(fileURLWithPath: $0) }) ? 0 : 1)
+}
 if let i = args.firstIndex(of: "--snapshot-shelf"), i + 1 < args.count {
     let dark = (args.count > i + 2 ? args[i + 2] : "dark") != "light"
     let hover = (args.count > i + 3 && !args[i + 3].isEmpty) ? args[i + 3] : nil

@@ -30,3 +30,50 @@ jobs:
       - name: swift test
         working-directory: src/platform/mac
         run: swift test
+
+  # The whole app with its engines, as a zip to try on a Mac. Only when started by hand (Actions > macOS > Run
+  # workflow): the first ffmpeg build takes about 10 minutes.
+  app:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: engines
+        with:
+          path: src/platform/mac/vendor
+          key: mac-engines-${{ hashFiles('scripts/build-*-macos.sh', 'scripts/ffmpeg-components.txt') }}
+      - name: Build the engines
+        if: steps.engines.outputs.cache-hit != 'true'
+        run: |
+          brew install cmake ninja meson pkgconf
+          scripts/build-engines-macos.sh
+      - name: Tests, with the real ffmpeg
+        working-directory: src/platform/mac
+        run: SHIFTDROP_FFMPEG="$PWD/vendor/ffmpeg/ffmpeg" swift test
+      - name: Build ShiftDrop.app
+        run: |
+          scripts/build-mac-app.sh
+          codesign --verify --deep --strict src/platform/mac/build/ShiftDrop.app
+      - name: Start it and open its windows
+        run: |
+          app=src/platform/mac/build/ShiftDrop.app/Contents/MacOS/ShiftDrop
+          out=$RUNNER_TEMP/windows; mkdir -p "$out"
+          "$app" --snapshot "$out/wheel.png"
+          printf '# Hello\n\nSome text on a page.\n' > "$out/page.md"
+          "$app" --run docs-to-pdf "$out/page.md"
+          for w in settings history; do "$app" --snapshot-window "$out/$w.png" "$w"; done
+          "$app" --snapshot-window "$out/photo.png" edit-photos "$out/wheel.png"
+          for w in pdf-organize pdf-edit; do "$app" --snapshot-window "$out/$w.png" "$w" "$out/page (converted).pdf"; done
+          "$app" & pid=$!; sleep 6; kill -0 $pid; kill $pid
+      - run: ditto -c -k --keepParent src/platform/mac/build/ShiftDrop.app ShiftDrop-mac.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ShiftDrop-mac
+          path: ShiftDrop-mac.zip
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows
+          path: ${{ runner.temp }}/windows
