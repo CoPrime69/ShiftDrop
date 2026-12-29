@@ -120,7 +120,7 @@ enum MediaJob {
     /// renamed to the first free "name (suffix).ext" (a rename never replaces an existing file).
     static func run(_ recipe: Recipe, source: URL, progress: @escaping (Double) -> Void, isCancelled: @escaping () -> Bool) throws -> URL {
         let engine = FfmpegEngine.shared
-        guard engine.path != nil else { throw PipelineError("FFmpeg is missing from the app (run scripts/build-engines.sh, then build_app.sh)") }
+        guard engine.path != nil else { throw PipelineError("FFmpeg is missing from the app (run scripts/build-engines-macos.sh, then scripts/build-mac-app.sh)") }
         guard let step = recipe.steps.first else { throw PipelineError("Empty recipe") }
         let info = engine.probe(source)
         if isCancelled() { throw CancelledError() }

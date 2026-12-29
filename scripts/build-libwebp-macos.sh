@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
 # Builds libwebp as a static library for Apple Silicon, so the Mac app links it from
-# shiftdrop-macos/app/vendor/libwebp instead of from Homebrew. libwebp is BSD-licensed.
+# src/platform/mac/vendor/libwebp instead of from Homebrew. libwebp is BSD-licensed.
 #
 #   brew install cmake ninja            (once)
-#   shiftdrop-macos/scripts/build-libwebp-macos.sh [work dir] [output dir]
-#   (defaults: shiftdrop-macos/build/engines-work, shiftdrop-macos/app/vendor/libwebp)
+#   scripts/build-libwebp-macos.sh [work dir] [output dir]
+#   (defaults: build/engines-work, src/platform/mac/vendor/libwebp)
 #
 # The source is pinned: a git tag and the commit it must resolve to. A moved tag stops the build.
 # Works with the bash 3.2 that macOS ships.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
-work=$(mkdir -p "${1:-$root/build/engines-work}" && cd "${1:-$root/build/engines-work}" && pwd)
-out=$(mkdir -p "${2:-$root/app/vendor/libwebp}" && cd "${2:-$root/app/vendor/libwebp}" && pwd)
+repo=$(cd "$here/.." && pwd)
+mac=$repo/src/platform/mac
+work=$(mkdir -p "${1:-$repo/build/engines-work}" && cd "${1:-$repo/build/engines-work}" && pwd)
+out=$(mkdir -p "${2:-$mac/vendor/libwebp}" && cd "${2:-$mac/vendor/libwebp}" && pwd)
 
-# Keep in step with MIN_MACOS in build-ffmpeg-macos.sh and platforms in app/Package.swift.
+# Keep in step with MIN_MACOS in build-ffmpeg-macos.sh and platforms in src/platform/mac/Package.swift.
 MIN_MACOS=13.4
 NAME=libwebp URL=https://github.com/webmproject/libwebp TAG=v1.6.0 COMMIT=4fa21912338357f89e4fd51cf2368325b59e9bd9
 
@@ -49,7 +50,7 @@ cmake --install "$work/libwebp-build" >/dev/null
 cp "$src/COPYING" "$out/LICENSE-libwebp.txt"
 cat >"$out/SOURCE-libwebp.txt" <<EOF
 libwebp $TAG, built from unmodified source: $URL (commit $COMMIT).
-Licence: BSD 3-clause (LICENSE-libwebp.txt). Built by shiftdrop-macos/scripts/build-libwebp-macos.sh.
+Licence: BSD 3-clause (LICENSE-libwebp.txt). Built by scripts/build-libwebp-macos.sh.
 EOF
 
 for f in lib/libwebp.a lib/libsharpyuv.a include/webp/encode.h; do

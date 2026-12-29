@@ -20,16 +20,16 @@ finished app needs no Homebrew: ffmpeg and libwebp are inside it.
 
 ```sh
 brew install cmake ninja meson pkgconf   # once: tools that compile the engines, never part of the app
-shiftdrop-macos/scripts/build-engines.sh  # once (about 10 minutes): static libwebp and an LGPL ffmpeg
-shiftdrop-macos/app/build_app.sh          # builds app/build/ShiftDrop.app
-open shiftdrop-macos/app/build/ShiftDrop.app
+scripts/build-engines-macos.sh   # once (about 10 minutes): static libwebp and an LGPL ffmpeg
+scripts/build-mac-app.sh         # builds src/platform/mac/build/ShiftDrop.app
+open src/platform/mac/build/ShiftDrop.app
 ```
 
-The engines go to `app/vendor/`, which git ignores, so a fresh clone must run `build-engines.sh` once.
-After that, only `build_app.sh` is needed for rebuilds.
+The engines go to `src/platform/mac/vendor/`, which git ignores, so a fresh clone must run
+`build-engines-macos.sh` once. After that, only `build-mac-app.sh` is needed for rebuilds.
 
-`build-engines.sh` builds both engines from pinned sources (a git tag and its commit, or a tarball and
-its SHA-256) into `app/vendor/`, which git ignores:
+`build-engines-macos.sh` builds both engines from pinned sources (a git tag and its commit, or a tarball
+and its SHA-256) into `src/platform/mac/vendor/`:
 
 - **libwebp** (BSD), linked statically into the app. ImageIO can't write WebP.
 - **ffmpeg** (LGPL only, no x264 or x265), copied into the app at `Contents/Resources/engines/ffmpeg`.
@@ -44,20 +44,20 @@ as the LGPL asks.
 ## Test
 
 ```sh
-shiftdrop-macos/scripts/build-libwebp-macos.sh   # once: the package links libwebp (ffmpeg is not needed)
-cd shiftdrop-macos/app && swift test             # needs Xcode (XCTest)
+scripts/build-libwebp-macos.sh        # once: the package links libwebp (ffmpeg is not needed)
+cd src/platform/mac && swift test     # needs Xcode (XCTest)
 ```
 
 The tests cover the pure parts: ffmpeg log parsing (`Media.parseInfo`, `parseProgress`), `planSizeFit`,
 subtitles, CSV/TSV and output file names. `.github/workflows/macos.yml` runs `swift build` and `swift test`
-on macOS for changes under `shiftdrop-macos/`.
+on macOS for changes to the Mac code, its scripts or the shared recipes.
 
 ## Share it (no Apple Developer account)
 
 The app is signed ad hoc, not with a Developer ID, and it is not notarized. That is fine for you and a
 few people you trust; macOS will warn the first time it opens. It is not suitable for public download.
 
-1. Zip it: `ditto -c -k --keepParent shiftdrop-macos/app/build/ShiftDrop.app ShiftDrop.zip`, and send the zip.
+1. Zip it: `ditto -c -k --keepParent src/platform/mac/build/ShiftDrop.app ShiftDrop.zip`, and send the zip.
 2. The other person needs an **Apple Silicon Mac on macOS 13.4 or later**. Nothing else to install.
 3. They unzip it and open `ShiftDrop.app`. macOS blocks it the first time. They open
    **System Settings > Privacy & Security**, scroll down and click **Open Anyway**. (On recent macOS
@@ -70,7 +70,7 @@ A notarized `.dmg` for the public needs the Apple Developer Program. That is a l
 ## First run
 
 macOS asks for **Input Monitoring** (System Settings > Privacy & Security) so the app can see the
-Shift key during a drag. By default `build_app.sh` signs ad hoc, so you grant it again after each build.
+Shift key during a drag. By default `build-mac-app.sh` signs ad hoc, so you grant it again after each build.
 To keep the permission across rebuilds, sign with your own local identity: set `SHIFTDROP_SIGN_KEYCHAIN`
 (path to a keychain holding a "ShiftDrop Dev" code-signing certificate) and
 `SHIFTDROP_SIGN_KEYCHAIN_PASSWORD` before running it.
@@ -86,6 +86,10 @@ To keep the permission across rebuilds, sign with your own local identity: set `
 
 ## Layout
 
-- `recipes/builtin.json` the built-in wheel slices (one data file; `build_app.sh` copies it into the app)
-- `app/` the Swift package (`Sources/ShiftDrop`), `build_app.sh`, and `vendor/` (built engines, ignored)
-- `scripts/` `build-engines.sh`, `build-libwebp-macos.sh`, `build-ffmpeg-macos.sh`
+The Mac app follows the repository's layout: platform code under `src/platform/<os>/`, scripts in `scripts/`.
+
+- `src/platform/mac/` the Swift package (`Package.swift`, `Sources/ShiftDrop`, `Tests/ShiftDropTests`), and
+  `vendor/` (built engines, ignored)
+- `src/recipes/builtin.json` the built-in wheel slices (one data file; `build-mac-app.sh` copies it into the app)
+- `scripts/build-mac-app.sh`, `scripts/build-engines-macos.sh`, `scripts/build-libwebp-macos.sh`,
+  `scripts/build-ffmpeg-macos.sh`

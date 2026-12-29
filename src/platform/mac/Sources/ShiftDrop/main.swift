@@ -1,7 +1,7 @@
 import AppKit
 
 // ShiftDrop: the Mac gesture + wheel prototype (milestone 2).
-//   run:       open ShiftDrop.app   (see build_app.sh)
+//   run:       open ShiftDrop.app   (see scripts/build-mac-app.sh)
 //   snapshot:  ShiftDrop --snapshot out.png [ring] [hotSlot] [dark|light] [files]
 
 func writeSnapshot(path: String, ring: Int, hot: Int, dark: Bool, files: Int) {

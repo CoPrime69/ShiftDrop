@@ -8,8 +8,8 @@
 # same component list (scripts/ffmpeg-components.txt), minus the Windows-only GPU encoders.
 #
 #   brew install cmake ninja meson pkgconf      (once)
-#   shiftdrop-macos/scripts/build-ffmpeg-macos.sh [work dir] [output dir]
-#   (defaults: shiftdrop-macos/build/engines-work, shiftdrop-macos/app/vendor/ffmpeg)
+#   scripts/build-ffmpeg-macos.sh [work dir] [output dir]
+#   (defaults: build/engines-work, src/platform/mac/vendor/ffmpeg)
 #
 # Every source is pinned: a git tag and the commit it must resolve to, or a tarball and its SHA-256.
 # A moved tag or a changed download stops the build. The output folder gets ffmpeg,
@@ -20,17 +20,17 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(cd "$here/.." && pwd)
-repo=$(cd "$root/.." && pwd)
-work=$(mkdir -p "${1:-$root/build/engines-work}" && cd "${1:-$root/build/engines-work}" && pwd)
-out=$(mkdir -p "${2:-$root/app/vendor/ffmpeg}" && cd "${2:-$root/app/vendor/ffmpeg}" && pwd)
+repo=$(cd "$here/.." && pwd)
+mac=$repo/src/platform/mac
+work=$(mkdir -p "${1:-$repo/build/engines-work}" && cd "${1:-$repo/build/engines-work}" && pwd)
+out=$(mkdir -p "${2:-$mac/vendor/ffmpeg}" && cd "${2:-$mac/vendor/ffmpeg}" && pwd)
 shared_components=$repo/scripts/ffmpeg-components.txt
 components=$work/components-macos.txt
 src=$work/src
 prefix=$work/prefix
 jobs=$(sysctl -n hw.ncpu)
 
-# Keep in step with MIN_MACOS in build-libwebp-macos.sh and platforms in app/Package.swift.
+# Keep in step with MIN_MACOS in build-libwebp-macos.sh and platforms in src/platform/mac/Package.swift.
 MIN_MACOS=13.4
 
 # name | git repository | tag | commit the tag must point at | licence file(s) in the tree
@@ -339,7 +339,7 @@ write_notices() {
     echo "General Public License version 2.1 or later (FFMPEG-LICENSE.txt). It contains no GPL or"
     echo "non-free parts. The libraries linked into it are listed below with their licences."
     echo
-    echo "Build script: shiftdrop-macos/scripts/build-ffmpeg-macos.sh and scripts/ffmpeg-components.txt in"
+    echo "Build script: scripts/build-ffmpeg-macos.sh and scripts/ffmpeg-components.txt in"
     echo "https://github.com/CoPrime69/ShiftDrop (this version's source code)."
     echo "Complete corresponding source: ffmpeg-sources.tar.xz (next to this file), or each project at the"
     echo "exact commit below."

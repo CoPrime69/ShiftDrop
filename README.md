@@ -201,6 +201,7 @@ the presets, the tests and the installer.
 ## Documentation
 
 - [docs/BUILDING.md](docs/BUILDING.md): build, test and package from a fresh clone
+- [docs/macos.md](docs/macos.md): the Mac app (early): build, test and share it
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works inside, from the mouse hook to undo
 - [docs/recipes.md](docs/recipes.md): writing your own slices
 - [docs/TESTING.md](docs/TESTING.md): the manual test checklist

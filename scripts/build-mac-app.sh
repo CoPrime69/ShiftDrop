@@ -1,11 +1,13 @@
 #!/bin/zsh
 # Builds ShiftDrop.app (a menu-bar app) so macOS can attach the Input Monitoring permission to it.
 set -euo pipefail
-cd "$(dirname "$0")"
-# The engines (a static libwebp and ShiftDrop's own LGPL ffmpeg) are built once by scripts/build-engines.sh.
+# Run from anywhere: works in the Swift package, src/platform/mac.
+repo=$(cd "$(dirname "$0")/.." && pwd)
+cd "$repo/src/platform/mac"
+# The engines (a static libwebp and ShiftDrop's own LGPL ffmpeg) are built once by scripts/build-engines-macos.sh.
 if [ ! -f vendor/libwebp/lib/libwebp.a ] || [ ! -x vendor/ffmpeg/ffmpeg ]; then
   echo "vendor/libwebp or vendor/ffmpeg is missing. Build them once with:" >&2
-  echo "  brew install cmake ninja meson pkgconf && ../scripts/build-engines.sh" >&2
+  echo "  brew install cmake ninja meson pkgconf && scripts/build-engines-macos.sh" >&2
   exit 1
 fi
 swift build -c release 2>&1 | grep -v "ld: warning" || true
@@ -17,7 +19,7 @@ cp .build/release/ShiftDrop "$APP/Contents/MacOS/"
 mkdir -p "$APP/Contents/Resources/engines" "$APP/Contents/Resources/licenses"
 cp vendor/ffmpeg/ffmpeg "$APP/Contents/Resources/engines/"
 cp vendor/ffmpeg/FFMPEG-LICENSE.txt vendor/ffmpeg/FFMPEG-SOURCE.txt vendor/ffmpeg/ffmpeg-sources.tar.xz "$APP/Contents/Resources/licenses/"
-mkdir -p "$APP/Contents/Resources/recipes" && cp ../recipes/builtin.json "$APP/Contents/Resources/recipes/"
+mkdir -p "$APP/Contents/Resources/recipes" && cp "$repo/src/recipes/builtin.json" "$APP/Contents/Resources/recipes/"
 cp vendor/libwebp/LICENSE-libwebp.txt vendor/libwebp/SOURCE-libwebp.txt "$APP/Contents/Resources/licenses/"
 cat > "$APP/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>

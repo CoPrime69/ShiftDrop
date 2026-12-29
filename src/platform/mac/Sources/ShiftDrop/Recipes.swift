@@ -21,8 +21,8 @@ struct Recipe {
 }
 
 enum RecipeStore {
-    /// The built-in slices: shiftdrop-macos/recipes/builtin.json, the one data file (copied into the app's
-    /// Resources by build_app.sh). Same recipe format as the Windows app, docs/recipes.md.
+    /// The built-in slices: src/recipes/builtin.json, the one data file (copied into the app's
+    /// Resources by scripts/build-mac-app.sh). Same recipe format as the Windows app, docs/recipes.md.
     static let all: [Recipe] = {
         guard let url = builtInURL(), let text = try? String(contentsOf: url, encoding: .utf8) else {
             assertionFailure("builtin.json is missing")
@@ -34,9 +34,9 @@ enum RecipeStore {
     private static func builtInURL() -> URL? {
         if let bundled = Bundle.main.url(forResource: "builtin", withExtension: "json", subdirectory: "recipes") { return bundled }
         #if DEBUG
-        // swift run / swift test: straight from the source tree (this file is app/Sources/ShiftDrop/).
+        // swift run / swift test: straight from the source tree (this file is src/platform/mac/Sources/ShiftDrop/).
         return URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("recipes/builtin.json")
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("recipes/builtin.json")
         #else
         return nil
         #endif

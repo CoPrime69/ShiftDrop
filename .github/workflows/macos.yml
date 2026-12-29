@@ -1,13 +1,13 @@
 name: macOS
 
-# Builds and tests the Mac prototype (shiftdrop-macos). A separate workflow from ci.yml, and only for
-# changes under shiftdrop-macos/, so the Windows build and its checks are untouched.
+# Builds and tests the Mac app (src/platform/mac). A separate workflow from ci.yml, and only for
+# changes to the Mac code, its scripts or the shared recipes, so the Windows build and its checks are untouched.
 on:
   pull_request:
-    paths: ['shiftdrop-macos/**', '.github/workflows/macos.yml']
+    paths: ['src/platform/mac/**', 'src/recipes/**', 'scripts/*macos*', 'scripts/build-mac-app.sh', '.github/workflows/macos.yml']
   push:
     branches: [main]
-    paths: ['shiftdrop-macos/**', '.github/workflows/macos.yml']
+    paths: ['src/platform/mac/**', 'src/recipes/**', 'scripts/*macos*', 'scripts/build-mac-app.sh', '.github/workflows/macos.yml']
   workflow_dispatch:
 
 permissions:
@@ -23,10 +23,10 @@ jobs:
       - name: Build libwebp
         run: |
           brew install cmake ninja
-          shiftdrop-macos/scripts/build-libwebp-macos.sh
+          scripts/build-libwebp-macos.sh
       - name: swift build
-        working-directory: shiftdrop-macos/app
+        working-directory: src/platform/mac
         run: swift build
       - name: swift test
-        working-directory: shiftdrop-macos/app
+        working-directory: src/platform/mac
         run: swift test
