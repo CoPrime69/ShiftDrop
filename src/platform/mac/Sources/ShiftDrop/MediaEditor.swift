@@ -75,9 +75,11 @@ final class MediaEditor: NSObject {
         playButton.bezelStyle = .rounded
         timeLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         let spacer = NSView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        for v in [playButton, timeLabel, setStart, setEnd] as [NSView] { v.setContentHuggingPriority(.defaultHigh, for: .horizontal) }
         let transport = NSStackView(views: [playButton, timeLabel, spacer, setStart, setEnd])
         transport.orientation = .horizontal
+        transport.distribution = .fill
         transport.spacing = 8
         for v in [playerView, transport, timeline] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false

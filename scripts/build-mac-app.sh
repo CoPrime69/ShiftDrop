@@ -21,7 +21,8 @@ cp vendor/ffmpeg/ffmpeg "$APP/Contents/Resources/engines/"
 cp vendor/ffmpeg/FFMPEG-LICENSE.txt vendor/ffmpeg/FFMPEG-SOURCE.txt vendor/ffmpeg/ffmpeg-sources.tar.xz "$APP/Contents/Resources/licenses/"
 mkdir -p "$APP/Contents/Resources/recipes" && cp "$repo/src/recipes/builtin.json" "$APP/Contents/Resources/recipes/"
 cp vendor/libwebp/LICENSE-libwebp.txt vendor/libwebp/SOURCE-libwebp.txt "$APP/Contents/Resources/licenses/"
-cat > "$APP/Contents/Info.plist" <<'EOF'
+version=$(tr -d '[:space:]' < "$repo/VERSION")
+cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -29,8 +30,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>ShiftDrop</string>
   <key>CFBundleExecutable</key><string>ShiftDrop</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>0.0.1</string>
-  <key>CFBundleShortVersionString</key><string>0.0.1</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>LSMinimumSystemVersion</key><string>13.4</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>

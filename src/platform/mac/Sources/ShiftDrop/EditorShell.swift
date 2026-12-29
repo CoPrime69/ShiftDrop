@@ -152,7 +152,8 @@ final class EditorShell: NSObject, NSWindowDelegate {
         tools.orientation = .horizontal
         tools.spacing = 6
         tools.edgeInsets = NSEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
-        tools.setHuggingPriority(.defaultLow, for: .horizontal)   // the row spans the window; the tools keep their size
+        tools.distribution = .gravityAreas
+        tools.setHuggingPriority(.init(1), for: .horizontal)   // the row spans the window; the tools keep their size
 
         let topLine = NSBox(), bottomLine = NSBox()
         topLine.boxType = .separator
@@ -172,7 +173,9 @@ final class EditorShell: NSObject, NSWindowDelegate {
         let bottom = NSStackView()
         bottom.orientation = .horizontal
         bottom.spacing = 8
-        bottom.setHuggingPriority(.defaultLow, for: .horizontal)
+        bottom.distribution = .gravityAreas
+        bottom.setHuggingPriority(.init(1), for: .horizontal)
+        for b in [cancelButton, saveButton] { b.setContentHuggingPriority(.defaultHigh, for: .horizontal) }
         bottom.addView(statusLabel, in: .leading)
         bottom.addView(cancelButton, in: .trailing)
         bottom.addView(saveButton, in: .trailing)
@@ -216,6 +219,7 @@ final class EditorShell: NSObject, NSWindowDelegate {
             b = NSButton(title: title, target: target, action: #selector(ClosureTarget.fire(_:)))
         }
         b.toolTip = tip ?? title
+        b.setContentHuggingPriority(.defaultHigh, for: .horizontal)
         if !key.isEmpty {
             b.keyEquivalent = key
             b.keyEquivalentModifierMask = modifiers
@@ -263,7 +267,10 @@ final class EditorShell: NSObject, NSWindowDelegate {
 
     private var atRight = false
 
-    func addControl(_ view: NSView) { tools.addView(view, in: atRight ? .trailing : .leading) }
+    func addControl(_ view: NSView) {
+        view.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+        tools.addView(view, in: atRight ? .trailing : .leading)
+    }
 
     /// The tools added after this sit at the right end of the row.
     func addFlexibleSpace() { atRight = true }

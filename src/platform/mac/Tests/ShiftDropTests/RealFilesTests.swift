@@ -144,6 +144,16 @@ final class RealPdfTests: XCTestCase {
         XCTAssertGreaterThan(dark, 50, "the filled value is missing from the flattened page")
     }
 
+    func testAShortDocumentStartsAtTheTopOfItsPage() throws {
+        let md = dir.appendingPathComponent("short.md")
+        try "# Hello\n\nOne line.\n".write(to: md, atomically: true, encoding: .utf8)
+        let sources = PageSources()
+        try sources.add(md)
+        let p = try XCTUnwrap(sources.page(PageRef(file: 0, page: 0)))
+        let ink = Pixels(try XCTUnwrap(Pdf.rasterize(p, edits: PageEdits()))).darkBox()
+        XCTAssertLessThan(ink.maxY / PageRedaction.scale(for: Pdf.baseSize(p)), 160)
+    }
+
     func testPagesFromTwoFilesAreWrittenInOrder() throws {
         let a = try page(["First"]), b = try page(["Second"])
         let sources = PageSources()

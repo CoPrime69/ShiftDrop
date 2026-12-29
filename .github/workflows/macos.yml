@@ -68,9 +68,12 @@ jobs:
           "$app" --snapshot "$out/wheel.png"
           printf '# Hello\n\nSome text on a page.\n' > "$out/page.md"
           "$app" --run docs-to-pdf "$out/page.md"
-          for w in settings history; do "$app" --snapshot-window "$out/$w.png" "$w"; done
+          for w in settings settings-appearance settings-wheel settings-output history; do "$app" --snapshot-window "$out/$w.png" "$w"; done
           "$app" --snapshot-window "$out/photo.png" edit-photos "$out/wheel.png"
           for w in pdf-organize pdf-edit; do "$app" --snapshot-window "$out/$w.png" "$w" "$out/page (converted).pdf"; done
+          for w in Redact Annotate Fill; do "$app" --snapshot-window "$out/page-$w.png" "pdf-edit:$w" "$out/page (converted).pdf"; done
+          "$app" --snapshot-window "$out/sound.png" audio-trim /System/Library/Sounds/Glass.aiff
+          "$app" --snapshot-window "$out/merge.png" pdf-merge "$out/page (converted).pdf" "$out/page (converted).pdf"
           "$app" & pid=$!; sleep 6; kill -0 $pid; kill $pid
       - name: TEMPORARY window pictures in the log
         if: always()

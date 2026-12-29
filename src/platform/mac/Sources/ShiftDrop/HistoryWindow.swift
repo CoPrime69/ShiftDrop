@@ -246,8 +246,10 @@ final class HistoryWindowController: NSObject, NSTableViewDataSource, NSTableVie
         }
         let close = NSButton(title: "Close", target: w, action: #selector(NSWindow.performClose(_:)))
         close.keyEquivalent = "\u{1b}"
+        for b in [undoButton, openButton, showButton, close] { b.setContentHuggingPriority(.defaultHigh, for: .horizontal) }
         let bottom = NSStackView(views: [status, undoButton, openButton, showButton, close])
         bottom.orientation = .horizontal
+        bottom.distribution = .fill   // the status line takes the room, the buttons sit at the right
         bottom.spacing = 8
 
         guard let content = w.contentView else { return }

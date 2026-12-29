@@ -154,9 +154,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var actions: [ControlAction] = []
     private var syncs: [() -> Void] = []
 
-    func show() {
+    func show(_ wanted: SettingsPage? = nil) {
         if window == nil { build() }
-        select(page)
+        select(wanted ?? page)
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
@@ -297,7 +297,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         texts.orientation = .vertical
         texts.alignment = .leading
         texts.spacing = 2
-        texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        texts.setHuggingPriority(.init(1), for: .horizontal)   // the text takes the room, the control sits at the right
         var headerViews: [NSView] = []
         if let icon, let image = NSImage(systemSymbolName: icon, accessibilityDescription: nil) {
             let iv = NSImageView(image: image)
@@ -314,6 +314,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let header = NSStackView(views: headerViews)
         header.orientation = .horizontal
         header.alignment = .centerY
+        header.distribution = .fill
         header.spacing = 14
         let body = NSStackView(views: [header as NSView] + below)
         body.orientation = .vertical

@@ -15,16 +15,20 @@ func writePNG(of view: NSView, to path: String) {
     print("wrote \(path)")
 }
 
-/// Opens a real window (Settings, History, or the editor a recipe opens for `files`) and writes what it shows.
+/// Opens a real window (Settings, a page of it as "settings-wheel", History, or the editor a recipe opens for
+/// `files`; "pdf-edit:Redact" goes on to that item of its Edit page menu) and writes what it shows.
 /// Video frames are drawn by the window server, so a player's picture stays empty.
 func writeWindowSnapshot(path: String, what: String, files: [URL]) -> Bool {
     _ = NSApplication.shared
     let history = HistoryWindowController(history: HistoryStore())
+    var parts = what.components(separatedBy: ":")
+    func menu(in view: NSView) -> NSPopUpButton? { (view as? NSPopUpButton) ?? view.subviews.lazy.compactMap { menu(in: $0) }.first }
     switch what {
-    case "settings": SettingsWindowController.shared.show()
+    case let page where page.hasPrefix("settings"):
+        SettingsWindowController.shared.show(SettingsPage.allCases.first { page.hasSuffix($0.title.lowercased()) })
     case "history": history.show()
     default:
-        guard let recipe = WheelContents.recipes.first(where: { $0.id == what }), let first = recipe.steps.first else { return false }
+        guard let recipe = WheelContents.recipes.first(where: { $0.id == parts[0] }), let first = recipe.steps.first else { return false }
         if Editors.wantsInput(recipe) { Editors.open(recipe, files: files) { _, _ in } } else { Actions.editor(for: first.action)?(recipe, files) { _ in } }
     }
     let end = Date(timeIntervalSinceNow: 10)
@@ -34,7 +38,13 @@ func writeWindowSnapshot(path: String, what: String, files: [URL]) -> Bool {
         guard let window = NSApp.windows.first(where: { $0.isVisible && $0.styleMask.contains(.titled) }), let view = window.contentView else { continue }
         if seen == nil { seen = Date() }
         guard Date().timeIntervalSince(seen!) > 1.5 else { continue }   // thumbnails and layout settle
-        writePNG(of: view, to: path)
+        if parts.count > 1, let popup = menu(in: view), let i = popup.itemTitles.firstIndex(where: { $0.hasPrefix(parts[1]) }) {
+            popup.menu?.performActionForItem(at: i)
+            parts.removeLast()
+            seen = nil
+            continue
+        }
+        writePNG(of: window.attachedSheet?.contentView ?? view, to: path)
         return true
     }
     print("no window opened for \(what)")

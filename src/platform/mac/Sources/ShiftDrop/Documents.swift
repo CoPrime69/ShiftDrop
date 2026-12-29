@@ -258,6 +258,7 @@ enum Documents {
             let info = NSPrintInfo()
             info.paperSize = paper
             info.topMargin = margin; info.bottomMargin = margin; info.leftMargin = margin; info.rightMargin = margin
+            info.isVerticallyCentered = false; info.isHorizontallyCentered = false   // a short document starts at the top
             info.jobDisposition = .save
             info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
             let width = paper.width - 2 * margin
