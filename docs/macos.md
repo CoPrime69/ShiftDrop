@@ -10,6 +10,29 @@ not a release: it is signed ad hoc, not notarized, and has no installer or updat
 - Images: convert (PNG, JPG, WebP, AVIF, HEIC, TIFF, BMP), rotate, flip, resize, compress, under 1 MB.
 - Video and audio (ffmpeg): convert, compress by percent or to a size target.
 - PDF (pages to images, text, merge, compress), documents, subtitles (SRT, VTT, TXT), CSV/TSV, archives.
+- **PDF editors** (PDFKit and Core Graphics, as on Windows; nothing is ever saved over the dropped file):
+  - **Pages** (Tools): a grid of page thumbnails for each PDF. Drag to reorder (⌥ + arrows move too), Rotate
+    left/right (R, ⇧R), Duplicate (⌘D), Delete, Add files… (the pages of another PDF), Undo/Redo (⌘Z, ⇧⌘Z),
+    right-click for the same. Save writes `name (organized).pdf`.
+  - **Edit** (Tools), for PDFs and for any document the Mac reads (DOCX, DOC, RTF, ODT, HTML, Markdown, text),
+    which is laid out as pages first, the way Convert makes its PDF: the same page grid plus **Edit page**
+    (right-click, double-click or the tool row) on the selected pages, with Previous/Next:
+    - **Redact…**: drag boxes over what to hide, **Find text to cover** (every match on those pages) and
+      **Personal info** (email addresses, phone numbers, card numbers, IBANs, with Windows' rules). A redacted
+      page is saved as a picture at 200 dpi with the covers burnt into its pixels, so the text under a cover is
+      gone from the file, not hidden behind a box (Windows does the same).
+    - **Annotate…**: Text (32 pt by default, 8–96 pt), Highlighter, Pen, Box, Circle, Arrow, six colours; Select
+      moves a mark, double-click edits text, Delete removes. Marks go over the page as PDF content: the page keeps
+      its own text, and typed text stays real text.
+    - **Fill and sign…**: fill the PDF's text fields and tick its check boxes (AcroForm, through PDFKit), Text,
+      Date, Tick, Cross, and **Signature…**: draw it with the mouse or trackpad, or type it in a handwriting face;
+      "Remember for next time" keeps it in the app's defaults on this Mac. Pages with filled fields are flattened
+      on save.
+    - Revert gives a page back its original. Save writes `name (edited).pdf`, or `name (merged).pdf` for several files.
+  - **Merge** (Tools, two or more PDFs) opens the list first: drag to reorder, ⌥↑/↓, Leave out, Undo; Merge writes
+    `name (merged).pdf`, and More… opens every page in the page view (with Edit page) to save from there.
+  - The editors share one window shell (`EditorShell.swift`: tool row, Undo/Redo, status line, Cancel/Save, the
+    output naming), which the photo, video and audio editors can use as well.
 - Copy text (OCR), Float shelf, copy/move/duplicate/reveal/terminal.
 - Recipes: the same JSON format as Windows, user recipes in `~/Library/Application Support/ShiftDrop/recipes`.
 - **Finder selection:** select files in Finder and press **Control-Shift-Space**. The wheel opens at the pointer
@@ -32,6 +55,11 @@ not a release: it is signed ad hoc, not notarized, and has no installer or updat
 
 Settings are kept in the app's defaults (`defaults read dev.shiftdrop.mac`). Keys from earlier builds still work:
 `accent`, `wheelScale` (an old saved size is kept as that percent; with nothing saved the size is Auto) and `soundsOn`.
+
+Not in the Mac's PDF editors yet: the page tools Crop and Light and colour, Redact's Find faces (it would need
+on-device vision), the Callout, Number and Magnifier marks, a signature from a photo, rich text (bold, italic,
+alignment) in text marks, the large single-page view of Pages, and laying documents out through Microsoft Office
+or LibreOffice (the Mac uses its own layout, the one the Convert wheel's PDF uses).
 
 Not on the Mac (Windows-only): the updater and update settings, the right-click menu entry, Save browser drops to,
 Terminal app and Command line, the logs folder, Top panel size, custom accent colours, and Find a setting.
@@ -73,7 +101,10 @@ cd src/platform/mac && swift test     # needs Xcode (XCTest)
 
 The tests cover the pure parts: ffmpeg log parsing (`Media.parseInfo`, `parseProgress`), `planSizeFit`,
 subtitles, CSV/TSV, output file names and naming styles, settings defaults and old keys, wheel size clamping,
-the History window's filters and texts, and reading Finder's selection. `.github/workflows/macos.yml` runs
+the History window's filters and texts, reading Finder's selection, and the PDF editors' model: page plan
+operations (move, rotate, duplicate, remove, insert, revert), page and redaction geometry (turns, PDF to page
+space, covers rounded outwards to whole pixels), personal-details finding, the editor shell's undo stack, the page
+grid's layout, and the marks and signatures the page tools make. `.github/workflows/macos.yml` runs
 `swift build` and `swift test` on macOS for changes to the Mac code, its scripts or the shared recipes.
 
 ## Share it (no Apple Developer account)
@@ -117,7 +148,10 @@ To keep the permission across rebuilds, sign with your own local identity: set `
 
 The Mac app follows the repository's layout: platform code under `src/platform/<os>/`, scripts in `scripts/`.
 
-- `src/platform/mac/` the Swift package (`Package.swift`, `Sources/ShiftDrop`, `Tests/ShiftDropTests`), and
+- `src/platform/mac/` the Swift package (`Package.swift`, `Sources/ShiftDrop`, `Tests/ShiftDropTests`); the PDF
+  editors are `EditorShell.swift` (the shared editor window), `PagePlan.swift` (the model), `PdfEdits.swift`
+  (drawing and writing pages), `PdfPagesEditor.swift` (Pages, Edit, Merge), `PdfMarkupEditor.swift` (Redact,
+  Annotate, Fill and sign) and `SignaturePad.swift`; and
   `vendor/` (built engines, ignored)
 - `src/recipes/builtin.json` the built-in wheel slices, the one file the Windows, Linux and Mac apps share
   ([recipes.md](recipes.md#the-built-in-slices)); `build-mac-app.sh` copies it into the app

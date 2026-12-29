@@ -82,7 +82,7 @@ remove them before a recipe is parsed, so they are not part of a recipe of your 
 | Key | Meaning |
 |---|---|
 | `module` | The feature module whose actions the slice runs, by its `FeatureModule` name (`pdf`, `archive`, `docs`...). Windows and Linux add the slice only when that module is in the build, as part of that module's slices. Without it the slice is the core's. |
-| `platforms` | Where the slice exists: any of `"windows"`, `"linux"`, `"mac"`. Without it, everywhere. Show in Finder is `["mac"]`; Rename and the PDF page tools are `["windows", "linux"]`. |
+| `platforms` | Where the slice exists: any of `"windows"`, `"linux"`, `"mac"`. Without it, everywhere. Show in Finder is `["mac"]`; Rename and OCR PDF are `["windows", "linux"]`. |
 | `mac` | Fields that replace the slice's own on the Mac, such as `"icon"` (an SF Symbol name there, where `icon` itself is a Segoe Fluent Icons code point) or a `"description"` that differs. |
 
 Windows is the reference for ids, labels, descriptions and parameters, and an id never changes, since
