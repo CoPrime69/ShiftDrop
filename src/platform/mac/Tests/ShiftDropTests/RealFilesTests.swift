@@ -176,9 +176,9 @@ final class RealPictureTests: XCTestCase {
             let out = Pixels(try PhotoRender.render(stripes, edit))
             XCTAssertEqual(out.rgba(0, 50).a, 255)   // outside: as it was
             XCTAssertEqual(out.rgba(2, 50).a, 0)
-            for x in stride(from: 80, to: 120, by: 4) {
-                XCTAssertLessThan(abs(out.rgba(x, 50).a - out.rgba(x + 2, 50).a), 60, "\(style): the stripes at \(x) still show")
-            }
+            // 40 pixels held 20 stripe edges; only the pixelated blocks' own edges (one per 10 pixels) may be left.
+            let edges = (80..<120).filter { abs(out.rgba($0, 50).a - out.rgba($0 + 1, 50).a) > 60 }.count
+            XCTAssertLessThanOrEqual(edges, 4, "\(style): the stripes still show")
         }
     }
 
